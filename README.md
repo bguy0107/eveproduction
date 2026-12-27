@@ -71,6 +71,8 @@ read with the `APP_SECRET` that saved them.
 - Tech II and III: datacores, relics, copying and invention fees, averaged over failed attempts.
 - Profit: Jita price, minus sales tax and broker fee, minus build cost.
 
+Items nobody is selling in Jita, such as capital ships, use the average price across EVE and are marked with `~`.
+
 What it leaves out:
 
 - The price of faction, storyline and other blueprint copies that have no market price. These show as "+ copy".

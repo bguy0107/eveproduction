@@ -74,13 +74,22 @@ test('a missing material price gives no build cost instead of a low one', () => 
   assert.deepEqual(r.missing, [36]);
 });
 
+test('an item nobody sells in Jita uses the EVE-wide average, marked as an estimate', () => {
+  const prices = new Map(market.prices).set(RIFTER, { sell: null, buy: 5 });
+  const averages = new Map([[RIFTER, 700_000]]);
+  const r = createCalculator(data, { ...market, prices, averages }, readSettings()).evaluate(data.recipeByProduct.get(RIFTER));
+  assert.equal(r.jita, 700_000);
+  assert.equal(r.estimate, true);
+  assert.equal(evaluate(RIFTER).estimate, false);
+});
+
 test('recipes that need each other do not loop forever', () => {
   const recipe = (blueprintId, productId, typeID) =>
     ({ blueprintId, kind: 'manufacturing', productId, productQuantity: 1, maxRuns: 1, materials: [{ typeID, quantity: 1 }] });
   const a = recipe(1, 10, 11), b = recipe(2, 11, 10);
   const loop = { types: new Map([[1, { marketGroupId: 1 }], [2, { marketGroupId: 1 }]]), systems: new Map(),
     inventions: new Map(), recipes: new Map([[1, a], [2, b]]), recipeByProduct: new Map([[10, a], [11, b]]) };
-  const m = { prices: new Map([[10, { sell: 5 }], [11, { sell: 7 }]]), adjusted: new Map(), indices: new Map() };
+  const m = { prices: new Map([[10, { sell: 5 }], [11, { sell: 7 }]]), adjusted: new Map(), averages: new Map(), indices: new Map() };
   const r = createCalculator(loop, m, readSettings({ buildComponents: true })).evaluate(a);
   assert.equal(r.materials[0].each, 5);
 });

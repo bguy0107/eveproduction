@@ -27,8 +27,8 @@ export function readOwned(db, owners) {
   };
 }
 
-const slim = ({ kind, me, runs, buildCost, jita, sell, buy, difference, differencePct, profit, margin, blueprint, missing }) =>
-  ({ kind, me, runs, buildCost, jita, sell, buy, difference, differencePct, profit, margin,
+const slim = ({ kind, me, runs, buildCost, jita, estimate, sell, buy, difference, differencePct, profit, margin, blueprint, missing }) =>
+  ({ kind, me, runs, buildCost, jita, estimate, sell, buy, difference, differencePct, profit, margin,
     blueprintSource: blueprint.source, blueprintUnknown: Boolean(blueprint.unknown), missing: missing.length });
 
 /** One row per item type held, with its build cost next to its Jita price. */

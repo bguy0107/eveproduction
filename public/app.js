@@ -147,6 +147,15 @@ const itemCell = (row, note) => h('div', { class: 'item' }, icon(row.typeId),
   h('div', {}, row.kind ? h('button', { onclick: () => showDetail(row.typeId) }, row.name) : row.name,
     h('small', {}, note)));
 
+/** A Jita price, marked when it is only the EVE-wide average. */
+const priceCell = (row) => row.estimate
+  ? h('span', { title: 'Nobody is selling this in Jita. This is the average price across EVE.' }, `~${isk(row.jita)}`)
+  : isk(row.jita ?? row.sell);
+const worth = (row) => {
+  const each = row.sell ?? (row.estimate ? row.jita : null);
+  return each === null ? null : each * row.quantity;
+};
+
 /** Why a build cost is missing or incomplete. */
 const costCell = (row) => {
   if (!row.kind) return h('span', { class: 'quiet' }, 'Can’t be built');
@@ -177,12 +186,11 @@ async function showItems() {
     { key: 'name', label: 'Item', value: (r) => r.name, cell: (r) => itemCell(r, r.group) },
     { key: 'quantity', label: 'You have', value: (r) => r.quantity, cell: (r) => whole.format(r.quantity) },
     { key: 'cost', label: 'Build cost', help: 'For one unit', value: (r) => r.buildCost, cell: costCell },
-    { key: 'jita', label: 'Jita price', help: 'For one unit', value: (r) => r.jita ?? r.sell, cell: (r) => isk(r.jita ?? r.sell) },
+    { key: 'jita', label: 'Jita price', help: 'For one unit', value: (r) => r.jita ?? r.sell, cell: priceCell },
     { key: 'difference', label: 'Difference', help: 'Jita price minus build cost', value: (r) => r.differencePct,
       cell: (r) => h('span', { title: `${signed(r.difference)} ISK each` }, percent(r.differencePct)) },
     { key: 'verdict', label: 'Cheaper to', value: verdict, cell: verdictCell },
-    { key: 'worth', label: 'Worth in Jita', help: 'Everything you hold, at the sell price', value: (r) => r.sell === null ? null : r.sell * r.quantity,
-      cell: (r) => isk(r.sell === null ? null : r.sell * r.quantity) },
+    { key: 'worth', label: 'Worth in Jita', help: 'Everything you hold, at the sell price', value: worth, cell: (r) => isk(worth(r)) },
   ];
   const matches = () => data.rows.filter((r) =>
     (itemFilter.all || r.kind) &&
@@ -223,7 +231,7 @@ async function showBlueprints() {
     { key: 'ready', label: 'Can build now', help: 'Runs covered by the materials you hold', value: (r) => r.buildableRuns,
       cell: (r) => r.buildableRuns ? `${whole.format(r.buildableRuns)} run${r.buildableRuns > 1 ? 's' : ''}` : h('span', { class: 'quiet' }, 'Short of materials') },
     { key: 'cost', label: 'Build cost', help: 'For one unit', value: (r) => r.buildCost, cell: costCell },
-    { key: 'jita', label: 'Jita price', help: 'For one unit', value: (r) => r.jita, cell: (r) => isk(r.jita) },
+    { key: 'jita', label: 'Jita price', help: 'For one unit', value: (r) => r.jita, cell: priceCell },
     { key: 'profit', label: 'Profit each', help: 'After sales tax and broker fee', value: (r) => r.profit,
       cell: (r) => h('span', { class: r.profit < 0 ? 'bad' : '' }, signed(r.profit)) },
     { key: 'margin', label: 'Margin', help: 'Profit as a share of build cost', value: (r) => r.margin,
@@ -273,7 +281,7 @@ async function showDetail(typeId) {
     print,
     ['Total', isk(d.total), true],
     ['Build cost for one', isk(d.buildCost)],
-    ['Jita price for one', isk(d.jita)],
+    [d.estimate ? 'Average price across EVE (none for sale in Jita)' : 'Jita price for one', isk(d.jita)],
     ['Profit for one, after fees', signed(d.profit)],
   ];
   fill(dialog, h('div', { class: 'detail' },

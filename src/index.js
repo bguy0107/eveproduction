@@ -57,7 +57,7 @@ if (demo) {
     db.prepare("DELETE FROM meta WHERE key = 'sample_market'").run();
   } catch (err) {
     if (!getMeta(db, 'prices_at')) {
-      console.warn(`No live EVE data (${err.message}). Using made-up sample prices.`);
+      console.warn(`No live EVE data (${err.cause?.message ?? err.message}). Using made-up sample prices.`);
       seedSampleMarket(db);
     }
   }

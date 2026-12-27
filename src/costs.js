@@ -25,7 +25,7 @@ export const DEFAULT_SETTINGS = {
   runs: 10,                   // job size used for rounding
   buildComponents: false,     // build components when that is cheaper than buying them
   defaultMe: 10,              // for blueprints you don't own
-  buildSystemId: 30000142,    // Jita
+  buildSystemId: 30000144,    // Perimeter, next to Jita but with much lower job fees
   structure: 'station',
   rig: 'none',
   facilityTax: 0.25,          // percent
@@ -82,7 +82,7 @@ function rigMultiplier(system, kind) {
 
 /**
  * @param data     static data from loadStaticData()
- * @param market   { prices: Map(type -> {sell, buy}), adjusted: Map, indices: Map('system:activity' -> n) }
+ * @param market   { prices: Map(type -> {sell, buy}), adjusted: Map, averages: Map, indices: Map('system:activity' -> n) }
  * @param settings from readSettings()
  * @param owned    Map(blueprint type -> { me, te, original, runs }), the blueprints to assume
  */
@@ -245,7 +245,9 @@ export function createCalculator(data, market, settings, owned = new Map()) {
 
     const sell = price(recipe.productId, 'sell');
     const buy = price(recipe.productId, 'buy');
-    const jita = settings.productPrice === 'sell' ? sell : buy;
+    // With nobody selling in Jita, a stray buy order says little, so use the EVE-wide average.
+    const estimate = sell === null && market.averages.has(recipe.productId);
+    const jita = estimate ? market.averages.get(recipe.productId) : settings.productPrice === 'sell' ? sell : buy;
     // Selling straight to a buy order has no broker fee.
     const fees = settings.salesTax + (settings.productPrice === 'sell' ? settings.brokerFee : 0);
     const comparable = buildCost !== null && jita !== null;
@@ -253,7 +255,7 @@ export function createCalculator(data, market, settings, owned = new Map()) {
     return {
       kind: recipe.kind, blueprintId: recipe.blueprintId, productId: recipe.productId,
       runs, units, me, materials, materialTotal, jobFee, blueprint: print,
-      total: missing.length ? null : total, buildCost, missing, jita, sell, buy,
+      total: missing.length ? null : total, buildCost, missing, jita, estimate, sell, buy,
       difference: comparable ? jita - buildCost : null,
       differencePct: comparable && jita > 0 ? ((jita - buildCost) / jita) * 100 : null,
       profit, margin: profit !== null && buildCost > 0 ? (profit / buildCost) * 100 : null,

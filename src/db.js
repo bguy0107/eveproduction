@@ -15,7 +15,8 @@ CREATE TABLE IF NOT EXISTS blueprint_defs (id INTEGER PRIMARY KEY, data TEXT NOT
 -- Market data
 CREATE TABLE IF NOT EXISTS prices (
   type_id INTEGER PRIMARY KEY, sell REAL, buy REAL, sell_volume INTEGER, buy_volume INTEGER);
-CREATE TABLE IF NOT EXISTS adjusted_prices (type_id INTEGER PRIMARY KEY, adjusted REAL);
+CREATE TABLE IF NOT EXISTS adjusted_prices (
+  type_id INTEGER PRIMARY KEY, adjusted REAL, average REAL);
 CREATE TABLE IF NOT EXISTS cost_indices (
   system_id INTEGER, activity TEXT, value REAL, PRIMARY KEY (system_id, activity));
 

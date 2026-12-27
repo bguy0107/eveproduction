@@ -55,8 +55,8 @@ export async function updateIndustryData(db, esi) {
 export function saveIndustryData(db, adjusted, systems) {
   transaction(db, () => {
     db.exec('DELETE FROM adjusted_prices; DELETE FROM cost_indices;');
-    const addPrice = db.prepare('INSERT OR REPLACE INTO adjusted_prices VALUES (?, ?)');
-    for (const p of adjusted) if (p.adjusted_price != null) addPrice.run(p.type_id, p.adjusted_price);
+    const addPrice = db.prepare('INSERT OR REPLACE INTO adjusted_prices VALUES (?, ?, ?)');
+    for (const p of adjusted) addPrice.run(p.type_id, p.adjusted_price ?? null, p.average_price ?? null);
     const addIndex = db.prepare('INSERT OR REPLACE INTO cost_indices VALUES (?, ?, ?)');
     for (const s of systems) {
       for (const c of s.cost_indices) addIndex.run(s.solar_system_id, c.activity, c.cost_index);
@@ -66,9 +66,12 @@ export function saveIndustryData(db, adjusted, systems) {
 }
 
 export function loadMarket(db) {
+  const reference = db.prepare('SELECT * FROM adjusted_prices').all();
   return {
     prices: new Map(db.prepare('SELECT * FROM prices').all().map((p) => [p.type_id, p])),
-    adjusted: new Map(db.prepare('SELECT * FROM adjusted_prices').all().map((p) => [p.type_id, p.adjusted])),
+    adjusted: new Map(reference.map((p) => [p.type_id, p.adjusted])),
+    // What an item trades for across EVE. Stands in for items nobody sells in Jita, such as capital ships.
+    averages: new Map(reference.filter((p) => p.average).map((p) => [p.type_id, p.average])),
     indices: new Map(db.prepare('SELECT * FROM cost_indices').all()
       .map((c) => [`${c.system_id}:${c.activity}`, c.value])),
   };
