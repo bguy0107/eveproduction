@@ -1,9 +1,13 @@
 import { transaction } from './db.js';
+import { atMost } from './patience.js';
 import { randomToken, sha256 } from './secrets.js';
 import { CORPORATION_SCOPES, LoginExpiredError } from './sso.js';
 
 const SESSION_MS = 30 * 24 * 3600_000;
 const CORP_CHECK_MS = 3600_000;
+const CORP_CHECK_RETRY_MS = 5 * 60_000;
+// How long a page may wait for that check. After this it uses the last known answer.
+const CORP_CHECK_PATIENCE_MS = 2000;
 // Below this are NPC corporations, which anyone can be in.
 const FIRST_PLAYER_CORPORATION = 98_000_000;
 
@@ -11,7 +15,8 @@ export class NotAllowedError extends Error {}
 
 const hasAll = (have, want) => want.every((s) => have.includes(s));
 
-export function createAccounts({ db, vault, sso, esi, allowedCorporations = [] }) {
+export function createAccounts({ db, vault, sso, esi, allowedCorporations = [],
+  patienceMs = CORP_CHECK_PATIENCE_MS }) {
   const character = (id) => db.prepare('SELECT * FROM characters WHERE id = ?').get(id);
 
   function allowedCorps() {
@@ -142,10 +147,26 @@ export function createAccounts({ db, vault, sso, esi, allowedCorporations = [] }
     return userCharacters(userId).some((c) => isMember(c.id, c.corporation_id));
   }
 
-  /** Re-reads which corporation the user's characters are in, at most once an hour. */
+  const membershipChecks = new Map(); // user -> { startedAt, done, retryAt }
+
+  /**
+   * Re-reads which corporation the user's characters are in, at most once an hour. Pages share one check and
+   * wait for it only briefly, so they stay quick while EVE is slow or down.
+   */
   async function refreshMembership(userId) {
     const stale = userCharacters(userId).filter((c) => c.corp_checked_at < Date.now() - CORP_CHECK_MS);
     if (!stale.length) return;
+    let check = membershipChecks.get(userId);
+    if (!check || check.retryAt <= Date.now()) {
+      check = { startedAt: Date.now(), retryAt: Infinity };
+      check.done = checkMembership(stale).finally(() => { check.retryAt = Date.now() + CORP_CHECK_RETRY_MS; });
+      membershipChecks.set(userId, check);
+    }
+    const patience = check.startedAt + patienceMs - Date.now();
+    if (patience > 0) await atMost(patience, check.done);
+  }
+
+  async function checkMembership(stale) {
     try {
       const { data } = await esi.request('/characters/affiliation', { method: 'POST', body: stale.map((c) => c.id) });
       for (const a of data) {

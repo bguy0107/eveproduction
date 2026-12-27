@@ -53,10 +53,10 @@ function fakeEve(path, init) {
   return json({ error: `no fake for ${route}` }, {}, 404);
 }
 
-async function startApp(t, overrides = {}) {
+async function startApp(t, overrides = {}, eve = fakeEve) {
   const db = openDb(':memory:');
   seedSampleMarket(db);
-  const esi = createEsi({ contact: '', fetch: async (...a) => fakeEve(...a), wait: async () => {} });
+  const esi = createEsi({ contact: '', fetch: async (...a) => eve(...a), wait: async () => {} });
   const sso = {
     authorizeUrl: async (state, scopes) => `https://login.example/?state=${state}&scope=${encodeURIComponent(scopes.join(' '))}`,
     exchange: async (code) => {
@@ -68,7 +68,7 @@ async function startApp(t, overrides = {}) {
     refresh: async () => { throw new LoginExpiredError('EVE login expired. Sign in again.'); },
     ...overrides,
   };
-  const accounts = createAccounts({ db, sso, esi, vault: createVault('x'.repeat(32)) });
+  const accounts = createAccounts({ db, sso, esi, vault: createVault('x'.repeat(32)), patienceMs: 100 });
   const sync = createSync({ db, esi, accounts, minIntervalMs: 3600_000, log: () => {} });
   const data = loadStaticData(db);
   const server = createServer({ db, config: { baseUrl: 'http://localhost', demo: false }, sso, accounts, sync, getStaticData: () => data })
@@ -278,4 +278,75 @@ test('the EVE client waits when told to slow down and retries server errors', as
   const esi = createEsi({ contact: 'me', fetch: async () => answers.shift(), wait: async (ms) => { waits.push(ms); } });
   assert.deepEqual((await esi.request('/x')).data, [1]);
   assert.ok(waits[0] > 6000 && waits[0] <= 7000);
+});
+
+test('one used-up allowance does not hold up other requests', async () => {
+  const refused = new Set(['/characters/1/assets']);
+  let waits = [];
+  const esi = createEsi({ contact: '', wait: async (ms) => { waits.push(ms); refused.clear(); },
+    fetch: async (url) => (refused.has(new URL(url).pathname)
+      ? new Response('{}', { status: 429, headers: { 'retry-after': '600' } }) : new Response('[]')) });
+  await esi.request('/characters/1/assets?page=1', { token: 'a' });
+  assert.equal(waits.length, 1);
+
+  waits = [];
+  await esi.request('/markets/10000002/history?type_id=34');
+  await esi.request('/characters/1/blueprints', { token: 'a' });
+  await esi.request('/characters/2/assets', { token: 'b' });
+  assert.deepEqual(waits, []);
+  await esi.request('/characters/1/assets?page=2', { token: 'a' });
+  assert.ok(waits[0] > 590_000);
+});
+
+test('too many errors overall hold up every request', async () => {
+  const answers = [new Response('{}', { status: 420, headers: { 'x-esi-error-limit-reset': '30' } })];
+  const waits = [];
+  const esi = createEsi({ contact: '', fetch: async () => answers.shift() ?? new Response('[]'),
+    wait: async (ms) => { waits.push(ms); } });
+  await esi.request('/x');
+  await esi.request('/y');
+  assert.equal(waits.length, 2);
+  assert.ok(waits.every((ms) => ms > 29_000 && ms <= 30_000));
+});
+
+test('pages stay quick while EVE is slow, and share one corporation check', async (t) => {
+  let checks = 0;
+  let answer = null;
+  const { db, browser } = await startApp(t, {}, (path, init) => {
+    if (!answer || !path.endsWith('/characters/affiliation')) return fakeEve(path, init);
+    checks++;
+    return answer;
+  });
+  const member = browser();
+  await browser().signIn('1-basic');
+  await member.signIn('2-basic');
+
+  let settle;
+  answer = new Promise((resolve) => { settle = resolve; });
+  db.prepare('UPDATE characters SET corp_checked_at = 0').run();
+  const pages = await Promise.all(['/api/me', '/api/items', '/api/blueprints'].map((p) => member.send(p)));
+  assert.deepEqual(pages.map((r) => r.status), [200, 200, 200]);
+  assert.equal(checks, 1);
+
+  // The late answer still counts
+  settle(new Response(JSON.stringify([{ character_id: 2, corporation_id: OTHER }])));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal((await member.send('/api/me')).status, 403);
+});
+
+test('a failed corporation check is not repeated on every page', async (t) => {
+  let checks = 0;
+  let down = false;
+  const { db, browser } = await startApp(t, {}, (path, init) => {
+    if (!down) return fakeEve(path, init);
+    checks++;
+    return new Response('{}', { status: 503 });
+  });
+  const pilot = browser();
+  await pilot.signIn('1-basic');
+  t.mock.method(console, 'warn', () => {});
+  down = true;
+  db.prepare('UPDATE characters SET corp_checked_at = 0').run();
+  for (let i = 0; i < 4; i++) assert.equal((await pilot.send('/api/me')).status, 200);
+  assert.equal(checks, 5); // one check, with its retries
 });
