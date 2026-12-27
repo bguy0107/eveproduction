@@ -8,8 +8,11 @@ const PUBLISHED_AT_MS = 11 * 3600_000 + 5 * 60_000;
 // EVE allows about 100 history requests a minute. Staying well under leaves room for retries.
 const REQUEST_GAP_MS = 1000;
 
+// EVE Ref's newest files are still being filled in. EVE's own API covers those days.
+const ARCHIVE_SETTLE_DAYS = 2;
+
 /** The spans people can compare, in days. */
-export const PERIODS = [30, 60, 90, 180, 365, 730, 1095];
+export const PERIODS = [1, 3, 7, 30, 60, 90, 180, 365, 730, 1095];
 
 // Days are stored as whole numbers counted from 1970, which keeps three years of rows small.
 export const toDay = (date) => Date.parse(`${date}T00:00:00Z`) / DAY_MS;
@@ -38,8 +41,9 @@ export function saveHistory(db, typeId, rows, now, refreshAfter) {
 }
 
 /**
- * How items traded over the last `period` days: average price, sales per day, and the last week's price
- * against that average. A day nobody traded counts as zero sales; a day we have no data for isn't counted.
+ * How items traded over the last `period` days: average price, sales per day, and how the price moved.
+ * Over a week, that is the last 7 days against the period's average. Up to a week, it is the period against
+ * the same number of days before it, because 7 days can't be compared with themselves. A day nobody traded counts as zero sales; a day we have no data for isn't counted.
  */
 export function compare(db, typeIds, period, now) {
   const end = lastPublishedDay(now);
@@ -61,11 +65,19 @@ export function compare(db, typeIds, period, now) {
     return (to - from + 1) + archivedUpTo[from - start] + (archivedUpTo[period] - archivedUpTo[to - start + 1]);
   };
 
-  const traded = new Map(db.prepare(`SELECT type_id, SUM(volume) AS volume, SUM(average * volume) / SUM(volume) AS average,
-      MIN(lowest) AS lowest, MAX(highest) AS highest,
-      SUM(CASE WHEN day > ? THEN average * volume END) / SUM(CASE WHEN day > ? THEN volume END) AS recent
+  const short = period <= 7;
+  // The two spans whose prices are compared: [first day, last day]
+  const latest = short ? [start, end] : [end - 6, end];
+  const base = short ? [start - period, start - 1] : [start, end];
+  const within = 'day BETWEEN ? AND ?';
+  const traded = new Map(db.prepare(`SELECT type_id, SUM(volume) FILTER (WHERE day >= ?) AS volume,
+      SUM(average * volume) FILTER (WHERE day >= ?) / SUM(volume) FILTER (WHERE day >= ?) AS average,
+      MIN(lowest) FILTER (WHERE day >= ?) AS lowest, MAX(highest) FILTER (WHERE day >= ?) AS highest,
+      SUM(average * volume) FILTER (WHERE ${within}) / SUM(volume) FILTER (WHERE ${within}) AS recent,
+      SUM(average * volume) FILTER (WHERE ${within}) / SUM(volume) FILTER (WHERE ${within}) AS base
     FROM history_days WHERE type_id IN (SELECT value FROM json_each(?)) AND day BETWEEN ? AND ? AND volume > 0
-    GROUP BY type_id`).all(end - 7, end - 7, ids, start, end).map((r) => [r.type_id, r]));
+    GROUP BY type_id`)
+    .all(start, start, start, start, start, ...latest, ...latest, ...base, ...base, ids, Math.min(start, base[0]), end).map((r) => [r.type_id, r]));
 
   const out = new Map();
   for (const typeId of typeIds) {
@@ -76,7 +88,7 @@ export function compare(db, typeIds, period, now) {
       dailyVolume: days ? (t?.volume ?? 0) / days : null,
       average: t?.average ?? null, lowest: t?.lowest ?? null, highest: t?.highest ?? null,
       recent: t?.recent ?? null,
-      changePct: t?.recent ? (t.recent / t.average - 1) * 100 : null,
+      changePct: t?.recent && t.base ? (t.recent / t.base - 1) * 100 : null,
     });
   }
   return out;
@@ -143,6 +155,7 @@ export function createHistory({ db, esi, now = Date.now, gapMs = REQUEST_GAP_MS 
         }
       }
       return {
+        lastDay: toDate(lastPublishedDay(now())),
         days: rows().map(({ day, ...r }) => ({ date: toDate(day), ...r })),
         periods: PERIODS.map((p) => compare(db, [typeId], p, now()).get(typeId)),
       };
@@ -174,10 +187,11 @@ export function typesToFollow(db, data) {
 export function missingDays(db, totals, historyDays, now) {
   const have = new Map(db.prepare('SELECT day, total FROM history_files').all().map((r) => [r.day, r.total]));
   const newest = lastPublishedDay(now);
+  const settled = newest - ARCHIVE_SETTLE_DAYS;
   return Object.entries(totals)
     .map(([date, total]) => ({ date, day: toDay(date), total }))
     // EVE Ref completes past files later on. A changed total means there is more to read.
-    .filter((f) => f.day <= newest && f.day > newest - historyDays && have.get(f.day) !== f.total)
+    .filter((f) => f.day <= settled && f.day > newest - historyDays && have.get(f.day) !== f.total)
     .sort((a, b) => b.day - a.day);
 }
 

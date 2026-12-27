@@ -223,8 +223,11 @@ const perDay = (n) => n === null || n === undefined ? '–' : n >= 1e6 ? short.f
 
 let printFilter = { text: '', ready: false, sales: '0', period: '30' };
 
-const PERIODS = [['30', '30 days'], ['60', '60 days'], ['90', '90 days'], ['180', '180 days'], ['365', '1 year'], ['730', '2 years'], ['1095', '3 years']];
+const PERIODS = [['1', '1 day'], ['3', '3 days'], ['7', '7 days'], ['30', '30 days'], ['60', '60 days'], ['90', '90 days'], ['180', '180 days'], ['365', '1 year'], ['730', '2 years'], ['1095', '3 years']];
 const periodName = (days) => PERIODS.find(([d]) => d === String(days))[1];
+const lastPeriod = (days) => Number(days) === 1 ? 'Latest day' : `Last ${periodName(days)}`;
+/** What the price is compared with. Short periods are compared with the days just before them. */
+const comparedWith = (days) => Number(days) === 1 ? 'the day before' : days <= 7 ? `the ${days} days before` : `${periodName(days).replace(' ', '-').replace(/s$/, '')} average`;
 const printSort = { key: 'profit', down: true };
 
 async function showBlueprints() {
@@ -244,9 +247,9 @@ async function showBlueprints() {
       cell: (r) => h('span', { class: r.profit < 0 ? 'bad' : '' }, signed(r.profit)) },
     { key: 'margin', label: 'Margin', help: 'Profit as a share of build cost', value: (r) => r.margin,
       cell: (r) => h('span', { class: r.margin < 0 ? 'bad' : '' }, percent(r.margin)) },
-    { key: 'sales', label: 'Sold per day', help: `Average over ${periodName(printFilter.period)}, across The Forge region`, value: (r) => r.dailyVolume,
+    { key: 'sales', label: 'Sold per day', help: Number(printFilter.period) === 1 ? 'On the latest day EVE has published, across The Forge region' : `Average over ${periodName(printFilter.period)}, across The Forge region`, value: (r) => r.dailyVolume,
       cell: (r) => perDay(r.dailyVolume) },
-    { key: 'change', label: `Price vs ${periodName(printFilter.period)}`, help: 'The last 7 days against the average over this period', value: (r) => r.changePct,
+    { key: 'change', label: `Price vs ${comparedWith(printFilter.period)}`, help: `${printFilter.period <= 7 ? lastPeriod(printFilter.period) : 'Last 7 days'} against ${comparedWith(printFilter.period)}`, value: (r) => r.changePct,
       cell: (r) => h('span', { title: `Average ${isk(r.periodAverage)}` }, percent(r.changePct)) },
   ];
   const matches = () => data.rows.filter((r) => (!printFilter.ready || r.buildableRuns > 0) &&
@@ -263,7 +266,7 @@ async function showBlueprints() {
       h('input', { type: 'search', placeholder: 'Search blueprints', 'aria-label': 'Search blueprints', value: printFilter.text,
         oninput: (e) => { printFilter.text = e.target.value; refilter(); } }),
       select('Whose blueprints', ownerOptions(), owner, (v) => { owner = v; itemFilter.location = ''; show(); }),
-      select('Compare with', PERIODS.map(([d, name]) => [d, `Compare with ${name}`]), printFilter.period, (v) => { printFilter.period = v; show(); }),
+      select('Sales and price period', PERIODS.map(([d]) => [d, lastPeriod(d)]), printFilter.period, (v) => { printFilter.period = v; show(); }),
       select('Sold per day', [['0', 'Any sales'], ['1', 'Sells 1+ a day'], ['10', 'Sells 10+ a day'], ['100', 'Sells 100+ a day'], ['1000', 'Sells 1,000+ a day']],
         printFilter.sales, (v) => { printFilter.sales = v; refilter(); }),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: printFilter.ready,
@@ -282,23 +285,26 @@ const archiveNote = (a) => a && a.days < a.wanted * 0.95 && h('p', { class: 'sma
 function historySection(typeId, units) {
   const section = h('section', { class: 'history' }, h('h3', {}, 'Market history in The Forge'), h('p', { class: 'quiet small' }, 'Loading…'));
   const title = () => h('h3', {}, 'Market history in The Forge');
-  api(`/history/${typeId}`).then(({ days, periods }) => {
+  api(`/history/${typeId}`).then(({ days, periods, lastDay }) => {
     if (!days.length) return fill(section, title(), h('p', { class: 'quiet small' }, 'No trades on record in The Forge.'));
     const chart = h('div');
-    const drawChart = (range) => fill(chart, historyChart(days, Number(range), isk, (n) => (n >= 1e6 ? short : whole).format(n)));
-    const month = periods[0];
+    const drawChart = (range) => fill(chart, historyChart(days, lastDay, Number(range), isk, (n) => (n >= 1e6 ? short : whole).format(n)));
+    const month = periods.find((p) => p.period === 30);
+    const week = periods.find((p) => p.period === 7);
     // How long one job's output would last if you were the only seller
     const wait = month.dailyVolume ? Math.ceil(units / month.dailyVolume) : null;
     fill(section, title(),
       h('p', { class: 'small' }, wait
         ? `One job makes ${whole.format(units)}. Everyone together sells that many in ${wait === 1 ? 'a day or less' : `about ${whole.format(wait)} days`}. `
         : 'No sales in the last 30 days. ',
-      month.recent !== null && `Average price over the last 7 days: ${isk(month.recent)}.`),
+      week.average !== null && `Average price over the last 7 days: ${isk(week.average)}. `,
+      `EVE’s latest day is ${lastDay}.`),
       h('div', { class: 'scroll' }, h('table', {},
-        h('thead', {}, h('tr', {}, ['Period', 'Average price', 'Last 7 days vs that', 'Lowest', 'Highest', 'Sold per day'].map((t) => h('th', { scope: 'col' }, t)))),
+        h('thead', {}, h('tr', {}, ['Period', 'Average price', 'Price change', 'Lowest', 'Highest', 'Sold per day'].map((t) => h('th', { scope: 'col' }, t)))),
         h('tbody', {}, periods.map((p) => h('tr', {},
-          h('td', {}, `Last ${periodName(p.period)}`, p.days < p.period * 0.95 && h('div', { class: 'quiet small' }, `Only ${p.days} days on record`)),
-          h('td', {}, isk(p.average)), h('td', {}, percent(p.changePct)), h('td', {}, isk(p.lowest)), h('td', {}, isk(p.highest)), h('td', {}, perDay(p.dailyVolume))))))),
+          h('td', {}, lastPeriod(p.period), p.days < p.period * 0.95 && h('div', { class: 'quiet small' }, `Only ${p.days} days on record`)),
+          h('td', {}, isk(p.average)), h('td', {}, percent(p.changePct), p.changePct !== null && h('div', { class: 'quiet small' }, `vs ${comparedWith(p.period)}`)), h('td', {}, isk(p.lowest)), h('td', {}, isk(p.highest)), h('td', {}, perDay(p.dailyVolume))))))),
+      h('p', { class: 'quiet small' }, 'From 30 days up, the price change compares the last 7 days with the average for that period.'),
       h('div', { class: 'top' }, h('h4', {}, 'Price and sales over time'), select('Period to chart', PERIODS, '90', drawChart)),
       h('p', { class: 'quiet small' }, 'The line is the average price in ISK. The shaded area runs from the lowest to the highest sale.'),
       chart,

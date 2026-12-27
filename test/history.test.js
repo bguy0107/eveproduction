@@ -47,6 +47,19 @@ test('prices are weighted by volume, and the last week is compared with the peri
   assert.equal(Math.round(r.changePct), 60);
 });
 
+test('periods up to a week are compared with the same number of days before them', () => {
+  const db = openDb(':memory:');
+  saveHistory(db, 1, [0, 1, 2, 3, 4, 5].map((n) => daysAgo(n, { average: [150, 100, 110, 100, 100, 100][n], highest: 200 + n, volume: 10 })), NOW, 0);
+  const at = (p) => compare(db, [1], p, NOW).get(1);
+  assert.equal(Math.round(at(1).changePct), 50);
+  assert.equal(at(1).average, 150);
+  assert.equal(at(1).highest, 200);
+  assert.equal(at(1).dailyVolume, 10);
+  assert.equal(Math.round(at(3).changePct), 20);
+  assert.equal(at(3).average, 120);
+  assert.equal(at(7).changePct, null); // nothing on record in the week before
+});
+
 function setup(answer) {
   const db = openDb(':memory:');
   const asked = [];
@@ -102,22 +115,22 @@ test('archives keep only The Forge and buildable items, whatever the column orde
 
 test('archives are read newest first, resume after a failure, and are read again when they grow', async () => {
   const db = openDb(':memory:');
-  // The newest file is for a day EVE hasn't finished publishing
-  const totals = { [toDate(END + 1)]: 3, [toDate(END)]: 3, [toDate(END - 1)]: 3, [toDate(END - 2)]: 3, [toDate(END - 500)]: 3 };
+  // The newest files are still being filled in, so they are left for later
+  const totals = { [toDate(END)]: 3, [toDate(END - 1)]: 3, [toDate(END - 2)]: 3, [toDate(END - 3)]: 3, [toDate(END - 4)]: 3, [toDate(END - 500)]: 3 };
   let asked = [];
-  let broken = toDate(END - 1);
+  let broken = toDate(END - 3);
   const reader = () => ({ totals: async () => totals, close: async () => {},
     day: async (date) => { asked.push(date); if (date === broken) throw new Error('down'); return [archiveRow(1, toDay(date))]; } });
   const run = () => importArchives(db, { typeIds: [1], historyDays: 90, now: () => NOW, gapMs: 0, reader: reader(), log: () => {} });
   await assert.rejects(run(), /down/);
   broken = null;
   assert.equal(await run(), 2);
-  assert.deepEqual(asked, [END, END - 1, END - 1, END - 2].map(toDate));
+  assert.deepEqual(asked, [END - 2, END - 3, END - 3, END - 4].map(toDate));
   assert.equal(await run(), 0);
   asked = [];
-  totals[toDate(END)] = 4;
+  totals[toDate(END - 2)] = 4;
   await run();
-  assert.deepEqual(asked, [toDate(END)]);
+  assert.deepEqual(asked, [toDate(END - 2)]);
   assert.equal(missingDays(db, totals, 1000, NOW).length, 1);
 });
 

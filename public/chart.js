@@ -41,19 +41,23 @@ function byWeek(days, start) {
  * Price as a line with its low-to-high range, and units sold as bars below, on one shared time axis.
  * Days nobody traded have no price point and no bar. Longer periods are shown by the week.
  */
-export function historyChart(allDays, range, format, count) {
+export function historyChart(allDays, lastDay, range, format, count) {
   const box = document.createElement('div');
   box.className = 'chart';
   const tip = document.createElement('div');
   tip.className = 'tip';
   tip.hidden = true;
 
-  const end = Date.parse(allDays.at(-1).date);
+  const end = Date.parse(lastDay);
   const start = end - (range - 1) * DAY;
   const weekly = range > 200;
   const daily = allDays.map((d) => ({ ...d, at: Date.parse(d.date) })).filter((d) => d.at >= start);
   const days = weekly ? byWeek(daily, start) : daily;
   const span = weekly ? 7 : 1;
+  if (!days.length) {
+    box.textContent = 'No sales in this period.';
+    return box;
+  }
   const date = (at, options) => new Date(at).toLocaleDateString([], { timeZone: 'UTC', ...options });
 
   function draw(width) {
@@ -82,10 +86,10 @@ export function historyChart(allDays, range, format, count) {
     svg.append(s('text', { x: PAD.left, y: VOLUME.top - 8 }, weekly ? 'Units sold per week' : 'Units sold per day'),
       s('text', { x: PAD.left - 8, y: VOLUME.top + 4, 'text-anchor': 'end' }, count(most)),
       s('line', { class: 'base', x1: PAD.left, x2: width - PAD.right, y1: base, y2: base }));
-    const labels = Math.max(2, Math.min(6, Math.floor(inner / 110)));
+    const labels = Math.min(range, Math.max(2, Math.min(range <= 7 ? 7 : 6, Math.floor(inner / (range <= 7 ? 60 : 110)))));
     for (let i = 0; i < labels; i++) {
-      const at = start + Math.round((i * (range - 1)) / (labels - 1)) * DAY;
-      svg.append(s('text', { x: x(at), y: HEIGHT - 6, 'text-anchor': i === 0 ? 'start' : i === labels - 1 ? 'end' : 'middle' },
+      const at = start + Math.round((i * (range - 1)) / (labels - 1 || 1)) * DAY;
+      svg.append(s('text', { x: x(at), y: HEIGHT - 6, 'text-anchor': range <= 7 ? 'middle' : i === 0 ? 'start' : i === labels - 1 ? 'end' : 'middle' },
         date(at, range > 100 ? { month: 'short', year: 'numeric' } : { month: 'short', day: 'numeric' })));
     }
 
@@ -93,9 +97,10 @@ export function historyChart(allDays, range, format, count) {
     svg.append(
       s('path', { class: 'band', d: `${path(days, (d) => d.highest)}${path([...days].reverse(), (d) => d.lowest).replace('M', 'L')}Z` }),
       s('path', { class: 'line', d: path(days, (d) => d.average) }));
-    if (days.length === 1) svg.append(s('circle', { class: 'dot', cx: x(days[0].at), cy: y(days[0].average), r: 4 }));
+    // A few days make a short line or none, so mark each one.
+    if (days.length <= 7) for (const d of days) svg.append(s('circle', { class: 'dot', cx: x(d.at), cy: y(d.average), r: 4 }));
     const place = slot * span;
-    const barWidth = Math.max(1, place > 5 ? place - 2 : place * 0.7);
+    const barWidth = Math.min(48, Math.max(1, place > 5 ? place - 2 : place * 0.7));
     for (const d of days) {
       const height = Math.max(1, bar(d.volume));
       svg.append(s('rect', { class: 'bar-mark', x: x(d.at) - barWidth / 2, y: base - height, width: barWidth, height, rx: Math.min(2, barWidth / 3) }));

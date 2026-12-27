@@ -5,7 +5,7 @@ each item costs to build, and compares that with current Jita 4-4 prices.
 
 - **Build or buy**: every item you own, with its build cost next to its Jita price.
 - **What to build**: profit on every blueprint you own, how many runs your materials already cover, and whether
-  it sells enough to be worth building. Compare prices and sales over 30, 60, 90 or 180 days, or 1, 2 or 3 years.
+  it sells enough to be worth building. Compare prices and sales over 1, 3, 7, 30, 60, 90 or 180 days, or 1, 2 or 3 years.
 - **Settings**: each person picks their own price basis, build system, structure, rigs and taxes.
 - **Characters**: add alts, connect corporation assets, and choose which corpmates can see them.
 
@@ -101,8 +101,12 @@ Items nobody is selling in Jita, such as capital ships, use the average price ac
 ## Market history
 
 History covers The Forge, the region around Jita, because EVE doesn't offer it per station. "Sold per day" counts days
-without sales as zero. "Price vs" compares the last 7 days with the average over the period you chose. Both prices are
-weighted by the number sold.
+without sales as zero. EVE publishes one figure per day, at about 11:05 UTC the next day, so "Latest day" is the last
+full day, not the last 24 hours.
+
+The price change depends on the period. For 1, 3 and 7 days it compares those days with the same number of days before
+them. From 30 days up it compares the last 7 days with the average over the period. Prices are weighted by the number
+sold.
 
 - **The last year or so** comes from EVE itself, once a day for each item you own and could build, and whenever someone
   opens an item.
