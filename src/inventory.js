@@ -37,7 +37,7 @@ export const isListed = (type) =>
   Boolean(type) && type.categoryId !== BLUEPRINT_CATEGORY && type.categoryId !== STATION_CATEGORY;
 
 /** One row per item type held: where it is, its build cost, its Jita price and how that price moved. */
-export function itemRows(data, calculator, assets, { location = null, changes = new Map() } = {}) {
+export function itemRows(data, calculator, assets, { location = null, changes = new Map(), usualPrices = new Map() } = {}) {
   const here = assets.filter((a) => (!location || a.location === location) && isListed(data.types.get(a.type_id)));
   return [...Map.groupBy(here, (a) => a.type_id)].map(([typeId, held]) => {
     const type = data.types.get(typeId);
@@ -49,6 +49,8 @@ export function itemRows(data, calculator, assets, { location = null, changes = 
       // Where most of it is comes first
       places: held.map((a) => ({ id: a.location, quantity: a.quantity })).sort((a, b) => b.quantity - a.quantity),
       changePct: changes.get(typeId) ?? null,
+      // Set when the Jita price is far above what people pay, so it can't be used as the value
+      usualPrice: usualPrices.get(typeId) ?? null,
       ...(result && result.blueprint.source !== 'none' ? slim(result) : { kind: null, ...calculator.jitaPrice(typeId) }),
     };
   });

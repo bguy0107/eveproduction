@@ -114,9 +114,14 @@ History covers The Forge, the region around Jita, because EVE doesn't offer it p
 without sales as zero. EVE publishes one figure per day, at about 11:05 UTC the next day, so "Latest day" is the last
 full day, not the last 24 hours.
 
-On the Assets page, the value change compares the average price on the latest day with the average that many days
-earlier, times what you have now. The app doesn't record how much you owned before. For slow sellers it uses the last
-sale from up to 14 days before the start, and shows nothing if there have been no sales since.
+On the Assets page, the value change compares the price now with the price that many days earlier, times what you have
+now. The app doesn't record how much you owned before. Each end is the middle one of three daily averages, or a single
+one for 1 day, from up to 14 days before the start. A day more than twice or less than half the item's usual price that
+month is ignored, unless the last three days traded all agree with today's Jita price: often it is one item sold to a 0.01 ISK buy order. Items
+traded on fewer than 5 days in a month show nothing.
+
+When the cheapest Jita sell order asks more than 10 times an item's usual price that month, such as a lone order with
+too many zeros, "Worth in Jita" uses the usual price instead and says so.
 
 On What to build and in an item's details, the price change depends on the period. For 1, 3 and 7 days it compares those days with the same number of days before
 them. From 30 days up it compares the last 7 days with the average over the period. Prices are weighted by the number

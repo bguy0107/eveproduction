@@ -14,6 +14,11 @@ const PATIENCE_MS = 5000;
 
 // Slow sellers don't trade every day. A price this many days old still counts as the price at that time.
 const LAST_TRADE_DAYS = 14;
+// What an item usually trades for is the middle price of the days traded in this many days, if there are enough.
+const USUAL_DAYS = 30;
+const USUAL_MIN_TRADES = 5;
+// A day further from the usual price than this many times is taken for a stray sale.
+const STRAY_FACTOR = 2;
 
 // EVE Ref's newest files are still being filled in. EVE's own API covers those days.
 const ARCHIVE_SETTLE_DAYS = 2;
@@ -101,24 +106,83 @@ export function compare(db, typeIds, period, now) {
   return out;
 }
 
-/**
- * How much each item's price moved over the last `period` days, in percent: the latest daily average against the one
- * from `period` days earlier. Items that haven't traded since then, or have no price from back then, are left out.
- */
-export function priceChanges(db, typeIds, period, now) {
+// An asking price this many times the usual price isn't what the item is worth. Often it is a lone order with a typo.
+const STRAY_ASK_FACTOR = 10;
+
+const median = (numbers) => {
+  const sorted = [...numbers].sort((a, b) => a - b);
+  const mid = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+};
+
+/** Reads the days an item was traded, newest first, and the newest day we know about. */
+function tradeReader(db, now) {
   const published = lastPublishedDay(now);
   const archivedTo = db.prepare('SELECT MAX(day) AS day FROM history_files').get().day;
   const coveredTo = db.prepare('SELECT covered_to AS day FROM history_types WHERE type_id = ?');
-  const lastTrade = db.prepare(`SELECT average FROM history_days
-    WHERE type_id = ? AND day > ? AND day <= ? AND volume > 0 ORDER BY day DESC LIMIT 1`);
+  const trades = db.prepare(`SELECT day, average FROM history_days
+    WHERE type_id = ? AND day > ? AND day <= ? AND volume > 0 ORDER BY day DESC`);
+  return {
+    /** Null when our newest day is too old to say anything about now. */
+    newestDay(typeId) {
+      const day = Math.min(published, Math.max(coveredTo.get(typeId)?.day ?? 0, archivedTo ?? 0));
+      return day < published - LAST_TRADE_DAYS ? null : day;
+    },
+    /** The month of trades up to a day, or null when that is too few to know the usual price. */
+    month(typeId, to) {
+      const rows = trades.all(typeId, to - USUAL_DAYS, to);
+      return rows.length < USUAL_MIN_TRADES ? null : rows;
+    },
+  };
+}
+
+/** The usual price of items whose Jita asking price is far above anything people pay. The rest are left out. */
+export function overpriced(db, typeIds, now, jitaPrices) {
+  const read = tradeReader(db, now);
+  const out = new Map();
+  for (const typeId of new Set(typeIds)) {
+    const ask = jitaPrices.get(typeId)?.sell;
+    const day = ask ? read.newestDay(typeId) : null;
+    const rows = day && read.month(typeId, day);
+    if (!rows) continue;
+    const usual = median(rows.map((r) => r.average));
+    if (ask > usual * STRAY_ASK_FACTOR) out.set(typeId, usual);
+  }
+  return out;
+}
+
+/**
+ * How much each item's price moved over the last `period` days, in percent. Items without a dependable price at both
+ * ends are left out.
+ *
+ * One day's average can be nonsense: someone sells a single item to a 0.01 ISK buy order, and an item worth millions
+ * seems to have lost everything. So a day only counts when it is close to what the item usually trades for around
+ * then. A real crash or spike is told from a stray sale by the last three days traded all being close to today's Jita
+ * price. From 3 days up, each end is the middle one of three such days.
+ */
+export function priceChanges(db, typeIds, period, now, jitaPrices = new Map()) {
+  const read = tradeReader(db, now);
+  const between = (rows, after, upTo) => rows.filter((r) => r.day > after && r.day <= upTo);
+  const near = (price, usual) => price >= usual / STRAY_FACTOR && price <= usual * STRAY_FACTOR;
+  const samples = Math.min(period, 3);
+
   const out = new Map();
   for (const typeId of new Set(typeIds)) {
     // Counts back from the newest day we have, so an item whose update is still queued doesn't look unchanged.
-    const end = Math.min(published, Math.max(coveredTo.get(typeId)?.day ?? 0, archivedTo ?? 0));
-    if (end < published - LAST_TRADE_DAYS) continue;
+    const end = read.newestDay(typeId);
+    if (end === null) continue;
     const start = end - period;
-    const latest = lastTrade.get(typeId, start, end)?.average;
-    const before = lastTrade.get(typeId, start - LAST_TRADE_DAYS, start)?.average;
+    /** The price on `day`, from trades after `after`, or null when too little was traded to tell. */
+    const priceOn = (day, after, known) => {
+      const around = read.month(typeId, Math.min(end, day + USUAL_DAYS / 2));
+      if (!around) return null;
+      const usual = [median(around.map((r) => r.average))];
+      if (known && around.slice(0, 3).every((r) => near(r.average, known))) usual.push(known);
+      const steady = between(around, after, day).filter((r) => usual.some((u) => near(r.average, u))).slice(0, samples);
+      return steady.length ? median(steady.map((r) => r.average)) : null;
+    };
+    const latest = priceOn(end, start, jitaPrices.get(typeId)?.sell);
+    const before = latest && priceOn(start, start - LAST_TRADE_DAYS);
     if (latest && before) out.set(typeId, (latest / before - 1) * 100);
   }
   return out;

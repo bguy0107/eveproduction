@@ -154,7 +154,7 @@ const priceCell = (row) => row.estimate
   ? h('span', { title: 'Nobody is selling this in Jita. This is the average price across EVE.' }, `~${isk(row.jita)}`)
   : isk(row.jita ?? row.sell);
 const worth = (row) => {
-  const each = row.sell ?? (row.estimate ? row.jita : null);
+  const each = row.usualPrice ?? row.sell ?? (row.estimate ? row.jita : null);
   return each === null ? null : each * row.quantity;
 };
 
@@ -238,7 +238,9 @@ async function showAssets() {
     { key: 'location', label: 'Location', help: 'Where most of it is. Point at a row with more than one to see them all.', text: true, value: mainPlace, cell: placeCell },
     { key: 'quantity', label: 'You have', value: (r) => r.quantity, cell: (r) => whole.format(r.quantity) },
     { key: 'jita', label: 'Jita price', help: 'For one unit', value: (r) => r.jita, cell: priceCell },
-    { key: 'worth', label: 'Worth in Jita', help: 'Everything in this row, at the sell price', value: worth, cell: (r) => isk(worth(r)) },
+    { key: 'worth', label: 'Worth in Jita', help: 'Everything in this row, at the sell price', value: worth,
+      cell: (r) => r.usualPrice === null ? isk(worth(r)) : h('div', { title: 'The Jita price is more than 10 times what people have paid this month, so the usual price is used instead.' },
+        isk(worth(r)), h('small', {}, `usually ${isk(r.usualPrice)} each`)) },
     { key: 'change', label: `Value change, ${periodName(period)}`, help: 'How the market price moved, times what you have now', value: gained,
       cell: (r) => r.changePct === null
         ? h('span', { class: 'quiet', title: 'Not enough sales on record for this period' }, '–')
@@ -281,7 +283,7 @@ async function showAssets() {
     total, grid.box,
     data.historyPending > 0 && h('p', { class: 'small' },
       `Price history is still loading for ${whole.format(data.historyPending)} item${data.historyPending > 1 ? 's' : ''}, at up to 60 a minute. Their value change shows after that.`),
-    h('p', { class: 'quiet small' }, 'Value change compares the average price in The Forge on the latest day with the start of the period, for the amount you have now. ',
+    h('p', { class: 'quiet small' }, 'Value change compares average prices in The Forge now and at the start of the period, for the amount you have now. Days far from an item’s usual price are ignored, because one stray sale can set them. ',
       Number(period) > 365 && 'Items that can’t be built only have about a year of history. '),
     assumptions(data.facilities));
 }

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { openDb } from '../src/db.js';
-import { compare, createHistory, historyPending, importArchives, lastPublishedDay, missingDays, priceChanges, saveArchive, saveHistory, toDate, toDay,
+import { compare, createHistory, historyPending, importArchives, lastPublishedDay, missingDays, overpriced, priceChanges, saveArchive, saveHistory, toDate, toDay,
   typesToFollow } from '../src/history.js';
 import { parseArchive } from '../src/archive.js';
 import { EsiError } from '../src/esi.js';
@@ -149,21 +149,58 @@ test('archives are read newest first, resume after a failure, and are read again
   assert.equal(missingDays(db, totals, 1000, NOW).length, 1);
 });
 
-test('the value change compares the latest day with the day the period started', () => {
+const traded = (averages) => averages.map((average, n) => daysAgo(n, { average })).filter((d) => d.average);
+const changeOf = (db, id, period, now = NOW, jita) => {
+  const c = priceChanges(db, [id], period, now, new Map([[id, { sell: jita ?? null }]])).get(id);
+  return c === undefined ? null : Math.round(c);
+};
+
+test('the value change compares the price now with the price when the period started', () => {
   const db = openDb(':memory:');
-  const change = (id, period, now = NOW) => { const c = priceChanges(db, [id], period, now).get(id); return c === undefined ? null : Math.round(c); };
-  saveHistory(db, 1, [daysAgo(7, { average: 100 }), daysAgo(3, { average: 500 }), daysAgo(1, { average: 160 }), daysAgo(0, { average: 120 })], NOW, 0);
-  assert.equal(change(1, 7), 20);
-  assert.equal(change(1, 1), -25);
-  assert.equal(change(1, 30), null); // no price from back then
-  // A slow seller: the last sale before the period counts, but no sale since then means no answer
-  saveHistory(db, 2, [daysAgo(15, { average: 100 }), daysAgo(4, { average: 150 })], NOW, 0);
-  assert.equal(change(2, 7), 50);
-  assert.equal(change(2, 3), null);
+  saveHistory(db, 1, traded([120, 125, 119, 110, 110, 110, 110, 100, 101, 99, 100]), NOW, 0);
+  assert.equal(changeOf(db, 1, 7), 20);
+  assert.equal(changeOf(db, 1, 1), -4);
+  assert.equal(changeOf(db, 1, 30), null); // no price from back then
+  // A slow seller: earlier sales count for the start, but no sale since then means no answer
+  saveHistory(db, 2, [4, 15, 16, 17, 18].map((n) => daysAgo(n, { average: n === 4 ? 150 : 100 })), NOW, 0);
+  assert.equal(changeOf(db, 2, 7), 50);
+  assert.equal(changeOf(db, 2, 3), null);
   // Not updated today yet, so it counts back from the last day it has
-  assert.equal(change(1, 1, NOW + 24 * 3600_000), -25);
-  assert.equal(change(1, 1, NOW + 60 * 24 * 3600_000), null);
-  assert.equal(change(3, 7), null);
+  assert.equal(changeOf(db, 1, 1, NOW + 24 * 3600_000), -4);
+  assert.equal(changeOf(db, 1, 1, NOW + 60 * 24 * 3600_000), null);
+  assert.equal(changeOf(db, 3, 7), null);
+});
+
+test('a stray sale at a silly price does not count as a loss or a gain', () => {
+  const db = openDb(':memory:');
+  const usual = Array(20).fill(2_100_000);
+  const withStray = (at, average) => traded(usual.with(at, average));
+  saveHistory(db, 1, withStray(0, 0.01), NOW, 0);
+  saveHistory(db, 2, withStray(7, 9e12), NOW, 0);
+  for (const period of [3, 7]) for (const id of [1, 2]) assert.equal(changeOf(db, id, period), 0);
+  assert.equal(changeOf(db, 1, 1), null); // the only day there is, and it can't be trusted
+  // Too few sales to know what is usual
+  saveHistory(db, 3, traded([0.01, 0, 0, 0, 0, 0, 0, 2_100_000]), NOW, 0);
+  assert.equal(changeOf(db, 3, 7), null);
+});
+
+test('a real crash is told from a stray sale by the Jita price', () => {
+  const db = openDb(':memory:');
+  saveHistory(db, 1, traded([20, 20, 21, 100, 100, 100, 100, 100, 100, 100, 100, 100]), NOW, 0);
+  assert.equal(changeOf(db, 1, 7, NOW, 22), -80);
+  assert.equal(changeOf(db, 1, 7, NOW, 105), 0);
+  // Mostly sold to junk buy orders: one sale at the asking price isn't a rise
+  saveHistory(db, 2, traded([5_000_000, ...Array(15).fill(1000)]), NOW, 0);
+  assert.equal(changeOf(db, 2, 7, NOW, 5_000_000), 0);
+});
+
+test('an asking price far above what people pay is not used as the value', () => {
+  const db = openDb(':memory:');
+  for (const id of [1, 2]) saveHistory(db, id, traded(Array(10).fill(id === 1 ? 343 : 100)), NOW, 0);
+  saveHistory(db, 3, traded([5]), NOW, 0); // too few sales to know better
+  const asks = new Map([[1, { sell: 435_000 }], [2, { sell: 900 }], [3, { sell: 435_000 }], [4, { sell: 1 }]]);
+  assert.deepEqual([...overpriced(db, [1, 1, 2, 3, 4, 5], NOW, asks)], [[1, 343]]);
+  assert.equal(overpriced(db, [1], NOW + 60 * 24 * 3600_000, asks).size, 0);
 });
 
 test('follows blueprint products first, then buildable items, then everything else people hold', () => {

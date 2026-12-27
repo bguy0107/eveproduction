@@ -5,7 +5,7 @@ import { getMeta } from './db.js';
 import { loadMarket } from './market.js';
 import { createCalculator, readSettings } from './costs.js';
 import { bestBlueprints, blueprintRows, itemRows, readOwned } from './inventory.js';
-import { archiveProgress, compare, historyPending, PERIODS, priceChanges } from './history.js';
+import { archiveProgress, compare, historyPending, overpriced, PERIODS, priceChanges } from './history.js';
 import { NotAllowedError } from './accounts.js';
 import { CORPORATION_SCOPES, PERSONAL_SCOPES } from './sso.js';
 
@@ -143,7 +143,7 @@ export function createServer({ db, config, sso, accounts, sync, history, getStat
     const holdings = readOwned(db, ownersFor(req));
     const owned = bestBlueprints(holdings.blueprints);
     const settings = settingsOf(req.user, data.systems);
-    return { data, holdings, owned, settings, calculator: createCalculator(data, prices, settings, owned) };
+    return { data, prices, holdings, owned, settings, calculator: createCalculator(data, prices, settings, owned) };
   }
 
   api.get('/me', (req, res) => {
@@ -171,7 +171,7 @@ export function createServer({ db, config, sso, accounts, sync, history, getStat
   });
 
   api.get('/items', (req, res) => {
-    const { data, holdings, calculator } = context(req);
+    const { data, prices, holdings, calculator } = context(req);
     const location = Number(req.query.location) || null;
     const held = holdings.assets.map((a) => a.type_id);
     res.json({
@@ -181,7 +181,8 @@ export function createServer({ db, config, sso, accounts, sync, history, getStat
         .sort((a, b) => a.name.localeCompare(b.name)),
       historyPending: historyPending(db, data, held),
       rows: itemRows(data, calculator, holdings.assets,
-        { location, changes: priceChanges(db, held, periodOf(req, 7), Date.now()) }),
+        { location, changes: priceChanges(db, held, periodOf(req, 7), Date.now(), prices.prices),
+          usualPrices: overpriced(db, held, Date.now(), prices.prices) }),
     });
   });
 
