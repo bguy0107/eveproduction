@@ -221,8 +221,8 @@ let assetFilter = { text: '', verdict: '', location: '', period: '7' };
 const assetSort = { key: 'worth', down: true };
 
 async function showAssets() {
-  const { period } = assetFilter;
-  const data = await api(`/items?owner=${owner}&location=${assetFilter.location}&period=${period}`);
+  const data = await api(`/items?owner=${owner}&location=${assetFilter.location}&period=${assetFilter.period}`);
+  const { period } = data;
   const names = new Map(data.locations.map((l) => [l.id, l.name]));
   const placeName = (p) => names.get(p.id) ?? 'Unknown location';
   const mainPlace = (r) => placeName(r.places[0]);
@@ -277,14 +277,14 @@ async function showAssets() {
       select('Whose assets', ownerOptions(), owner, (v) => { owner = v; assetFilter.location = ''; show(); }),
       select('Location', [['', 'All locations'], ...data.locations.map((l) => [String(l.id), l.name])], assetFilter.location,
         (v) => { assetFilter.location = v; show(); }),
-      select('Value change period', PERIODS.map(([d]) => [d, lastPeriod(d)]), period, (v) => { assetFilter.period = v; show(); }),
+      periodSelect('Value change period', data, (v) => { assetFilter.period = v; show(); }),
       select('Cheaper to', [['', 'Build or buy'], ['Build', 'Cheaper to build'], ['Buy', 'Cheaper to buy'], ['Copy', 'Needs a blueprint'], ['none', 'Can’t be built']], assetFilter.verdict,
         (v) => { assetFilter.verdict = v; refilter(); })),
     total, grid.box,
     data.historyPending > 0 && h('p', { class: 'small' },
       `Price history is still loading for ${whole.format(data.historyPending)} item${data.historyPending > 1 ? 's' : ''}, at up to 60 a minute. Their value change shows after that.`),
-    h('p', { class: 'quiet small' }, 'Value change compares average prices in The Forge now and at the start of the period, for the amount you have now. Days far from an item’s usual price are ignored, because one stray sale can set them. ',
-      Number(period) > 365 && 'Items that can’t be built only have about a year of history. '),
+    h('p', { class: 'quiet small' }, 'Value change compares average prices in The Forge now and at the start of the period, for the amount you have now. Days far from an item’s usual price are ignored, because one stray sale can set them.'),
+    archiveNote(data.archive),
     assumptions(data.facilities));
 }
 
@@ -298,10 +298,14 @@ const periodName = (days) => PERIODS.find(([d]) => d === String(days))[1];
 const lastPeriod = (days) => Number(days) === 1 ? 'Latest day' : `Last ${periodName(days)}`;
 /** What the price is compared with. Short periods are compared with the days just before them. */
 const comparedWith = (days) => Number(days) === 1 ? 'the day before' : days <= 7 ? `the ${days} days before` : `${periodName(days).replace(' ', '-').replace(/s$/, '')} average`;
+/** Offers only the periods this server has the data for. Longer ones turn up as its history grows. */
+const periodSelect = (label, { periods, period }, onchange) =>
+  select(label, (periods.length ? periods : [period]).map((d) => [String(d), lastPeriod(d)]), String(period), onchange);
 const printSort = { key: 'profit', down: true };
 
 async function showBlueprints() {
   const data = await api(`/blueprints?owner=${owner}&period=${printFilter.period}`);
+  const { period } = data;
   const prints = (r) => [
     r.originals && `${r.originals} original${r.originals > 1 ? 's' : ''}`,
     r.copies && `${r.copies} cop${r.copies > 1 ? 'ies' : 'y'}, ${whole.format(r.copyRuns)} runs`,
@@ -317,9 +321,9 @@ async function showBlueprints() {
       cell: (r) => h('span', { class: r.profit < 0 ? 'bad' : '' }, signed(r.profit)) },
     { key: 'margin', label: 'Margin', help: 'Profit as a share of build cost', value: (r) => r.margin,
       cell: (r) => h('span', { class: r.margin < 0 ? 'bad' : '' }, percent(r.margin)) },
-    { key: 'sales', label: 'Sold per day', help: Number(printFilter.period) === 1 ? 'On the latest day EVE has published, across The Forge region' : `Average over ${periodName(printFilter.period)}, across The Forge region`, value: (r) => r.dailyVolume,
+    { key: 'sales', label: 'Sold per day', help: period === 1 ? 'On the latest day EVE has published, across The Forge region' : `Average over ${periodName(period)}, across The Forge region`, value: (r) => r.dailyVolume,
       cell: (r) => perDay(r.dailyVolume) },
-    { key: 'change', label: `Price vs ${comparedWith(printFilter.period)}`, help: `${printFilter.period <= 7 ? lastPeriod(printFilter.period) : 'Last 7 days'} against ${comparedWith(printFilter.period)}`, value: (r) => r.changePct,
+    { key: 'change', label: `Price vs ${comparedWith(period)}`, help: `${period <= 7 ? lastPeriod(period) : 'Last 7 days'} against ${comparedWith(period)}`, value: (r) => r.changePct,
       cell: (r) => h('span', { title: `Average ${isk(r.periodAverage)}` }, percent(r.changePct)) },
   ];
   const matches = () => data.rows.filter((r) => (!printFilter.ready || r.buildableRuns > 0) &&
@@ -336,7 +340,7 @@ async function showBlueprints() {
       h('input', { type: 'search', placeholder: 'Search blueprints', 'aria-label': 'Search blueprints', value: printFilter.text,
         oninput: (e) => { printFilter.text = e.target.value; refilter(); } }),
       select('Whose blueprints', ownerOptions(), owner, (v) => { owner = v; assetFilter.location = ''; show(); }),
-      select('Sales and price period', PERIODS.map(([d]) => [d, lastPeriod(d)]), printFilter.period, (v) => { printFilter.period = v; show(); }),
+      periodSelect('Sales and price period', data, (v) => { printFilter.period = v; show(); }),
       select('Sold per day', [['0', 'Any sales'], ['1', 'Sells 1+ a day'], ['10', 'Sells 10+ a day'], ['100', 'Sells 100+ a day'], ['1000', 'Sells 1,000+ a day']],
         printFilter.sales, (v) => { printFilter.sales = v; refilter(); }),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: printFilter.ready,
@@ -344,10 +348,9 @@ async function showBlueprints() {
     grid.box, archiveNote(data.archive), assumptions(data.facilities));
 }
 
-/** Says so while older history is still being read, because longer periods are incomplete until then. */
+/** Says so while older history is still being read, because longer periods are missing until then. */
 const archiveNote = (a) => a && a.days < a.wanted * 0.95 && h('p', { class: 'small' },
-  a.oldest ? `Older market history is still loading. It’s complete back to ${a.oldest}, so longer periods aren’t final yet.`
-    : 'Older market history is still loading, so periods over a year aren’t final yet.');
+  `Older market history is still loading${a.oldest ? ` and is complete back to ${a.oldest}` : ''}. Longer time frames appear in the list as their data comes in.`);
 
 // ---- Item breakdown ----
 
@@ -358,6 +361,8 @@ function historySection(typeId, units) {
   api(`/history/${typeId}`).then(({ days, periods, lastDay }) => {
     if (!days.length) return fill(section, title(), h('p', { class: 'quiet small' }, 'No trades on record in The Forge.'));
     const chart = h('div');
+    const full = PERIODS.filter(([d]) => periods.find((p) => p.period === Number(d)).days >= d * 0.95);
+    const charted = full.length ? full : PERIODS.slice(0, 1);
     const drawChart = (range) => fill(chart, historyChart(days, lastDay, Number(range), isk, (n) => (n >= 1e6 ? short : whole).format(n)));
     const month = periods.find((p) => p.period === 30);
     const week = periods.find((p) => p.period === 7);
@@ -375,13 +380,13 @@ function historySection(typeId, units) {
           h('td', {}, lastPeriod(p.period), p.days < p.period * 0.95 && h('div', { class: 'quiet small' }, `Only ${p.days} days on record`)),
           h('td', {}, isk(p.average)), h('td', {}, percent(p.changePct), p.changePct !== null && h('div', { class: 'quiet small' }, `vs ${comparedWith(p.period)}`)), h('td', {}, isk(p.lowest)), h('td', {}, isk(p.highest)), h('td', {}, perDay(p.dailyVolume))))))),
       h('p', { class: 'quiet small' }, 'From 30 days up, the price change compares the last 7 days with the average for that period.'),
-      h('div', { class: 'top' }, h('h4', {}, 'Price and sales over time'), select('Period to chart', PERIODS, '90', drawChart)),
+      h('div', { class: 'top' }, h('h4', {}, 'Price and sales over time'), select('Period to chart', charted, charted.at(-1)[0] < 90 ? charted.at(-1)[0] : '90', drawChart)),
       h('p', { class: 'quiet small' }, 'The line is the average price in ISK. The shaded area runs from the lowest to the highest sale.'),
       chart,
       h('details', {}, h('summary', {}, 'Show every day as a table'), h('div', { class: 'scroll tall' }, h('table', {},
         h('thead', {}, h('tr', {}, ['Day', 'Average', 'Lowest', 'Highest', 'Sold'].map((t) => h('th', { scope: 'col' }, t)))),
         h('tbody', {}, [...days].reverse().map((d) => h('tr', {}, h('td', {}, d.date), [d.average, d.lowest, d.highest].map((n) => h('td', {}, isk(n))), h('td', {}, whole.format(d.volume)))))))));
-    drawChart('90');
+    drawChart(Math.min(90, charted.at(-1)[0]));
   }).catch((err) => { if (me) fill(section, h('h3', {}, 'Market history in The Forge'), h('p', { class: 'bad small' }, err.message)); });
   return section;
 }

@@ -144,6 +144,11 @@ test('each asset has one row that lists its locations, with the value change for
   const change = async (period) => (await pilot.get(`/items?period=${period}`)).rows.find((r) => r.typeId === 34).changePct;
   assert.equal(await change(7), tritanium[0].changePct);
   assert.notEqual(await change(90), tritanium[0].changePct);
+  db.prepare("DELETE FROM history_days WHERE day < unixepoch() / 86400 - 100").run();
+  const long = await pilot.get('/items?period=1095');
+  assert.equal(long.period, 90); // the longest there is data for
+  assert.deepEqual(long.periods, [1, 3, 7, 30, 60, 90]);
+  assert.equal((await pilot.get('/blueprints?period=365')).period, 90);
   assert.equal(await change(8), tritanium[0].changePct); // not a period on offer, so the usual week
 });
 

@@ -188,6 +188,21 @@ export function priceChanges(db, typeIds, period, now, jitaPrices = new Map()) {
   return out;
 }
 
+/**
+ * The periods worth offering: those that start on a day we have prices for, for at least half of the items. Newer
+ * items never have older prices, so asking for all of them would hide a period forever.
+ */
+export function availablePeriods(db, typeIds, now) {
+  const oldest = db.prepare(`SELECT (SELECT MIN(day) FROM history_days WHERE type_id = value) AS day FROM json_each(?)`)
+    .all(JSON.stringify([...new Set(typeIds)])).map((r) => r.day).filter((day) => day !== null);
+  const end = lastPublishedDay(now);
+  return PERIODS.filter((period) => oldest.length && oldest.filter((day) => day <= end - period).length >= oldest.length / 2);
+}
+
+/** The period to show: the one asked for if it is on offer, else the longest shorter one, else the shortest. */
+export const closestPeriod = (available, wanted) =>
+  available.findLast((p) => p <= wanted) ?? available[0] ?? wanted;
+
 /** How many of these items are sold on the market but haven't had their history downloaded yet. */
 export function historyPending(db, data, typeIds) {
   const known = new Set(db.prepare('SELECT type_id FROM history_types').all().map((r) => r.type_id));
@@ -285,24 +300,29 @@ export function typesToFollow(db, data) {
   return [...new Set([...fromBlueprints, ...held.filter(buildable), ...held])].filter((id) => followed(data, id));
 }
 
+/** Everything the market trades, except blueprints, which only sell as originals at a fixed price. */
+export const tradedTypes = (data) => [...data.types.keys()].filter((id) => followed(data, id));
+
 // ---- Older history, from EVE Ref's daily archives ----
 
 /** Which archived days still have to be read, newest first. totals: { 'YYYY-MM-DD': rows in that file } */
 export function missingDays(db, totals, historyDays, now) {
-  const have = new Map(db.prepare('SELECT day, total FROM history_files').all().map((r) => [r.day, r.total]));
+  const have = new Map(db.prepare('SELECT day, total FROM history_files WHERE all_items = 1').all().map((r) => [r.day, r.total]));
   const newest = lastPublishedDay(now);
   const settled = newest - ARCHIVE_SETTLE_DAYS;
+  // The price at the start of the longest period needs the days before it too
+  const oldest = newest - historyDays - USUAL_DAYS;
   return Object.entries(totals)
     .map(([date, total]) => ({ date, day: toDay(date), total }))
     // EVE Ref completes past files later on. A changed total means there is more to read.
-    .filter((f) => f.day <= settled && f.day > newest - historyDays && have.get(f.day) !== f.total)
+    .filter((f) => f.day <= settled && f.day > oldest && have.get(f.day) !== f.total)
     .sort((a, b) => b.day - a.day);
 }
 
 export function saveArchive(db, { day, total }, rows) {
   transaction(db, () => {
     addRows(db, rows);
-    db.prepare('INSERT OR REPLACE INTO history_files VALUES (?, ?)').run(day, total);
+    db.prepare('INSERT OR REPLACE INTO history_files VALUES (?, ?, 1)').run(day, total);
   });
 }
 
@@ -347,7 +367,7 @@ export async function importArchives(db, { typeIds, historyDays, contact, now = 
 
 /** How far back the stored archives go, for telling people while they are still being read. */
 export function archiveProgress(db, historyDays, now) {
-  const { days, oldest } = db.prepare('SELECT COUNT(*) AS days, MIN(day) AS oldest FROM history_files WHERE day > ?')
+  const { days, oldest } = db.prepare('SELECT COUNT(*) AS days, MIN(day) AS oldest FROM history_files WHERE day > ? AND all_items = 1')
     .get(lastPublishedDay(now) - historyDays);
   return { days, oldest: oldest === null ? null : toDate(oldest) };
 }

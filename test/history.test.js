@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { openDb } from '../src/db.js';
-import { compare, createHistory, historyPending, importArchives, lastPublishedDay, missingDays, overpriced, priceChanges, saveArchive, saveHistory, toDate, toDay,
+import { archiveProgress, availablePeriods, closestPeriod, compare, createHistory, historyPending, importArchives, lastPublishedDay, missingDays, overpriced, PERIODS, priceChanges, saveArchive, saveHistory, toDate, toDay,
   typesToFollow } from '../src/history.js';
 import { parseArchive } from '../src/archive.js';
 import { EsiError } from '../src/esi.js';
@@ -201,6 +201,41 @@ test('an asking price far above what people pay is not used as the value', () =>
   const asks = new Map([[1, { sell: 435_000 }], [2, { sell: 900 }], [3, { sell: 435_000 }], [4, { sell: 1 }]]);
   assert.deepEqual([...overpriced(db, [1, 1, 2, 3, 4, 5], NOW, asks)], [[1, 343]]);
   assert.equal(overpriced(db, [1], NOW + 60 * 24 * 3600_000, asks).size, 0);
+});
+
+test('a period is on offer once half of the items have prices from back then', () => {
+  const db = openDb(':memory:');
+  assert.deepEqual(availablePeriods(db, [1, 2], NOW), []);
+  const since = (n) => Array.from({ length: n + 1 }, (_, i) => daysAgo(i));
+  saveHistory(db, 1, since(1095), NOW, 0);
+  saveHistory(db, 2, since(89), NOW, 0);
+  saveHistory(db, 3, since(7), NOW, 0);
+  assert.deepEqual(availablePeriods(db, [1], NOW), PERIODS);
+  assert.deepEqual(availablePeriods(db, [1, 2, 3, 4], NOW), [1, 3, 7, 30, 60]); // 4 never traded
+  assert.deepEqual(availablePeriods(db, [2], NOW + 24 * 3600_000), [1, 3, 7, 30, 60, 90]); // appears by itself a day later
+  assert.equal(closestPeriod([1, 3, 7], 1095), 7);
+  assert.equal(closestPeriod([1, 3, 7], 3), 3);
+  assert.equal(closestPeriod([3, 7], 1), 3);
+  assert.equal(closestPeriod([], 30), 30);
+});
+
+test('the archives reach far enough back for the longest period to have a starting price', async () => {
+  const db = openDb(':memory:');
+  const totals = Object.fromEntries(Array.from({ length: 1300 }, (_, i) => [toDate(END - i), 1]));
+  const reader = { totals: async () => totals, close: async () => {}, day: async (date) => [archiveRow(1, toDay(date))] };
+  await importArchives(db, { typeIds: [1], historyDays: 1095, now: () => NOW, gapMs: 0, reader, log: () => {} });
+  assert.equal(changeOf(db, 1, 1095), 0);
+  assert.equal(availablePeriods(db, [1], NOW).at(-1), 1095);
+});
+
+test('files read before every item was kept are read again', () => {
+  const db = openDb(':memory:');
+  const totals = { [toDate(END - 5)]: 3 };
+  db.prepare('INSERT INTO history_files (day, total) VALUES (?, 3)').run(END - 5);
+  assert.equal(missingDays(db, totals, 90, NOW).length, 1);
+  assert.equal(archiveProgress(db, 90, NOW).days, 0);
+  saveArchive(db, { day: END - 5, total: 3 }, []);
+  assert.equal(missingDays(db, totals, 90, NOW).length, 0);
 });
 
 test('follows blueprint products first, then buildable items, then everything else people hold', () => {

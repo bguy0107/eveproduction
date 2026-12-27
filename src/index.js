@@ -9,7 +9,7 @@ import { createServer } from './server.js';
 import { loadStaticData, updateStaticData } from './sde.js';
 import { updateIndustryData, updateJitaPrices } from './market.js';
 import { updateBlueprintSales } from './blueprint-sales.js';
-import { createHistory, importArchives, typesToFollow } from './history.js';
+import { createHistory, importArchives, tradedTypes, typesToFollow } from './history.js';
 import { seedDemoAccount, seedSampleMarket } from './demo.js';
 
 const demo = process.argv.includes('--demo');
@@ -108,8 +108,7 @@ if (!getMeta(db, 'sample_market')) {
 if (config.historyDays) {
   repeat('Older market history', 6 * 3600_000, async () => {
     await whenStaticDataReady;
-    const typeIds = [...staticData.recipeByProduct.keys()];
-    const count = await importArchives(db, { typeIds, historyDays: config.historyDays, contact: config.contact });
+    const count = await importArchives(db, { typeIds: tradedTypes(staticData), historyDays: config.historyDays, contact: config.contact });
     if (count) console.log(`Older market history is complete, ${count} days read.`);
   });
 }

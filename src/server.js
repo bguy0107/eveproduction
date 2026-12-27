@@ -5,7 +5,9 @@ import { getMeta } from './db.js';
 import { loadMarket } from './market.js';
 import { createCalculator, readSettings } from './costs.js';
 import { bestBlueprints, blueprintRows, itemRows, readOwned } from './inventory.js';
-import { archiveProgress, compare, historyPending, overpriced, PERIODS, priceChanges } from './history.js';
+import {
+  archiveProgress, availablePeriods, closestPeriod, compare, historyPending, overpriced, PERIODS, priceChanges, typesToFollow,
+} from './history.js';
 import { NotAllowedError } from './accounts.js';
 import { CORPORATION_SCOPES, PERSONAL_SCOPES } from './sso.js';
 
@@ -134,8 +136,15 @@ export function createServer({ db, config, sso, accounts, sync, history, getStat
     return [owner];
   }
 
-  const periodOf = (req, fallback) =>
-    PERIODS.includes(Number(req.query.period)) ? Number(req.query.period) : fallback;
+  /** Which periods this server has the data for, the one to show, and how far loading older data has got. */
+  function periodsFor(req, data, fallback) {
+    const wanted = PERIODS.includes(Number(req.query.period)) ? Number(req.query.period) : fallback;
+    const periods = availablePeriods(db, typesToFollow(db, data), Date.now());
+    return {
+      periods, period: closestPeriod(periods, wanted),
+      archive: config.historyDays ? { ...archiveProgress(db, config.historyDays, Date.now()), wanted: config.historyDays } : null,
+    };
+  }
 
   function context(req) {
     const data = staticData();
@@ -174,27 +183,29 @@ export function createServer({ db, config, sso, accounts, sync, history, getStat
     const { data, prices, holdings, calculator } = context(req);
     const location = Number(req.query.location) || null;
     const held = holdings.assets.map((a) => a.type_id);
+    const span = periodsFor(req, data, 7);
     res.json({
       facilities: calculator.facilities,
       locations: holdings.locations
         .map((l) => ({ id: l.id, name: l.name ?? data.systems.get(l.id)?.name ?? `Unknown location ${l.id}` }))
         .sort((a, b) => a.name.localeCompare(b.name)),
+      ...span,
       historyPending: historyPending(db, data, held),
       rows: itemRows(data, calculator, holdings.assets,
-        { location, changes: priceChanges(db, held, periodOf(req, 7), Date.now(), prices.prices),
+        { location, changes: priceChanges(db, held, span.period, Date.now(), prices.prices),
           usualPrices: overpriced(db, held, Date.now(), prices.prices) }),
     });
   });
 
   api.get('/blueprints', (req, res) => {
     const { data, holdings, owned, calculator } = context(req);
-    const period = periodOf(req, 30);
+    const span = periodsFor(req, data, 30);
     const products = [...owned.keys()].map((id) => data.recipes.get(id)?.productId).filter(Boolean);
     res.json({
       facilities: calculator.facilities,
-      archive: config.historyDays ? { ...archiveProgress(db, config.historyDays, Date.now()), wanted: config.historyDays } : null,
+      ...span,
       rows: blueprintRows(data, calculator, owned, holdings.assets, holdings.blueprints,
-        compare(db, products, period, Date.now())),
+        compare(db, products, span.period, Date.now())),
     });
   });
 

@@ -6,7 +6,8 @@ each item costs to build, and compares that with current Jita 4-4 prices.
 - **Assets**: every item you own and where it is (point at one kept in several places to see them all), how its value moved over a period you pick, and whether it's cheaper
   to build or buy right now. Blueprints are under What to build.
 - **What to build**: profit on every blueprint you own, how many runs your materials already cover, and whether
-  it sells enough to be worth building. Compare prices and sales over 1, 3, 7, 30, 60, 90 or 180 days, or 1, 2 or 3 years.
+  it sells enough to be worth building. Compare prices and sales over 1 day
+  to 3 years. Only time frames this server has the data for are listed, so longer ones turn up as its history grows.
 - **Settings**: each person picks their own price basis, build system, structure, rigs and taxes.
 - **Characters**: add alts, connect corporation assets, and choose which corpmates can see them.
 
@@ -129,9 +130,9 @@ sold.
 
 - **The last year or so** comes from EVE itself, once a day for each item you own or could build, one a second at most,
   and whenever someone opens an item. The first time, 1,000 items take about 20 minutes.
-- **Up to three years** comes from [EVE Ref](https://everef.net), a community archive, for every buildable item. The app
-  reads it in the background after the first start: about 20 minutes,
-  a 600 MB download, and roughly 150 MB on disk.
+- **Up to three years** comes from [EVE Ref](https://everef.net), a community archive, for everything on the market. The app
+  reads it in the background after the first start: about 25 minutes,
+  a 600 MB download, and roughly 450 MB on disk.
   Until it's done, the page says how far back it has got.
 
 Nothing is deleted, so your history keeps growing. `HISTORY_DAYS` in `.env` sets how far back to fill in, and EVE Ref's

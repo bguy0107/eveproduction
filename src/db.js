@@ -30,8 +30,10 @@ CREATE TABLE IF NOT EXISTS history_days (
 CREATE TABLE IF NOT EXISTS history_types (
   type_id INTEGER PRIMARY KEY, refresh_after INTEGER NOT NULL, covered_from INTEGER NOT NULL,
   covered_to INTEGER NOT NULL);
--- Archive files already read, with the row count EVE Ref listed for them
-CREATE TABLE IF NOT EXISTS history_files (day INTEGER PRIMARY KEY, total INTEGER NOT NULL);
+-- Archive files already read, with the row count EVE Ref listed for them. all_items is 0 for files read by the first
+-- version, which only kept items that can be built.
+CREATE TABLE IF NOT EXISTS history_files (
+  day INTEGER PRIMARY KEY, total INTEGER NOT NULL, all_items INTEGER NOT NULL DEFAULT 0);
 
 -- People
 CREATE TABLE IF NOT EXISTS users (
@@ -73,8 +75,11 @@ export function openDb(file) {
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
   db.exec(SCHEMA);
   // Added after the first release, so databases from then don't have it yet.
-  const columns = db.prepare("SELECT name FROM pragma_table_info('characters')").all().map((c) => c.name);
-  if (!columns.includes('roles_checked_at')) db.exec('ALTER TABLE characters ADD COLUMN roles_checked_at INTEGER');
+  const added = [['characters', 'roles_checked_at', 'INTEGER'], ['history_files', 'all_items', 'INTEGER NOT NULL DEFAULT 0']];
+  for (const [table, column, type] of added) {
+    const columns = db.prepare('SELECT name FROM pragma_table_info(?)').all(table).map((c) => c.name);
+    if (!columns.includes(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+  }
   return db;
 }
 
