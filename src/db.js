@@ -1,0 +1,81 @@
+import { DatabaseSync } from 'node:sqlite';
+import { mkdirSync } from 'node:fs';
+import path from 'node:path';
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+
+-- Static game data
+CREATE TABLE IF NOT EXISTS types (
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL, group_name TEXT, category_id INTEGER,
+  market_group_id INTEGER);
+CREATE TABLE IF NOT EXISTS systems (id INTEGER PRIMARY KEY, name TEXT NOT NULL, security REAL);
+CREATE TABLE IF NOT EXISTS blueprint_defs (id INTEGER PRIMARY KEY, data TEXT NOT NULL);
+
+-- Market data
+CREATE TABLE IF NOT EXISTS prices (
+  type_id INTEGER PRIMARY KEY, sell REAL, buy REAL, sell_volume INTEGER, buy_volume INTEGER);
+CREATE TABLE IF NOT EXISTS adjusted_prices (type_id INTEGER PRIMARY KEY, adjusted REAL);
+CREATE TABLE IF NOT EXISTS cost_indices (
+  system_id INTEGER, activity TEXT, value REAL, PRIMARY KEY (system_id, activity));
+
+-- People
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY, settings TEXT NOT NULL DEFAULT '{}', created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS sessions (
+  id_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS oauth_states (
+  state TEXT PRIMARY KEY, link_user_id INTEGER, corp INTEGER NOT NULL, expires_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS characters (
+  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL, owner_hash TEXT, corporation_id INTEGER, corp_checked_at INTEGER DEFAULT 0,
+  is_director INTEGER NOT NULL DEFAULT 0, scopes TEXT NOT NULL DEFAULT '',
+  refresh_token TEXT, access_token TEXT, access_expires_at INTEGER DEFAULT 0,
+  synced_at INTEGER, sync_after INTEGER DEFAULT 0, sync_error TEXT);
+CREATE TABLE IF NOT EXISTS corporations (
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL,
+  synced_at INTEGER, sync_after INTEGER DEFAULT 0, sync_error TEXT);
+-- Corpmates a director has approved to see the corporation's assets.
+CREATE TABLE IF NOT EXISTS corporation_viewers (
+  corporation_id INTEGER NOT NULL, character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  PRIMARY KEY (corporation_id, character_id));
+
+-- What they own. owner is 'char:<id>' or 'corp:<id>'.
+CREATE TABLE IF NOT EXISTS assets (
+  owner TEXT NOT NULL, item_id INTEGER NOT NULL, type_id INTEGER NOT NULL,
+  quantity INTEGER NOT NULL, root_location_id INTEGER, PRIMARY KEY (owner, item_id));
+CREATE TABLE IF NOT EXISTS blueprints (
+  owner TEXT NOT NULL, item_id INTEGER NOT NULL, type_id INTEGER NOT NULL, quantity INTEGER NOT NULL,
+  runs INTEGER NOT NULL, me INTEGER NOT NULL, te INTEGER NOT NULL, PRIMARY KEY (owner, item_id));
+CREATE TABLE IF NOT EXISTS locations (
+  id INTEGER PRIMARY KEY, name TEXT, checked_at INTEGER NOT NULL);
+`;
+
+export function openDb(file) {
+  if (file !== ':memory:') mkdirSync(path.dirname(file), { recursive: true });
+  const db = new DatabaseSync(file);
+  db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+  db.exec(SCHEMA);
+  return db;
+}
+
+/** Runs fn inside a transaction. fn must be synchronous. */
+export function transaction(db, fn) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const result = fn();
+    db.exec('COMMIT');
+    return result;
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}
+
+export const getMeta = (db, key) =>
+  db.prepare('SELECT value FROM meta WHERE key = ?').get(key)?.value ?? null;
+
+export const setMeta = (db, key, value) =>
+  db.prepare('INSERT INTO meta VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value')
+    .run(key, String(value));

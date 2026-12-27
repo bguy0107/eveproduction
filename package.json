@@ -1,0 +1,17 @@
+{
+  "name": "eve-production-manager",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Compare what your EVE Online assets cost to build with what they sell for in Jita.",
+  "type": "module",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/index.js",
+    "demo": "node --disable-warning=ExperimentalWarning src/index.js --demo",
+    "test": "node --disable-warning=ExperimentalWarning --test"
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "jose": "^6.3.1"
+  }
+}

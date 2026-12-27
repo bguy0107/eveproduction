@@ -1,0 +1,274 @@
+/**
+ * Build cost calculator.
+ *
+ * Rules, as EVE applies them:
+ *  - materials for a job = max(runs, ceil(round(runs × base × (1 − ME) × facility bonuses, 2)))
+ *  - estimated item value (EIV) = base materials (ME 0) × CCP's adjusted prices
+ *  - job fee = EIV × (system cost index × (1 − structure bonus) + facility tax + 4% SCC surcharge)
+ *  - copying and invention are charged on 2% of the EIV
+ */
+const SCC_SURCHARGE = 0.04;
+const SCIENCE_JOB_SHARE = 0.02;
+const BLUEPRINT_CATEGORY = 9;
+
+const STRUCTURES = {
+  station: { material: 0, fee: 0 },
+  raitaru: { material: 0.01, fee: 0.03 },
+  azbel: { material: 0.01, fee: 0.04 },
+  sotiyo: { material: 0.01, fee: 0.05 },
+};
+const RIGS = { none: 0, t1: 0.02, t2: 0.024 };
+
+export const DEFAULT_SETTINGS = {
+  materialPrice: 'sell',      // buy materials from sell orders, or with your own buy orders
+  productPrice: 'sell',       // sell with your own sell orders, or straight to buy orders
+  runs: 10,                   // job size used for rounding
+  buildComponents: false,     // build components when that is cheaper than buying them
+  defaultMe: 10,              // for blueprints you don't own
+  buildSystemId: 30000142,    // Jita
+  structure: 'station',
+  rig: 'none',
+  facilityTax: 0.25,          // percent
+  reactionSystemId: 30002813, // Tama
+  reactionRig: 'none',
+  reactionTax: 0.25,
+  includeInvention: true,
+  inventionSkill: 4,          // level of the three skills an invention uses
+  salesTax: 3.375,            // percent, Accounting V
+  brokerFee: 1.5,             // percent, Broker Relations V
+};
+
+const LIMITS = {
+  runs: [1, 10_000], defaultMe: [0, 10], facilityTax: [0, 10], reactionTax: [0, 10],
+  inventionSkill: [0, 5], salesTax: [0, 20], brokerFee: [0, 20],
+};
+const WHOLE = new Set(['runs', 'defaultMe', 'inventionSkill']);
+const CHOICES = {
+  materialPrice: ['sell', 'buy'], productPrice: ['sell', 'buy'],
+  structure: Object.keys(STRUCTURES), rig: Object.keys(RIGS), reactionRig: Object.keys(RIGS),
+};
+
+/** Fills in defaults. Throws a readable error on a bad value. */
+export function readSettings(input = {}, systems = null) {
+  const out = { ...DEFAULT_SETTINGS };
+  for (const key of Object.keys(DEFAULT_SETTINGS)) {
+    const value = input[key];
+    if (value === undefined) continue;
+    let ok;
+    if (LIMITS[key]) {
+      ok = typeof value === 'number' && value >= LIMITS[key][0] && value <= LIMITS[key][1] &&
+        (!WHOLE.has(key) || Number.isInteger(value));
+    } else if (CHOICES[key]) ok = CHOICES[key].includes(value);
+    else if (key.endsWith('SystemId')) ok = Number.isInteger(value) && (!systems || systems.has(value));
+    else ok = typeof value === 'boolean';
+    if (!ok) throw new RangeError(`"${key}" has a value that is not allowed.`);
+    out[key] = value;
+  }
+  return out;
+}
+
+export function materialQuantity(base, runs, me, facilityModifier = 1) {
+  const exact = runs * base * (1 - me / 100) * facilityModifier;
+  return Math.max(runs, Math.ceil(Number(exact.toFixed(2))));
+}
+
+function rigMultiplier(system, kind) {
+  const security = system?.security ?? 1;
+  const wormhole = system && system.id >= 31_000_000 && system.id < 32_000_000;
+  if (kind === 'reaction') return security > 0 && !wormhole ? 1 : 1.1;
+  if (security >= 0.45) return 1;
+  return security > 0 && !wormhole ? 1.9 : 2.1;
+}
+
+/**
+ * @param data     static data from loadStaticData()
+ * @param market   { prices: Map(type -> {sell, buy}), adjusted: Map, indices: Map('system:activity' -> n) }
+ * @param settings from readSettings()
+ * @param owned    Map(blueprint type -> { me, te, original, runs }), the blueprints to assume
+ */
+export function createCalculator(data, market, settings, owned = new Map()) {
+  const buildSystem = data.systems.get(settings.buildSystemId);
+  const reactionSystem = data.systems.get(settings.reactionSystemId);
+  const structure = STRUCTURES[settings.structure];
+
+  const facilities = {
+    manufacturing: {
+      system: buildSystem,
+      material: (1 - structure.material) *
+        (settings.structure === 'station' ? 1 : 1 - RIGS[settings.rig] * rigMultiplier(buildSystem, 'manufacturing')),
+      fee: 1 - structure.fee,
+      tax: settings.facilityTax / 100,
+    },
+    reaction: {
+      system: reactionSystem,
+      material: 1 - RIGS[settings.reactionRig] * rigMultiplier(reactionSystem, 'reaction'),
+      fee: 1,
+      tax: settings.reactionTax / 100,
+    },
+  };
+
+  const index = (facility, activity) => market.indices.get(`${facility.system?.id}:${activity}`) ?? 0;
+  const feeRate = (facility, activity) =>
+    index(facility, activity) * facility.fee + facility.tax + SCC_SURCHARGE;
+
+  const price = (typeId, side) => market.prices.get(typeId)?.[side] ?? null;
+  const itemValue = (recipe) =>
+    recipe.materials.reduce((sum, m) => sum + m.quantity * (market.adjusted.get(m.typeID) ?? 0), 0);
+
+  const efficiency = (recipe) => {
+    if (recipe.kind === 'reaction') return 0;
+    const own = owned.get(recipe.blueprintId);
+    if (own) return own.me;
+    return data.inventions.has(recipe.blueprintId) ? 2 : settings.defaultMe;
+  };
+
+  /** Cost of one invented blueprint copy, on average, counting failed attempts. */
+  function invention(blueprintId) {
+    const recipe = data.recipes.get(blueprintId);
+    const facility = facilities.manufacturing;
+    const skill = 1 + settings.inventionSkill / 40 + (2 * settings.inventionSkill) / 30;
+    let best = null;
+    for (const option of data.inventions.get(blueprintId) ?? []) {
+      const chance = Math.min(1, option.probability * skill);
+      if (!chance) continue;
+      let attempt = itemValue(recipe) * SCIENCE_JOB_SHARE * feeRate(facility, 'invention');
+      let known = true;
+      const buy = (typeId, quantity) => {
+        const each = price(typeId, settings.materialPrice);
+        if (each === null) known = false;
+        else attempt += each * quantity;
+      };
+      for (const m of option.materials) buy(m.typeID, m.quantity);
+      if (data.types.get(option.sourceId)?.categoryId === BLUEPRINT_CATEGORY) {
+        const source = data.recipes.get(option.sourceId);
+        if (source) attempt += itemValue(source) * SCIENCE_JOB_SHARE * feeRate(facility, 'copying');
+      } else {
+        buy(option.sourceId, 1); // Tech III: an ancient relic is used up instead of a copy
+      }
+      if (!known) continue;
+      const perCopy = attempt / chance;
+      if (!best || perCopy / option.runs < best.perCopy / best.runs) {
+        best = { perCopy, runs: option.runs, chance };
+      }
+    }
+    return best;
+  }
+
+  /** What still has to be paid for the blueprint itself. */
+  function blueprintCost(recipe) {
+    const own = owned.get(recipe.blueprintId);
+    const invented = data.inventions.has(recipe.blueprintId);
+    if (own?.original) return { perRun: 0, source: 'owned' };
+    if (invented && settings.includeInvention) {
+      const result = invention(recipe.blueprintId);
+      return result
+        ? { perRun: result.perCopy / result.runs, source: 'invention', ...result }
+        : { perRun: 0, source: 'invention', unknown: true };
+    }
+    if (own) return { perRun: 0, source: 'owned' };
+    if (invented) return { perRun: 0, source: 'invention-ignored' };
+    // Not sold on the market: a faction, storyline or event copy whose price we can't know.
+    if (!data.types.get(recipe.blueprintId)?.marketGroupId) return { perRun: 0, source: 'unknown', unknown: true };
+    return { perRun: 0, source: 'market' };
+  }
+
+  // Cheapest way to get one unit of a material, used for large batches.
+  const unitCosts = new Map();
+  const inProgress = new Set();
+  function materialCost(typeId) {
+    const buying = price(typeId, settings.materialPrice);
+    const recipe = settings.buildComponents ? data.recipeByProduct.get(typeId) : null;
+    if (!recipe || inProgress.has(typeId)) return { each: buying, build: false };
+    const known = unitCosts.get(typeId);
+    if (known) return known;
+
+    inProgress.add(typeId);
+    const facility = facilities[recipe.kind];
+    const me = efficiency(recipe);
+    const print = blueprintCost(recipe);
+    let total = itemValue(recipe) * feeRate(facility, recipe.kind) + print.perRun;
+    let complete = !print.unknown;
+    for (const m of recipe.materials) {
+      const { each } = materialCost(m.typeID);
+      if (each === null) complete = false;
+      else total += each * Math.max(1, m.quantity * (1 - me / 100) * facility.material);
+    }
+    inProgress.delete(typeId);
+
+    const building = complete ? total / recipe.productQuantity : null;
+    const build = building !== null && (buying === null || building < buying);
+    const result = { each: build ? building : buying, build };
+    // Inside a loop of recipes the answer depends on where we started, so don't keep it.
+    if (inProgress.size === 0 || ![...inProgress].some((id) => usesMaterial(recipe, id))) {
+      unitCosts.set(typeId, result);
+    }
+    return result;
+  }
+  function usesMaterial(recipe, typeId, seen = new Set()) {
+    return recipe.materials.some((m) => {
+      if (m.typeID === typeId) return true;
+      if (seen.has(m.typeID)) return false;
+      seen.add(m.typeID);
+      const next = data.recipeByProduct.get(m.typeID);
+      return next ? usesMaterial(next, typeId, seen) : false;
+    });
+  }
+
+  function runsFor(recipe) {
+    const own = owned.get(recipe.blueprintId);
+    let runs = Math.min(settings.runs, recipe.maxRuns || Infinity);
+    if (own?.original) return runs;
+    if (own && own.runs > 0) return Math.min(runs, own.runs);
+    const invented = data.inventions.get(recipe.blueprintId);
+    if (invented) runs = Math.min(runs, Math.max(...invented.map((o) => o.runs)));
+    return Math.max(1, runs);
+  }
+
+  /** Full cost breakdown for a recipe, compared with Jita. */
+  function evaluate(recipe) {
+    const facility = facilities[recipe.kind];
+    const runs = runsFor(recipe);
+    const me = efficiency(recipe);
+    const units = runs * recipe.productQuantity;
+    const missing = [];
+    const materials = recipe.materials.map((m) => {
+      const quantity = materialQuantity(m.quantity, runs, me, facility.material);
+      const { each, build } = materialCost(m.typeID);
+      if (each === null) missing.push(m.typeID);
+      return { typeId: m.typeID, quantity, each, total: each === null ? null : each * quantity, build };
+    });
+    const materialTotal = materials.reduce((sum, m) => sum + (m.total ?? 0), 0);
+    const jobFee = itemValue(recipe) * runs * feeRate(facility, recipe.kind);
+    const print = blueprintCost(recipe);
+    const total = materialTotal + jobFee + print.perRun * runs;
+    const buildCost = missing.length ? null : total / units;
+
+    const sell = price(recipe.productId, 'sell');
+    const buy = price(recipe.productId, 'buy');
+    const jita = settings.productPrice === 'sell' ? sell : buy;
+    // Selling straight to a buy order has no broker fee.
+    const fees = settings.salesTax + (settings.productPrice === 'sell' ? settings.brokerFee : 0);
+    const comparable = buildCost !== null && jita !== null;
+    const profit = comparable ? jita * (1 - fees / 100) - buildCost : null;
+    return {
+      kind: recipe.kind, blueprintId: recipe.blueprintId, productId: recipe.productId,
+      runs, units, me, materials, materialTotal, jobFee, blueprint: print,
+      total: missing.length ? null : total, buildCost, missing, jita, sell, buy,
+      difference: comparable ? jita - buildCost : null,
+      differencePct: comparable && jita > 0 ? ((jita - buildCost) / jita) * 100 : null,
+      profit, margin: profit !== null && buildCost > 0 ? (profit / buildCost) * 100 : null,
+    };
+  }
+
+  const memo = new Map();
+  return {
+    evaluate(recipe) {
+      if (!memo.has(recipe.blueprintId)) memo.set(recipe.blueprintId, evaluate(recipe));
+      return memo.get(recipe.blueprintId);
+    },
+    facilities: {
+      manufacturing: { system: buildSystem?.name ?? 'Unknown', index: index(facilities.manufacturing, 'manufacturing') },
+      reaction: { system: reactionSystem?.name ?? 'Unknown', index: index(facilities.reaction, 'reaction') },
+    },
+  };
+}

@@ -1,0 +1,50 @@
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+
+export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+const minutes = (value, fallback, min) => {
+  const n = Number(value);
+  return (Number.isFinite(n) && n > 0 ? Math.max(n, min) : fallback) * 60_000;
+};
+
+export function loadConfig({ demo = false } = {}) {
+  const envFile = path.join(ROOT, '.env');
+  if (existsSync(envFile)) process.loadEnvFile(envFile);
+  const env = process.env;
+
+  const port = Number(env.PORT) || 3000;
+  const config = {
+    demo,
+    port,
+    baseUrl: (env.BASE_URL || `http://localhost:${port}`).replace(/\/+$/, ''),
+    clientId: env.EVE_CLIENT_ID || '',
+    clientSecret: env.EVE_CLIENT_SECRET || '',
+    appSecret: env.APP_SECRET || '',
+    contact: env.ESI_CONTACT || '',
+    allowedCorporations: (env.ALLOWED_CORPORATION_IDS || '')
+      .split(',').map((s) => Number(s.trim())).filter(Boolean),
+    // Orders are cached for 5 minutes and assets for an hour on EVE's side, so
+    // polling faster than that would only repeat the same answer.
+    marketRefreshMs: minutes(env.MARKET_REFRESH_MINUTES, 30, 5),
+    assetRefreshMs: minutes(env.ASSET_REFRESH_MINUTES, 60, 60),
+    dbFile: path.join(ROOT, 'data', demo ? 'demo.sqlite' : 'app.sqlite'),
+  };
+
+  if (!demo) {
+    const missing = [
+      ['EVE_CLIENT_ID', config.clientId],
+      ['EVE_CLIENT_SECRET', config.clientSecret],
+      ['APP_SECRET', config.appSecret],
+    ].filter(([, v]) => !v).map(([k]) => k);
+    if (missing.length) {
+      throw new Error(
+        `Missing settings in .env: ${missing.join(', ')}.\n` +
+        'See the README for setup, or run "npm run demo" to try the app without an EVE login.',
+      );
+    }
+    if (config.appSecret.length < 32) throw new Error('APP_SECRET must be at least 32 characters.');
+  }
+  return config;
+}

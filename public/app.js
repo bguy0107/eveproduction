@@ -1,0 +1,403 @@
+const main = document.querySelector('#main');
+const header = document.querySelector('#header');
+const dialog = document.querySelector('#detail');
+
+const PAGES = { items: 'Build or buy', blueprints: 'What to build', settings: 'Settings', characters: 'Characters' };
+const PAGE_SIZE = 150;
+let me = null;
+let owner = 'all';
+
+// ---- Helpers ----
+
+/** Builds an element. Text always goes in as text, so names from EVE can't become markup. */
+function h(tag, props = {}, ...children) {
+  const el = document.createElement(tag);
+  for (const [key, value] of Object.entries(props ?? {})) {
+    if (value === undefined || value === null || value === false) continue;
+    if (key.startsWith('on')) el.addEventListener(key.slice(2), value);
+    else if (key === 'class') el.className = value;
+    else if (key in el && key !== 'list') el[key] = value;
+    else el.setAttribute(key, value === true ? '' : value);
+  }
+  el.append(...visible(children));
+  return el;
+}
+
+/** Leaves out the parts of a page that a condition switched off. */
+const visible = (children) => children.flat(Infinity).filter((c) => c !== null && c !== undefined && c !== false);
+const fill = (el, ...children) => el.replaceChildren(...visible(children));
+
+async function api(path, options = {}) {
+  const res = await fetch(`/api${path}`, {
+    ...options,
+    headers: { 'X-Requested-With': 'eveproduction', ...(options.body && { 'Content-Type': 'application/json' }) },
+  });
+  const body = await res.json().catch(() => ({}));
+  if (res.status === 401) { me = null; showSignIn(); throw new Error('signed out'); }
+  if (!res.ok) throw new Error(body.error ?? 'Something went wrong.');
+  return body;
+}
+
+const whole = new Intl.NumberFormat('en', { maximumFractionDigits: 0 });
+const cents = new Intl.NumberFormat('en', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const short = new Intl.NumberFormat('en', { notation: 'compact', minimumFractionDigits: 1, maximumFractionDigits: 2 });
+const isk = (n) => n === null || n === undefined ? '–' : Math.abs(n) >= 1e6 ? short.format(n) : Math.abs(n) >= 1000 ? whole.format(n) : cents.format(n);
+const signed = (n) => n === null || n === undefined ? '–' : (n > 0 ? '+' : '') + isk(n);
+const percent = (n) => n === null || n === undefined ? '–' : `${n > 0 ? '+' : ''}${n.toFixed(1)}%`;
+const time = (ms) => ms ? new Date(ms).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : 'not yet';
+const icon = (id, kind = 'icon') => h('img', { src: `https://images.evetech.net/types/${id}/${kind}?size=32`, alt: '', loading: 'lazy',
+  onerror: (e) => { e.target.style.visibility = 'hidden'; } });
+
+// ---- Shell ----
+
+function showSignIn() {
+  fill(header);
+  dialog.close();
+  const error = {
+    corporation: 'That character isn’t in a corporation that can use this app.',
+    login: 'EVE sign-in didn’t finish. Try again.',
+  }[new URLSearchParams(location.search).get('error')];
+  fill(main, h('div', { class: 'signin' },
+    h('h1', {}, 'EVE Production Manager'),
+    h('p', {}, 'See what your assets cost to build, what they sell for in Jita, and what you could build from the materials you already have.'),
+    error && h('p', { class: 'bad', role: 'alert' }, error),
+    h('a', { class: 'button primary', href: '/auth/login' }, 'Sign in with EVE Online'),
+    h('p', { class: 'quiet small' }, 'You sign in on EVE’s own site. The app can read your assets and blueprints. It can’t change anything in game.')));
+}
+
+function drawHeader(page) {
+  fill(header, 
+    h('div', { class: 'bar' },
+      h('span', { class: 'brand' }, 'EVE Production Manager'),
+      h('nav', { 'aria-label': 'Pages' }, Object.entries(PAGES).map(([key, label]) =>
+        h('a', { href: `#${key}`, 'aria-current': key === page && 'page' }, label))),
+      h('button', { class: 'end', onclick: async () => { await api('/logout', { method: 'POST' }); location.href = '/'; } }, 'Sign out')),
+    me.demo && h('div', { class: 'notice' }, me.sampleMarket
+      ? 'Sample data. The pilot, assets and prices are all made up.'
+      : 'Sample data. The pilot and assets are made up. Prices are live from Jita.'));
+}
+
+async function show() {
+  const page = PAGES[location.hash.slice(1)] ? location.hash.slice(1) : 'items';
+  try {
+    me = await api('/me');
+    drawHeader(page);
+    document.title = `${PAGES[page]} · EVE Production Manager`;
+    if (!me.ready && page !== 'characters') {
+      fill(main, h('div', { class: 'empty' }, 'Downloading EVE data and Jita prices. The first time takes a few minutes. This page updates by itself.'));
+      setTimeout(() => { if (me && !me.ready) show(); }, 10_000);
+      return;
+    }
+    await { items: showItems, blueprints: showBlueprints, settings: showSettings, characters: showCharacters }[page]();
+  } catch (err) {
+    if (me) fill(main, h('div', { class: 'empty', role: 'alert' }, err.message));
+  }
+}
+
+// ---- Tables ----
+
+const ownerOptions = () => [
+  ['all', 'Everything I can see'],
+  ...me.characters.map((c) => [`char:${c.id}`, c.name]),
+  ...me.corporations.map((c) => [`corp:${c.id}`, `${c.name} (corporation)`]),
+];
+
+const select = (label, options, value, onchange) => {
+  const el = h('select', { 'aria-label': label, onchange: () => onchange(el.value) },
+    options.map(([v, text]) => h('option', { value: v }, text)));
+  el.value = value;
+  return el;
+};
+
+/** A sortable, filterable table. columns: { key, label, cell(row), value(row) } */
+function table(columns, rows, sort, emptyText) {
+  let limit = PAGE_SIZE;
+  let current = rows;
+  const box = h('div', { class: 'scroll' });
+  const value = (row) => columns.find((c) => c.key === sort.key).value(row);
+  const draw = () => {
+    const sorted = [...current].sort((a, b) => {
+      const x = value(a), y = value(b);
+      // Unknown values go last whichever way the table is sorted.
+      if (x === null || x === undefined) return (y === null || y === undefined) ? a.name.localeCompare(b.name) : 1;
+      if (y === null || y === undefined) return -1;
+      const order = typeof x === 'string' ? x.localeCompare(y) : x - y;
+      return sort.down ? -order : order;
+    });
+    if (!sorted.length) return fill(box, h('div', { class: 'empty' }, emptyText));
+    fill(box, h('table', {},
+      h('thead', {}, h('tr', {}, columns.map((c) => {
+        const active = c.key === sort.key;
+        return h('th', { scope: 'col', 'aria-sort': active && (sort.down ? 'descending' : 'ascending') },
+          h('button', { title: c.help, onclick: () => {
+            sort.down = active ? !sort.down : c.key !== 'name';
+            sort.key = c.key;
+            draw();
+          } }, c.label, active ? (sort.down ? ' ↓' : ' ↑') : ''));
+      }))),
+      h('tbody', {}, sorted.slice(0, limit).map((row) => h('tr', {}, columns.map((c) => h('td', {}, c.cell(row))))))),
+    sorted.length > limit && h('div', { class: 'more' },
+      h('button', { onclick: () => { limit += PAGE_SIZE; draw(); } }, `Show more (${sorted.length - limit} left)`)));
+  };
+  draw();
+  return { box, filter(rowsNow) { current = rowsNow; limit = PAGE_SIZE; draw(); } };
+}
+
+const itemCell = (row, note) => h('div', { class: 'item' }, icon(row.typeId),
+  h('div', {}, row.kind ? h('button', { onclick: () => showDetail(row.typeId) }, row.name) : row.name,
+    h('small', {}, note)));
+
+/** Why a build cost is missing or incomplete. */
+const costCell = (row) => {
+  if (!row.kind) return h('span', { class: 'quiet' }, 'Can’t be built');
+  if (row.buildCost === null) return h('span', { class: 'quiet', title: 'A material has no Jita price right now' }, 'No material price');
+  return row.blueprintUnknown
+    ? h('span', { title: 'Doesn’t include the blueprint copy, which has no market price' }, `${isk(row.buildCost)} + copy`)
+    : isk(row.buildCost);
+};
+const verdict = (row) => {
+  if (row.difference === null || row.difference === undefined) return null;
+  return row.difference > 0 ? 'Build' : 'Buy';
+};
+const verdictCell = (row) => {
+  const v = verdict(row);
+  return v ? h('span', { class: `verdict ${v.toLowerCase()}` }, v) : h('span', { class: 'quiet' }, '–');
+};
+
+const assumptions = (f) => h('p', { class: 'quiet small' },
+  `Building in ${f.manufacturing.system} (cost index ${(f.manufacturing.index * 100).toFixed(2)}%), reactions in ${f.reaction.system} (${(f.reaction.index * 100).toFixed(2)}%). Jita prices from ${time(me.pricesAt)}. `,
+  h('a', { href: '#settings' }, 'Change settings'));
+
+let itemFilter = { text: '', verdict: '', location: '', all: false };
+const itemSort = { key: 'difference', down: true };
+
+async function showItems() {
+  const data = await api(`/items?owner=${owner}&location=${itemFilter.location}`);
+  const columns = [
+    { key: 'name', label: 'Item', value: (r) => r.name, cell: (r) => itemCell(r, r.group) },
+    { key: 'quantity', label: 'You have', value: (r) => r.quantity, cell: (r) => whole.format(r.quantity) },
+    { key: 'cost', label: 'Build cost', help: 'For one unit', value: (r) => r.buildCost, cell: costCell },
+    { key: 'jita', label: 'Jita price', help: 'For one unit', value: (r) => r.jita ?? r.sell, cell: (r) => isk(r.jita ?? r.sell) },
+    { key: 'difference', label: 'Difference', help: 'Jita price minus build cost', value: (r) => r.differencePct,
+      cell: (r) => h('span', { title: `${signed(r.difference)} ISK each` }, percent(r.differencePct)) },
+    { key: 'verdict', label: 'Cheaper to', value: verdict, cell: verdictCell },
+    { key: 'worth', label: 'Worth in Jita', help: 'Everything you hold, at the sell price', value: (r) => r.sell === null ? null : r.sell * r.quantity,
+      cell: (r) => isk(r.sell === null ? null : r.sell * r.quantity) },
+  ];
+  const matches = () => data.rows.filter((r) =>
+    (itemFilter.all || r.kind) &&
+    (!itemFilter.verdict || verdict(r) === itemFilter.verdict) &&
+    `${r.name} ${r.group}`.toLowerCase().includes(itemFilter.text.toLowerCase()));
+  const grid = table(columns, matches(), itemSort,
+    data.rows.length ? 'Nothing matches these filters.' : 'No assets yet. They appear here after the first sync, which you can check under Characters.');
+  const refilter = () => grid.filter(matches());
+
+  fill(main, 
+    h('h1', {}, 'Build or buy'),
+    h('p', { class: 'quiet' }, 'What each item you own costs to build today, next to its Jita price.'),
+    h('div', { class: 'filters' },
+      h('input', { type: 'search', placeholder: 'Search items', 'aria-label': 'Search items', value: itemFilter.text,
+        oninput: (e) => { itemFilter.text = e.target.value; refilter(); } }),
+      select('Whose assets', ownerOptions(), owner, (v) => { owner = v; itemFilter.location = ''; show(); }),
+      select('Location', [['', 'All locations'], ...data.locations.map((l) => [String(l.id), l.name])], itemFilter.location,
+        (v) => { itemFilter.location = v; show(); }),
+      select('Cheaper to', [['', 'Build and buy'], ['Build', 'Cheaper to build'], ['Buy', 'Cheaper to buy']], itemFilter.verdict,
+        (v) => { itemFilter.verdict = v; refilter(); }),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: itemFilter.all,
+        onchange: (e) => { itemFilter.all = e.target.checked; refilter(); } }), 'Include items that can’t be built')),
+    grid.box, assumptions(data.facilities));
+}
+
+let printFilter = { text: '', ready: false };
+const printSort = { key: 'profit', down: true };
+
+async function showBlueprints() {
+  const data = await api(`/blueprints?owner=${owner}`);
+  const prints = (r) => [
+    r.originals && `${r.originals} original${r.originals > 1 ? 's' : ''}`,
+    r.copies && `${r.copies} cop${r.copies > 1 ? 'ies' : 'y'}, ${whole.format(r.copyRuns)} runs`,
+    r.kind === 'manufacturing' && `ME ${r.me} TE ${r.te}`,
+  ].filter(Boolean).join(' · ');
+  const columns = [
+    { key: 'name', label: 'Item', value: (r) => r.name, cell: (r) => itemCell(r, prints(r)) },
+    { key: 'ready', label: 'Can build now', help: 'Runs covered by the materials you hold', value: (r) => r.buildableRuns,
+      cell: (r) => r.buildableRuns ? `${whole.format(r.buildableRuns)} run${r.buildableRuns > 1 ? 's' : ''}` : h('span', { class: 'quiet' }, 'Short of materials') },
+    { key: 'cost', label: 'Build cost', help: 'For one unit', value: (r) => r.buildCost, cell: costCell },
+    { key: 'jita', label: 'Jita price', help: 'For one unit', value: (r) => r.jita, cell: (r) => isk(r.jita) },
+    { key: 'profit', label: 'Profit each', help: 'After sales tax and broker fee', value: (r) => r.profit,
+      cell: (r) => h('span', { class: r.profit < 0 ? 'bad' : '' }, signed(r.profit)) },
+    { key: 'margin', label: 'Margin', help: 'Profit as a share of build cost', value: (r) => r.margin,
+      cell: (r) => h('span', { class: r.margin < 0 ? 'bad' : '' }, percent(r.margin)) },
+  ];
+  const matches = () => data.rows.filter((r) => (!printFilter.ready || r.buildableRuns > 0) &&
+    `${r.name} ${r.group}`.toLowerCase().includes(printFilter.text.toLowerCase()));
+  const grid = table(columns, matches(), printSort,
+    data.rows.length ? 'Nothing matches these filters.' : 'No blueprints found for this choice.');
+  const refilter = () => grid.filter(matches());
+
+  fill(main, 
+    h('h1', {}, 'What to build'),
+    h('p', { class: 'quiet' }, 'Profit on every blueprint you own, and how many runs your materials already cover. Each row is checked on its own, so two rows can count the same materials.'),
+    h('div', { class: 'filters' },
+      h('input', { type: 'search', placeholder: 'Search blueprints', 'aria-label': 'Search blueprints', value: printFilter.text,
+        oninput: (e) => { printFilter.text = e.target.value; refilter(); } }),
+      select('Whose blueprints', ownerOptions(), owner, (v) => { owner = v; itemFilter.location = ''; show(); }),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: printFilter.ready,
+        onchange: (e) => { printFilter.ready = e.target.checked; refilter(); } }), 'Only what I can build now')),
+    grid.box, assumptions(data.facilities));
+}
+
+// ---- Item breakdown ----
+
+async function showDetail(typeId) {
+  let d;
+  try { d = await api(`/items/${typeId}?owner=${owner}`); } catch (err) {
+    if (!me) return;
+    d = { failed: err.message };
+  }
+  const close = h('button', { onclick: () => dialog.close() }, 'Close');
+  if (d.failed) {
+    fill(dialog, h('div', { class: 'detail' }, h('div', { class: 'top' }, h('p', { id: 'detail-title' }, d.failed), close)));
+    return dialog.showModal();
+  }
+  const print = {
+    owned: ['Blueprint', 'You own it'],
+    market: ['Blueprint', 'Not included: you’d need to buy the original'],
+    unknown: ['Blueprint copy', 'Not included: no market price'],
+    'invention-ignored': ['Invention', 'Not included, by your settings'],
+    invention: ['Invention', d.blueprint.unknown ? 'Not included: a datacore or relic has no Jita price' : isk(d.blueprint.perRun * d.runs)],
+  }[d.blueprint.source];
+  const sums = [
+    ['Materials', isk(d.materialTotal) + (d.missing.length ? ', without the ones that have no price' : '')],
+    [`Job fees in ${d.facility.system}`, isk(d.jobFee)],
+    print,
+    ['Total', isk(d.total), true],
+    ['Build cost for one', isk(d.buildCost)],
+    ['Jita price for one', isk(d.jita)],
+    ['Profit for one, after fees', signed(d.profit)],
+  ];
+  fill(dialog, h('div', { class: 'detail' },
+    h('div', { class: 'top' }, icon(d.productId),
+      h('div', {}, h('h2', { id: 'detail-title' }, d.name),
+        h('p', { class: 'quiet small' }, `${d.kind === 'reaction' ? 'Reaction' : `ME ${d.me}`}, ${d.runs} run${d.runs > 1 ? 's' : ''}, makes ${whole.format(d.units)}`)),
+      close),
+    h('dl', { class: 'sums' }, sums.flatMap(([label, text, sum]) =>
+      [h('dt', { class: sum && 'sum' }, label), h('dd', { class: sum && 'sum' }, text)])),
+    h('div', { class: 'scroll' }, h('table', {},
+      h('thead', {}, h('tr', {}, ['Material', 'Needed', 'You have', 'Each', 'Total'].map((t) => h('th', { scope: 'col' }, t)))),
+      h('tbody', {}, d.materials.map((m) => h('tr', {},
+        h('td', {}, h('div', { class: 'item' }, icon(m.typeId), h('div', {}, m.name, m.build && h('small', {}, 'Cheaper to build, priced that way')))),
+        h('td', {}, whole.format(m.quantity)),
+        h('td', { class: m.held < m.quantity ? 'quiet' : '' }, whole.format(m.held)),
+        h('td', {}, isk(m.each)), h('td', {}, isk(m.total)))))))));
+  dialog.showModal();
+}
+dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.close(); });
+
+// ---- Settings ----
+
+async function showSettings() {
+  const s = await api('/settings');
+  const status = h('span', { role: 'status', class: 'small' });
+  const systems = h('datalist', { id: 'systems' });
+  const number = (key, label, note, step = 'any') => h('label', { class: 'field' }, label,
+    h('input', { name: key, type: 'number', step, min: 0, value: s[key], required: true }), note && h('small', {}, note));
+  const choice = (key, label, options, note) => {
+    const el = select(label, options, s[key], () => {});
+    el.name = key;
+    return h('label', { class: 'field' }, label, el, note && h('small', {}, note));
+  };
+  const check = (key, label, note) => h('label', { class: 'field check' },
+    h('input', { type: 'checkbox', name: key, checked: s[key] }), h('span', {}, label, note && h('small', { class: 'quiet' }, h('br'), note)));
+  const system = (key, label) => h('label', { class: 'field' }, label,
+    h('input', { name: key, value: s[key] ?? '', list: 'systems', autocomplete: 'off', required: true, oninput: async (e) => {
+      if (e.target.value.length < 2) return;
+      const names = await api(`/systems?q=${encodeURIComponent(e.target.value)}`).catch(() => []);
+      fill(systems, ...names.map((n) => h('option', { value: n })));
+    } }));
+  const rigs = [['none', 'No material rig'], ['t1', 'Tech I (2%)'], ['t2', 'Tech II (2.4%)']];
+
+  const form = h('form', { onsubmit: async (e) => {
+    e.preventDefault();
+    const body = {};
+    for (const el of form.elements) {
+      if (!el.name) continue;
+      body[el.name] = el.type === 'checkbox' ? el.checked : el.type === 'number' ? Number(el.value) : el.value;
+    }
+    status.className = 'small';
+    try {
+      await api('/settings', { method: 'PUT', body: JSON.stringify(body) });
+      status.textContent = 'Saved. All costs now use these settings.';
+    } catch (err) { status.className = 'small bad'; status.textContent = err.message; }
+  } },
+  h('section', { class: 'panel' }, h('h2', {}, 'Jita prices'), h('div', { class: 'fields' },
+    choice('materialPrice', 'Buy materials from', [['sell', 'Sell orders (buy now)'], ['buy', 'Your own buy orders (wait)']], 'Materials you already own count at this price too.'),
+    choice('productPrice', 'Sell what you build to', [['sell', 'Your own sell orders (wait)'], ['buy', 'Buy orders (sell now)']]),
+    number('salesTax', 'Sales tax (%)', '3.375 with Accounting V'),
+    number('brokerFee', 'Broker fee (%)', 'Only charged on your own sell orders'))),
+  h('section', { class: 'panel' }, h('h2', {}, 'Manufacturing'), h('div', { class: 'fields' },
+    system('buildSystem', 'System'),
+    choice('structure', 'Structure', [['station', 'NPC station'], ['raitaru', 'Raitaru'], ['azbel', 'Azbel'], ['sotiyo', 'Sotiyo']]),
+    choice('rig', 'Material rig', rigs, 'Applied to everything you build, and stronger in low and null security. Ignored in an NPC station.'),
+    number('facilityTax', 'Facility tax (%)', '0.25 in NPC stations'),
+    number('runs', 'Runs per job', 'Bigger jobs waste less to rounding. Capped by the blueprint.', 1),
+    number('defaultMe', 'ME for blueprints you don’t own', 'Invented blueprints use 2.', 1))),
+  h('section', { class: 'panel' }, h('h2', {}, 'Reactions'), h('div', { class: 'fields' },
+    system('reactionSystem', 'System'),
+    choice('reactionRig', 'Material rig', rigs),
+    number('reactionTax', 'Facility tax (%)'))),
+  h('section', { class: 'panel' }, h('h2', {}, 'Components and invention'), h('div', { class: 'fields' },
+    check('buildComponents', 'Build components when it’s cheaper', 'Covers capital parts, Tech II components and reactions, all the way down.'),
+    check('includeInvention', 'Include invention in Tech II and III costs', 'Averages in failed attempts, without decryptors.'),
+    number('inventionSkill', 'Invention skill level', 'Used for all three skills', 1))),
+  h('div', { class: 'actions' }, h('button', { class: 'primary' }, 'Save settings'), status), systems);
+  fill(main, h('h1', {}, 'Settings'), h('p', { class: 'quiet' }, 'These are yours alone. Corpmates have their own.'), form);
+}
+
+// ---- Characters ----
+
+async function showCharacters() {
+  const act = (fn) => async (e) => {
+    e.target.disabled = true;
+    try { await fn(); await show(); } catch (err) {
+      e.target.disabled = false;
+      main.prepend(h('p', { class: 'bad', role: 'alert' }, err.message));
+    }
+  };
+  const state = (x) => x.error
+    ? h('div', { class: 'small bad' }, `Last sync failed: ${x.error}`)
+    : h('div', { class: 'small quiet' }, `Assets read ${time(x.syncedAt)}`);
+
+  fill(main, 
+    h('h1', {}, 'Characters'),
+    h('p', { class: 'quiet' }, 'Assets are read about once an hour, which is as often as EVE updates them.'),
+    h('section', { class: 'panel' }, h('h2', {}, 'Your characters'),
+      me.characters.map((c) => h('div', { class: 'person' },
+        !me.demo && h('img', { src: `https://images.evetech.net/characters/${c.id}/portrait?size=64`, alt: '' }),
+        h('div', {}, h('strong', {}, c.name), h('div', { class: 'small quiet' }, c.corporation ?? ''), state(c),
+          c.missingDirector && h('div', { class: 'small bad' }, `EVE says this character isn’t a Director of ${c.corporation}, so it can’t read corporation assets.`),
+          c.needsLogin && h('a', { href: '/auth/login' }, 'Sign in again')),
+        !me.demo && h('button', { class: 'end', onclick: act(async () => {
+          if (me.characters.length === 1 && c.confirm !== true) {
+            c.confirm = true;
+            throw new Error(`Removing ${c.name} deletes your account here and its assets. Press Remove again to go ahead.`);
+          }
+          await api(`/characters/${c.id}`, { method: 'DELETE' });
+        }) }, 'Remove'))),
+      !me.demo && h('div', { class: 'actions' },
+        h('a', { class: 'button', href: '/auth/login' }, 'Add a character'),
+        h('a', { class: 'button', href: '/auth/login?corp=1' }, 'Connect corporation assets'),
+        h('button', { onclick: act(() => api('/sync', { method: 'POST' })) }, 'Check for updates'))),
+    me.corporations.map((corp) => h('section', { class: 'panel' }, h('h2', {}, corp.name), state(corp),
+      corp.members ? [
+        h('p', {}, 'Choose who can see this corporation’s assets and blueprints. Directors who connect it always can. A corpmate shows up here after signing in once.'),
+        corp.members.map((m) => h('div', { class: 'person' }, h('label', { class: 'check' },
+          h('input', { type: 'checkbox', checked: Boolean(m.director || m.approved), disabled: Boolean(m.director),
+            onchange: act(() => api(`/corporations/${corp.id}/viewers/${m.id}`, { method: 'PUT', body: JSON.stringify({ approved: !m.approved }) })) }),
+          m.name, m.director ? h('span', { class: 'quiet small' }, 'Director') : null))),
+      ] : h('p', { class: 'quiet' }, 'A director gave you access.'))),
+    !me.corporations.length && h('p', { class: 'quiet' }, 'To see corporation assets, a character with the Director role has to connect them, or a director has to approve you.'));
+}
+
+window.addEventListener('hashchange', show);
+show();

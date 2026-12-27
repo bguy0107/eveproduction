@@ -1,0 +1,94 @@
+import { createRemoteJWKSet, jwtVerify } from 'jose';
+import { userAgent } from './esi.js';
+
+const METADATA_URL = 'https://login.eveonline.com/.well-known/oauth-authorization-server';
+const ISSUERS = ['https://login.eveonline.com', 'https://login.eveonline.com/', 'login.eveonline.com'];
+
+export const PERSONAL_SCOPES = [
+  'esi-assets.read_assets.v1',
+  'esi-characters.read_blueprints.v1',
+  'esi-universe.read_structures.v1',
+];
+export const CORPORATION_SCOPES = [
+  'esi-assets.read_corporation_assets.v1',
+  'esi-corporations.read_blueprints.v1',
+  'esi-characters.read_corporation_roles.v1',
+];
+
+/** EVE no longer accepts this login, so the person has to sign in again. */
+export class LoginExpiredError extends Error {}
+
+export function createSso({ clientId, clientSecret, baseUrl, contact, fetch = globalThis.fetch }) {
+  let metadata;
+  let jwks;
+
+  async function endpoints() {
+    if (!metadata || metadata.at < Date.now() - 24 * 3600_000) {
+      const res = await fetch(METADATA_URL, { signal: AbortSignal.timeout(15_000) });
+      if (!res.ok) throw new Error(`EVE login is not available right now (${res.status}).`);
+      metadata = { ...(await res.json()), at: Date.now() };
+      jwks = createRemoteJWKSet(new URL(metadata.jwks_uri));
+    }
+    return metadata;
+  }
+
+  async function tokenRequest(params) {
+    const { token_endpoint: url } = await endpoints();
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        Authorization: `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString('base64')}`,
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'User-Agent': userAgent(contact),
+      },
+      body: new URLSearchParams(params),
+      signal: AbortSignal.timeout(15_000),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (body.error === 'invalid_grant') throw new LoginExpiredError('EVE login expired. Sign in again.');
+    if (!res.ok) throw new Error(`EVE login failed (${res.status} ${body.error ?? ''}).`);
+    return body;
+  }
+
+  async function readToken(accessToken) {
+    await endpoints();
+    const { payload } = await jwtVerify(accessToken, jwks, { issuer: ISSUERS, audience: clientId });
+    if (![payload.aud].flat().includes('EVE Online')) throw new Error('Unexpected token audience.');
+    const id = /^(?:EVE:CHARACTER|CHARACTER:EVE):(\d+)$/.exec(payload.sub ?? '')?.[1];
+    if (!id) throw new Error('The EVE login did not name a character.');
+    return {
+      characterId: Number(id),
+      name: payload.name,
+      ownerHash: payload.owner ?? null,
+      scopes: [payload.scp ?? []].flat(),
+    };
+  }
+
+  const tokens = (body) => ({
+    accessToken: body.access_token,
+    refreshToken: body.refresh_token,
+    expiresAt: Date.now() + (body.expires_in - 60) * 1000,
+  });
+
+  return {
+    async authorizeUrl(state, scopes) {
+      const url = new URL((await endpoints()).authorization_endpoint);
+      url.search = new URLSearchParams({
+        response_type: 'code',
+        client_id: clientId,
+        redirect_uri: `${baseUrl}/auth/callback`,
+        scope: scopes.join(' '),
+        state,
+      });
+      return url.toString();
+    },
+    async exchange(code) {
+      const body = await tokenRequest({ grant_type: 'authorization_code', code });
+      return { ...tokens(body), ...(await readToken(body.access_token)) };
+    },
+    async refresh(refreshToken) {
+      const body = await tokenRequest({ grant_type: 'refresh_token', refresh_token: refreshToken });
+      return { ...tokens(body), ...(await readToken(body.access_token)) };
+    },
+  };
+}

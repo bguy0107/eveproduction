@@ -1,0 +1,264 @@
+import express from 'express';
+import path from 'node:path';
+import { ROOT } from './config.js';
+import { getMeta } from './db.js';
+import { loadMarket } from './market.js';
+import { createCalculator, readSettings } from './costs.js';
+import { bestBlueprints, blueprintRows, itemRows, readOwned } from './inventory.js';
+import { NotAllowedError } from './accounts.js';
+import { CORPORATION_SCOPES, PERSONAL_SCOPES } from './sso.js';
+
+const SESSION_COOKIE = 'session';
+const STATE_COOKIE = 'login_state';
+
+const cookie = (req, name) => {
+  for (const part of (req.headers.cookie ?? '').split(';')) {
+    const at = part.indexOf('=');
+    if (part.slice(0, at).trim() === name) return part.slice(at + 1).trim();
+  }
+  return null;
+};
+
+class HttpError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+
+export function createServer({ db, config, sso, accounts, sync, getStaticData }) {
+  const app = express();
+  app.disable('x-powered-by');
+  const cookieOptions = {
+    httpOnly: true, sameSite: 'lax', secure: config.baseUrl.startsWith('https://'), path: '/',
+  };
+
+  app.use((req, res, next) => {
+    res.set({
+      'Content-Security-Policy':
+        "default-src 'self'; img-src 'self' https://images.evetech.net; frame-ancestors 'none'; base-uri 'none'",
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'same-origin',
+    });
+    next();
+  });
+  app.use(express.static(path.join(ROOT, 'public')));
+  app.use(express.json({ limit: '20kb' }));
+
+  // ---- Signing in ----
+
+  if (config.demo) {
+    app.get('/auth/login', (req, res) => {
+      const { id, maxAge } = accounts.createSession(1);
+      res.cookie(SESSION_COOKIE, id, { ...cookieOptions, maxAge }).redirect('/');
+    });
+  } else {
+    app.get('/auth/login', async (req, res) => {
+      const user = accounts.sessionUser(cookie(req, SESSION_COOKIE));
+      const corp = req.query.corp === '1';
+      const state = accounts.createState({ linkUserId: user?.id ?? null, corp });
+      const scopes = corp ? [...PERSONAL_SCOPES, ...CORPORATION_SCOPES] : PERSONAL_SCOPES;
+      const url = await sso.authorizeUrl(state, scopes);
+      res.cookie(STATE_COOKIE, state, { ...cookieOptions, maxAge: 10 * 60_000 }).redirect(url);
+    });
+
+    app.get('/auth/callback', async (req, res) => {
+      const { code, state } = req.query;
+      const expected = cookie(req, STATE_COOKIE);
+      res.clearCookie(STATE_COOKIE, cookieOptions);
+      const saved = typeof state === 'string' && state === expected ? accounts.takeState(state) : null;
+      if (!saved || typeof code !== 'string') return res.redirect('/?error=login');
+      try {
+        // Only add to an account if that account is still the one signed in here.
+        const current = accounts.sessionUser(cookie(req, SESSION_COOKIE));
+        const link = saved.link_user_id && saved.link_user_id === current?.id ? current.id : null;
+        const userId = await accounts.completeLogin(await sso.exchange(code), link);
+        const { id, maxAge } = accounts.createSession(userId);
+        if (current) accounts.endSession(cookie(req, SESSION_COOKIE));
+        res.cookie(SESSION_COOKIE, id, { ...cookieOptions, maxAge });
+        sync.syncDue(userId).catch((err) => console.error('Sync failed:', err.message));
+        res.redirect(saved.corp || link ? '/#characters' : '/');
+      } catch (err) {
+        console.error('Sign-in failed:', err.message);
+        res.redirect(err instanceof NotAllowedError ? '/?error=corporation' : '/?error=login');
+      }
+    });
+  }
+
+  // ---- API, for signed-in people only ----
+
+  const api = express.Router();
+  app.use('/api', api);
+
+  api.use(async (req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    // Other sites can't send this header, so they can't act for a signed-in person.
+    if (req.method !== 'GET' && req.get('X-Requested-With') !== 'eveproduction') {
+      throw new HttpError(403, 'Request refused.');
+    }
+    req.user = accounts.sessionUser(cookie(req, SESSION_COOKIE));
+    if (!req.user) throw new HttpError(401, 'Sign in first.');
+    if (!config.demo) {
+      await accounts.refreshMembership(req.user.id);
+      if (!accounts.userHasAccess(req.user.id)) {
+        throw new HttpError(403, 'None of your characters is in a corporation that can use this app.');
+      }
+    }
+    next();
+  });
+
+  // Prices are read once per refresh, not once per request.
+  let marketCache = null;
+  const market = () => {
+    const version = `${getMeta(db, 'prices_at')}/${getMeta(db, 'industry_at')}`;
+    if (marketCache?.version !== version) marketCache = { version, ...loadMarket(db) };
+    return marketCache;
+  };
+  const staticData = () => {
+    const data = getStaticData();
+    if (!data?.types.size) throw new HttpError(503, 'Still downloading EVE data. Try again in a minute.');
+    return data;
+  };
+  // Saved settings may name a system that no longer exists; fall back rather than fail.
+  const settingsOf = (user, systems) => {
+    try { return readSettings(JSON.parse(user.settings), systems); } catch { return readSettings(); }
+  };
+
+  /** Turns ?owner= into the owners it covers, refusing any this user may not see. */
+  function ownersFor(req) {
+    const characters = accounts.userCharacters(req.user.id).map((c) => `char:${c.id}`);
+    const corporations = accounts.visibleCorporations(req.user.id).map((c) => `corp:${c.id}`);
+    const owner = req.query.owner || 'all';
+    if (owner === 'all') return [...characters, ...corporations];
+    if (![...characters, ...corporations].includes(owner)) throw new HttpError(403, 'You can’t see those assets.');
+    return [owner];
+  }
+
+  function context(req) {
+    const data = staticData();
+    const prices = market();
+    const holdings = readOwned(db, ownersFor(req));
+    const owned = bestBlueprints(holdings.blueprints);
+    const settings = settingsOf(req.user, data.systems);
+    return { data, prices, holdings, owned, settings, calculator: createCalculator(data, prices, settings, owned) };
+  }
+
+  api.get('/me', (req, res) => {
+    const corporations = accounts.visibleCorporations(req.user.id);
+    res.json({
+      demo: config.demo,
+      sampleMarket: getMeta(db, 'sample_market') === '1',
+      pricesAt: Number(getMeta(db, 'prices_at')) || null,
+      ready: Boolean(getStaticData()?.types.size && getMeta(db, 'prices_at') && getMeta(db, 'industry_at')),
+      characters: accounts.userCharacters(req.user.id).map((c) => ({
+        id: c.id, name: c.name, corporationId: c.corporation_id,
+        corporation: db.prepare('SELECT name FROM corporations WHERE id = ?').get(c.corporation_id)?.name ?? null,
+        syncedAt: c.synced_at, error: c.sync_error,
+        needsLogin: !c.refresh_token && !config.demo, director: Boolean(c.is_director),
+        // Corporation access was granted in the login, but the character lacks the role in game.
+        missingDirector: accounts.wantsCorporation(c) && !c.is_director && c.synced_at !== null,
+      })),
+      corporations: corporations.map((c) => ({
+        id: c.id, name: c.name, syncedAt: c.synced_at, error: c.sync_error, director: Boolean(c.director),
+        members: c.director ? accounts.corporationMembers(c.id) : undefined,
+      })),
+    });
+  });
+
+  api.get('/items', (req, res) => {
+    const { data, prices, holdings, calculator } = context(req);
+    const location = Number(req.query.location) || null;
+    res.json({
+      facilities: calculator.facilities,
+      locations: holdings.locations
+        .map((l) => ({ id: l.id, name: l.name ?? data.systems.get(l.id)?.name ?? `Unknown location ${l.id}` }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+      rows: itemRows(data, prices, calculator, holdings.assets, location),
+    });
+  });
+
+  api.get('/blueprints', (req, res) => {
+    const { data, holdings, owned, calculator } = context(req);
+    res.json({
+      facilities: calculator.facilities,
+      rows: blueprintRows(data, calculator, owned, holdings.assets, holdings.blueprints),
+    });
+  });
+
+  api.get('/items/:typeId', (req, res) => {
+    const { data, holdings, calculator } = context(req);
+    const recipe = data.recipeByProduct.get(Number(req.params.typeId));
+    if (!recipe) throw new HttpError(404, 'This item can’t be built.');
+    const result = calculator.evaluate(recipe);
+    const stock = new Map();
+    for (const a of holdings.assets) stock.set(a.type_id, (stock.get(a.type_id) ?? 0) + a.quantity);
+    const name = (id) => data.types.get(id)?.name ?? `Type ${id}`;
+    res.json({
+      ...result, name: name(result.productId),
+      facility: calculator.facilities[result.kind],
+      materials: result.materials.map((m) => ({ ...m, name: name(m.typeId), held: stock.get(m.typeId) ?? 0 })),
+    });
+  });
+
+  api.get('/settings', (req, res) => {
+    const { systems } = staticData();
+    const settings = settingsOf(req.user, systems);
+    res.json({
+      ...settings,
+      buildSystem: systems.get(settings.buildSystemId)?.name,
+      reactionSystem: systems.get(settings.reactionSystemId)?.name,
+    });
+  });
+
+  api.put('/settings', (req, res) => {
+    const { systems } = staticData();
+    const input = { ...req.body };
+    for (const kind of ['build', 'reaction']) {
+      const typed = String(input[`${kind}System`] ?? '').trim().toLowerCase();
+      if (!typed) continue;
+      const system = [...systems.values()].find((s) => s.name.toLowerCase() === typed);
+      if (!system) throw new HttpError(400, `There is no system called “${input[`${kind}System`]}”.`);
+      input[`${kind}SystemId`] = system.id;
+    }
+    let settings;
+    try { settings = readSettings(input, systems); } catch (err) { throw new HttpError(400, err.message); }
+    db.prepare('UPDATE users SET settings = ? WHERE id = ?').run(JSON.stringify(settings), req.user.id);
+    res.json({ ok: true });
+  });
+
+  api.get('/systems', (req, res) => {
+    const q = String(req.query.q ?? '').toLowerCase();
+    if (q.length < 2) return res.json([]);
+    res.json([...staticData().systems.values()]
+      .filter((s) => s.name.toLowerCase().startsWith(q)).slice(0, 12).map((s) => s.name));
+  });
+
+  api.post('/sync', async (req, res) => {
+    if (!config.demo) await sync.syncDue(req.user.id);
+    res.json({ ok: true });
+  });
+
+  api.put('/corporations/:id/viewers/:characterId', (req, res) => {
+    const corporationId = Number(req.params.id);
+    if (!accounts.isDirector(req.user.id, corporationId)) throw new HttpError(403, 'Only a director can change this.');
+    accounts.setViewer(corporationId, Number(req.params.characterId), req.body?.approved === true);
+    res.json({ ok: true });
+  });
+
+  api.delete('/characters/:id', (req, res) => {
+    if (config.demo) throw new HttpError(400, 'Not available with sample data.');
+    accounts.removeCharacter(req.user.id, Number(req.params.id));
+    res.json({ ok: true });
+  });
+
+  api.post('/logout', (req, res) => {
+    accounts.endSession(cookie(req, SESSION_COOKIE));
+    res.clearCookie(SESSION_COOKIE, cookieOptions).json({ ok: true });
+  });
+
+  app.use((err, req, res, next) => {
+    const status = err.status >= 400 && err.status < 500 || err instanceof HttpError ? err.status : 500;
+    if (status === 500) console.error(err);
+    if (res.headersSent) return next(err);
+    res.status(status).json({ error: status === 500 ? 'Something went wrong on the server.' : err.message });
+  });
+
+  return app;
+}

@@ -1,0 +1,108 @@
+import { setMeta, transaction } from './db.js';
+import { JITA_4_4, saveIndustryData, savePrices } from './market.js';
+import { storeStaticData } from './sde.js';
+import { saveAssets } from './sync.js';
+
+const PILOT = 1;
+const CORPMATE = 2;
+const CORPORATION = 3;
+
+const mineral = (typeID, name) => ({ typeID, name: { en: name }, groupID: 18, published: true, marketGroupID: 1 });
+const m = (typeID, quantity) => ({ typeID, quantity });
+
+/** A tiny, made-up slice of EVE for running the app with no internet. */
+export const SAMPLE = {
+  groups: [
+    { groupID: 18, name: { en: 'Mineral' }, categoryID: 4 },
+    { groupID: 25, name: { en: 'Frigate' }, categoryID: 6 },
+    { groupID: 105, name: { en: 'Frigate Blueprint' }, categoryID: 9 },
+    { groupID: 324, name: { en: 'Assault Frigate' }, categoryID: 6 },
+    { groupID: 334, name: { en: 'Construction Components' }, categoryID: 17 },
+    { groupID: 333, name: { en: 'Datacores' }, categoryID: 17 },
+    { groupID: 429, name: { en: 'Composite' }, categoryID: 4 },
+  ],
+  types: [
+    mineral(34, 'Tritanium'), mineral(35, 'Pyerite'), mineral(36, 'Mexallon'), mineral(37, 'Isogen'),
+    { typeID: 587, name: { en: 'Rifter' }, groupID: 25, published: true, marketGroupID: 1 },
+    { typeID: 691, name: { en: 'Rifter Blueprint' }, groupID: 105, published: true, marketGroupID: 1 },
+    { typeID: 11371, name: { en: 'Wolf' }, groupID: 324, published: true, marketGroupID: 1 },
+    { typeID: 11372, name: { en: 'Wolf Blueprint' }, groupID: 105, published: true },
+    { typeID: 11545, name: { en: 'Sample Armor Plate' }, groupID: 334, published: true, marketGroupID: 1 },
+    { typeID: 17322, name: { en: 'Sample Armor Plate Blueprint' }, groupID: 105, published: true, marketGroupID: 1 },
+    { typeID: 16670, name: { en: 'Sample Composite' }, groupID: 429, published: true, marketGroupID: 1 },
+    { typeID: 46166, name: { en: 'Sample Composite Formula' }, groupID: 105, published: true, marketGroupID: 1 },
+    { typeID: 20172, name: { en: 'Sample Datacore A' }, groupID: 333, published: true, marketGroupID: 1 },
+    { typeID: 20410, name: { en: 'Sample Datacore B' }, groupID: 333, published: true, marketGroupID: 1 },
+  ],
+  blueprints: [
+    { blueprintTypeID: 691, maxProductionLimit: 30, activities: {
+      manufacturing: { time: 6000, products: [m(587, 1)], materials: [m(34, 32000), m(35, 6000), m(36, 2500), m(37, 500)] },
+      invention: { time: 63900, products: [{ ...m(11372, 1), probability: 0.3 }], materials: [m(20172, 2), m(20410, 2)] },
+    } },
+    { blueprintTypeID: 11372, maxProductionLimit: 1, activities: {
+      manufacturing: { time: 100000, products: [m(11371, 1)], materials: [m(587, 1), m(11545, 60), m(36, 5000)] },
+    } },
+    { blueprintTypeID: 17322, maxProductionLimit: 1000, activities: {
+      manufacturing: { time: 600, products: [m(11545, 1)], materials: [m(16670, 40)] },
+    } },
+    { blueprintTypeID: 46166, maxProductionLimit: 1000, activities: {
+      reaction: { time: 10800, products: [m(16670, 10000)], materials: [m(35, 100000), m(36, 20000)] },
+    } },
+  ],
+  systems: [
+    { solarSystemID: 30000142, name: { en: 'Jita' }, securityStatus: 0.9459 },
+    { solarSystemID: 30000144, name: { en: 'Perimeter' }, securityStatus: 0.9531 },
+    { solarSystemID: 30002813, name: { en: 'Tama' }, securityStatus: 0.3095 },
+  ],
+  prices: [
+    [34, 4.2, 3.9], [35, 18, 16], [36, 75, 70], [37, 210, 195], [587, 720_000, 610_000],
+    [11371, 34_000_000, 31_000_000], [11545, 42_000, 38_000], [16670, 480, 430],
+    [20172, 95_000, 88_000], [20410, 78_000, 71_000],
+  ],
+};
+
+export function seedSampleMarket(db) {
+  storeStaticData(db, SAMPLE);
+  savePrices(db, new Map(SAMPLE.prices.map(([id, sell, buy]) =>
+    [id, { sell, buy, sellVolume: 1000, buyVolume: 1000 }])));
+  const activities = ['manufacturing', 'reaction', 'invention', 'copying'];
+  saveIndustryData(db,
+    SAMPLE.prices.map(([type_id, sell]) => ({ type_id, adjusted_price: sell * 0.95 })),
+    SAMPLE.systems.map((s) => ({ solar_system_id: s.solarSystemID,
+      cost_indices: activities.map((activity) => ({ activity, cost_index: 0.045 })) })));
+  setMeta(db, 'sample_market', 1);
+}
+
+/** A pretend pilot and corporation, with holdings that exist in both real and sample data. */
+export function seedDemoAccount(db) {
+  transaction(db, () => {
+    db.prepare("INSERT OR IGNORE INTO users (id, created_at) VALUES (1, 0), (2, 0)").run();
+    db.prepare('INSERT OR IGNORE INTO corporations (id, name) VALUES (?, ?)').run(CORPORATION, 'Sample Industries');
+    const add = db.prepare(`INSERT OR IGNORE INTO characters (id, user_id, name, corporation_id, is_director)
+      VALUES (?, ?, ?, ?, ?)`);
+    add.run(PILOT, 1, 'Sample Pilot', CORPORATION, 1);
+    add.run(CORPMATE, 2, 'Sample Corpmate', CORPORATION, 0);
+    db.prepare('UPDATE characters SET synced_at = ?').run(Date.now());
+    db.prepare('UPDATE corporations SET synced_at = ?').run(Date.now());
+    db.prepare('INSERT OR REPLACE INTO locations VALUES (?, ?, ?)')
+      .run(JITA_4_4, 'Jita IV - Moon 4 - Caldari Navy Assembly Plant', Date.now());
+  });
+  const known = new Set(db.prepare('SELECT id FROM types').all().map((t) => t.id));
+  let itemId = 100;
+  const asset = ([type_id, quantity]) =>
+    ({ item_id: itemId++, type_id, quantity, location_id: JITA_4_4 });
+  const print = ([type_id, runs, me, te]) => ({
+    item_id: itemId++, type_id, quantity: runs === -1 ? -1 : -2, runs,
+    material_efficiency: me, time_efficiency: te,
+  });
+  const only = (rows) => rows.filter(([id]) => known.has(id));
+  // Minerals, ships, modules, components and capital parts
+  saveAssets(db, `char:${PILOT}`, only([
+    [34, 2_400_000], [35, 410_000], [36, 96_000], [37, 21_000], [38, 5200], [39, 1900], [40, 800],
+    [587, 14], [11371, 3], [2048, 40], [3841, 25], [16670, 24_000], [11545, 350], [20172, 60], [20410, 60],
+  ]).map(asset), only([[691, -1, 10, 20], [11372, 4, 2, 4]]).map(print));
+  saveAssets(db, `corp:${CORPORATION}`, only([
+    [34, 88_000_000], [35, 21_000_000], [36, 4_100_000], [37, 700_000], [24698, 6], [23757, 1], [21025, 12],
+    [11545, 4200], [16670, 310_000], [587, 60],
+  ]).map(asset), only([[24699, -1, 10, 20], [23758, -1, 8, 16], [17322, -1, 10, 20], [46166, -1, 0, 0]]).map(print));
+}

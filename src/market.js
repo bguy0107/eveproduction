@@ -1,0 +1,75 @@
+import { setMeta, transaction } from './db.js';
+
+const THE_FORGE = 10000002;
+export const JITA_4_4 = 60003760;
+
+/** Collects the best Jita 4-4 prices from pages of market orders. */
+export function createOrderBook() {
+  const seen = new Set();
+  const book = new Map();
+  return {
+    add(orders) {
+      for (const o of orders) {
+        if (o.location_id !== JITA_4_4 || seen.has(o.order_id)) continue;
+        // Orders for a large minimum amount don't set the price for ordinary sales.
+        if (o.is_buy_order && o.min_volume > 1) continue;
+        seen.add(o.order_id);
+        let row = book.get(o.type_id);
+        if (!row) book.set(o.type_id, row = { sell: null, buy: null, sellVolume: 0, buyVolume: 0 });
+        if (o.is_buy_order) {
+          row.buy = Math.max(row.buy ?? 0, o.price);
+          row.buyVolume += o.volume_remain;
+        } else {
+          row.sell = Math.min(row.sell ?? Infinity, o.price);
+          row.sellVolume += o.volume_remain;
+        }
+      }
+    },
+    book,
+  };
+}
+
+export async function updateJitaPrices(db, esi) {
+  const { book, add } = createOrderBook();
+  await esi.eachPage(`/markets/${THE_FORGE}/orders?order_type=all`, { concurrency: 10 }, add);
+  if (!book.size) throw new Error('EVE returned no Jita orders, so the old prices were kept.');
+  savePrices(db, book);
+  return book.size;
+}
+
+export function savePrices(db, book, at = Date.now()) {
+  transaction(db, () => {
+    db.exec('DELETE FROM prices');
+    const add = db.prepare('INSERT INTO prices VALUES (?, ?, ?, ?, ?)');
+    for (const [id, r] of book) add.run(id, r.sell, r.buy, r.sellVolume, r.buyVolume);
+    setMeta(db, 'prices_at', at);
+  });
+}
+
+export async function updateIndustryData(db, esi) {
+  const [adjusted, systems] = await Promise.all([esi.all('/markets/prices'), esi.all('/industry/systems')]);
+  if (!adjusted.data.length || !systems.data.length) throw new Error('EVE returned no industry data.');
+  saveIndustryData(db, adjusted.data, systems.data);
+}
+
+export function saveIndustryData(db, adjusted, systems) {
+  transaction(db, () => {
+    db.exec('DELETE FROM adjusted_prices; DELETE FROM cost_indices;');
+    const addPrice = db.prepare('INSERT OR REPLACE INTO adjusted_prices VALUES (?, ?)');
+    for (const p of adjusted) if (p.adjusted_price != null) addPrice.run(p.type_id, p.adjusted_price);
+    const addIndex = db.prepare('INSERT OR REPLACE INTO cost_indices VALUES (?, ?, ?)');
+    for (const s of systems) {
+      for (const c of s.cost_indices) addIndex.run(s.solar_system_id, c.activity, c.cost_index);
+    }
+    setMeta(db, 'industry_at', Date.now());
+  });
+}
+
+export function loadMarket(db) {
+  return {
+    prices: new Map(db.prepare('SELECT * FROM prices').all().map((p) => [p.type_id, p])),
+    adjusted: new Map(db.prepare('SELECT * FROM adjusted_prices').all().map((p) => [p.type_id, p.adjusted])),
+    indices: new Map(db.prepare('SELECT * FROM cost_indices').all()
+      .map((c) => [`${c.system_id}:${c.activity}`, c.value])),
+  };
+}

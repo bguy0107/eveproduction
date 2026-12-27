@@ -1,0 +1,232 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { openDb } from '../src/db.js';
+import { createVault } from '../src/secrets.js';
+import { createEsi } from '../src/esi.js';
+import { createAccounts } from '../src/accounts.js';
+import { createSync } from '../src/sync.js';
+import { createServer } from '../src/server.js';
+import { loadStaticData } from '../src/sde.js';
+import { seedSampleMarket } from '../src/demo.js';
+import { CORPORATION_SCOPES, LoginExpiredError, PERSONAL_SCOPES } from '../src/sso.js';
+
+const HOME = 98_000_001, OTHER = 98_000_002, STATION = 60003760, STRUCTURE = 1_030_000_000_001;
+const PEOPLE = {
+  1: { name: 'Director', corp: HOME, roles: ['Director'] },
+  2: { name: 'Member', corp: HOME, roles: [] },
+  3: { name: 'Stranger', corp: OTHER, roles: ['Director'] },
+};
+
+function fakeEve(path, init) {
+  const url = new URL(path);
+  const route = url.pathname;
+  const body = init.body && JSON.parse(init.body);
+  const token = init.headers.Authorization;
+  const page = Number(url.searchParams.get('page') ?? 1);
+  const json = (data, headers = {}, status = 200) => new Response(JSON.stringify(data), { status, headers });
+  if (route === '/characters/affiliation') {
+    return json(body.map((id) => ({ character_id: id, corporation_id: PEOPLE[id].corp })));
+  }
+  let m;
+  if ((m = /^\/corporations\/(\d+)$/.exec(route))) return json({ name: `Corp ${m[1]}` });
+  if ((m = /^\/characters\/(\d+)\/roles$/.exec(route))) return json({ roles: PEOPLE[m[1]].roles });
+  if ((m = /^\/characters\/(\d+)\/assets$/.exec(route))) {
+    assert.equal(token, `Bearer access-${m[1]}`);
+    const base = Number(m[1]) * 1000;
+    // Tritanium in a container in a structure, split over two pages
+    return page === 1
+      ? json([{ item_id: base + 1, type_id: 34, quantity: 500, location_id: base + 2 }], { 'x-pages': '2' })
+      : json([{ item_id: base + 2, type_id: 17366, quantity: 1, location_id: STRUCTURE },
+              { item_id: base + 3, type_id: 587, quantity: 2, location_id: STATION }], { 'x-pages': '2' });
+  }
+  if ((m = /^\/corporations\/(\d+)\/assets$/.exec(route))) {
+    return json([{ item_id: 9001, type_id: 34, quantity: 1_000_000, location_id: STATION }]);
+  }
+  if (/\/blueprints$/.test(route)) {
+    return json([{ item_id: 7001, type_id: 691, quantity: -1, runs: -1, material_efficiency: 9, time_efficiency: 18 }]);
+  }
+  if (route === '/universe/names') return json(body.map((id) => ({ id, name: 'Jita 4-4' })));
+  if (route.startsWith('/universe/structures/')) return json({ error: 'Forbidden' }, {}, 403);
+  return json({ error: `no fake for ${route}` }, {}, 404);
+}
+
+async function startApp(t, overrides = {}) {
+  const db = openDb(':memory:');
+  seedSampleMarket(db);
+  const esi = createEsi({ contact: '', fetch: async (...a) => fakeEve(...a), wait: async () => {} });
+  const sso = {
+    authorizeUrl: async (state, scopes) => `https://login.example/?state=${state}&scope=${encodeURIComponent(scopes.join(' '))}`,
+    exchange: async (code) => {
+      const [id, kind, ownerHash = 'same'] = code.split('-');
+      return { characterId: Number(id), name: PEOPLE[id].name, ownerHash,
+        scopes: kind === 'corp' ? [...PERSONAL_SCOPES, ...CORPORATION_SCOPES] : PERSONAL_SCOPES,
+        accessToken: `access-${id}`, refreshToken: `refresh-${id}`, expiresAt: Date.now() + 1e6 };
+    },
+    refresh: async () => { throw new LoginExpiredError('EVE login expired. Sign in again.'); },
+    ...overrides,
+  };
+  const accounts = createAccounts({ db, sso, esi, vault: createVault('x'.repeat(32)) });
+  const sync = createSync({ db, esi, accounts, minIntervalMs: 3600_000, log: () => {} });
+  const data = loadStaticData(db);
+  const server = createServer({ db, config: { baseUrl: 'http://localhost', demo: false }, sso, accounts, sync, getStaticData: () => data })
+    .listen(0);
+  await new Promise((resolve) => server.once('listening', resolve));
+  t.after(() => server.close());
+  const base = `http://localhost:${server.address().port}`;
+
+  function browser() {
+    const jar = {};
+    const send = async (path, options = {}) => {
+      const res = await fetch(base + path, { redirect: 'manual', ...options,
+        headers: { cookie: Object.entries(jar).map(([k, v]) => `${k}=${v}`).join('; '),
+          'X-Requested-With': 'eveproduction', 'Content-Type': 'application/json', ...options.headers } });
+      for (const c of res.headers.getSetCookie()) {
+        const [k, v] = c.split(';')[0].split('=');
+        if (v) jar[k] = v; else delete jar[k];
+      }
+      return res;
+    };
+    return {
+      jar, send,
+      get: async (path) => (await send(`/api${path}`)).json(),
+      async signIn(code) {
+        const start = await send(`/auth/login${code.includes('corp') ? '?corp=1' : ''}`);
+        const state = new URL(start.headers.get('location')).searchParams.get('state');
+        const res = await send(`/auth/callback?code=${code}&state=${state}`);
+        await sync.syncDue();
+        return res.headers.get('location');
+      },
+    };
+  }
+  return { db, sync, accounts, browser };
+}
+
+test('signing in reads all pages of assets and finds the build costs', async (t) => {
+  const { db, browser } = await startApp(t);
+  const pilot = browser();
+  assert.equal(await pilot.signIn('1-basic'), '/');
+  const { rows, locations } = await pilot.get('/items');
+  assert.equal(rows.find((r) => r.typeId === 34).quantity, 500);
+  const rifter = rows.find((r) => r.typeId === 587);
+  assert.equal(rifter.me, 9);
+  assert.ok(rifter.buildCost > 0);
+  // The container's contents are listed under the structure, which may have no readable name
+  assert.deepEqual(locations.map((l) => l.id).sort((a, b) => a - b), [STATION, STRUCTURE]);
+  assert.equal((await pilot.get(`/items?location=${STRUCTURE}`)).rows.length, 1);
+  assert.equal((await pilot.get('/blueprints')).rows[0].name, 'Rifter');
+  // Tokens are never stored readable
+  const stored = db.prepare('SELECT refresh_token, access_token FROM characters').get();
+  assert.ok(!JSON.stringify(stored).includes('refresh-1') && !JSON.stringify(stored).includes('access-1'));
+});
+
+test('people outside the first corporation are refused', async (t) => {
+  const { browser } = await startApp(t);
+  await browser().signIn('1-basic');
+  const stranger = browser();
+  assert.equal(await stranger.signIn('3-basic'), '/?error=corporation');
+  assert.equal((await stranger.send('/api/me')).status, 401);
+});
+
+test('corporation assets are only for directors and people they approve', async (t) => {
+  const { browser } = await startApp(t);
+  const director = browser(), member = browser();
+  assert.equal(await director.signIn('1-corp'), '/#characters');
+  await member.signIn('2-basic');
+  const corp = `corp:${HOME}`;
+  const mine = await director.get(`/items?owner=${corp}`);
+  assert.equal(mine.rows.find((r) => r.typeId === 34).quantity, 1_000_000);
+
+  assert.equal((await member.send(`/api/items?owner=${corp}`)).status, 403);
+  assert.equal((await member.get('/items')).rows.find((r) => r.typeId === 34).quantity, 500);
+  const viewer = `/api/corporations/${HOME}/viewers/2`;
+  const approve = { method: 'PUT', body: '{"approved":true}' };
+  assert.equal((await member.send(viewer, approve)).status, 403);
+
+  assert.equal((await director.send(viewer, approve)).status, 200);
+  assert.equal((await member.send(`/api/items?owner=${corp}`)).status, 200);
+  await director.send(viewer, { method: 'PUT', body: '{"approved":false}' });
+  assert.equal((await member.send(`/api/items?owner=${corp}`)).status, 403);
+});
+
+test('a member without the Director role is told so', async (t) => {
+  const { browser } = await startApp(t);
+  const member = browser();
+  await member.signIn('2-corp');
+  const me = await member.get('/me');
+  assert.equal(me.characters[0].missingDirector, true);
+  assert.deepEqual(me.corporations, []);
+});
+
+test('leaving the corporation ends access and approval', async (t) => {
+  const { db, browser } = await startApp(t);
+  const director = browser(), member = browser();
+  await director.signIn('1-corp');
+  await member.signIn('2-basic');
+  await director.send(`/api/corporations/${HOME}/viewers/2`, { method: 'PUT', body: '{"approved":true}' });
+  PEOPLE[2].corp = OTHER;
+  t.after(() => { PEOPLE[2].corp = HOME; });
+  db.prepare('UPDATE characters SET corp_checked_at = 0').run();
+  assert.equal((await member.send('/api/me')).status, 403);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM corporation_viewers').get().n, 0);
+});
+
+test('a plain sign-in keeps corporation access from an earlier one', async (t) => {
+  const { browser } = await startApp(t);
+  await browser().signIn('1-corp');
+  const again = browser();
+  await again.signIn('1-basic');
+  assert.equal((await again.get('/me')).corporations[0].director, true);
+});
+
+test('a sold character does not bring its old account along', async (t) => {
+  const { browser } = await startApp(t);
+  const seller = browser(), buyer = browser();
+  await seller.signIn('1-basic-seller');
+  await seller.signIn('2-basic');
+  await buyer.signIn('1-basic-buyer');
+  assert.deepEqual((await buyer.get('/me')).characters.map((c) => c.id), [1]);
+  assert.deepEqual((await seller.get('/me')).characters.map((c) => c.id), [2]);
+});
+
+test('sign-in needs the state from the same browser', async (t) => {
+  const { browser } = await startApp(t);
+  const attacker = browser(), victim = browser();
+  const start = await attacker.send('/auth/login');
+  const state = new URL(start.headers.get('location')).searchParams.get('state');
+  const res = await victim.send(`/auth/callback?code=1-basic&state=${state}`);
+  assert.equal(res.headers.get('location'), '/?error=login');
+  assert.equal(victim.jar.session, undefined);
+});
+
+test('changes need the app header, and bad settings are refused', async (t) => {
+  const { browser } = await startApp(t);
+  const pilot = browser();
+  await pilot.signIn('1-basic');
+  const save = (body, headers) => pilot.send('/api/settings', { method: 'PUT', body: JSON.stringify(body), headers });
+  assert.equal((await save({ runs: 5 }, { 'X-Requested-With': '' })).status, 403);
+  assert.equal((await save({ runs: 0 })).status, 400);
+  assert.equal((await save({ buildSystem: 'Nowhere' })).status, 400);
+  assert.equal((await save({ buildSystem: 'perimeter', productPrice: 'buy' })).status, 200);
+  const saved = await pilot.get('/settings');
+  assert.equal(saved.buildSystem, 'Perimeter');
+  assert.equal((await pilot.get('/items')).rows.find((r) => r.typeId === 587).jita, 610_000);
+});
+
+test('an expired EVE login asks to sign in again and keeps the old assets', async (t) => {
+  const { db, sync, browser } = await startApp(t);
+  const pilot = browser();
+  await pilot.signIn('1-basic');
+  db.prepare('UPDATE characters SET access_expires_at = 0, sync_after = 0').run();
+  await sync.syncDue();
+  assert.equal((await pilot.get('/me')).characters[0].needsLogin, true);
+  assert.ok((await pilot.get('/items')).rows.length);
+});
+
+test('the EVE client waits when told to slow down and retries server errors', async () => {
+  const answers = [new Response('{}', { status: 429, headers: { 'retry-after': '7' } }),
+    new Response('oops', { status: 502 }), new Response('[1]')];
+  const waits = [];
+  const esi = createEsi({ contact: 'me', fetch: async () => answers.shift(), wait: async (ms) => { waits.push(ms); } });
+  assert.deepEqual((await esi.request('/x')).data, [1]);
+  assert.ok(waits[0] > 6000 && waits[0] <= 7000);
+});
