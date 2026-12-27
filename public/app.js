@@ -1,3 +1,5 @@
+import { historyChart } from './chart.js';
+
 const main = document.querySelector('#main');
 const header = document.querySelector('#header');
 const dialog = document.querySelector('#detail');
@@ -216,11 +218,17 @@ async function showItems() {
     grid.box, assumptions(data.facilities));
 }
 
-let printFilter = { text: '', ready: false };
+/** Units sold per day. Slow sellers keep a decimal, so "0.3" doesn't turn into "0". */
+const perDay = (n) => n === null || n === undefined ? '–' : n >= 1e6 ? short.format(n) : n >= 10 ? whole.format(n) : n === 0 ? '0' : n < 0.1 ? 'under 0.1' : n.toFixed(1);
+
+let printFilter = { text: '', ready: false, sales: '0', period: '30' };
+
+const PERIODS = [['30', '30 days'], ['60', '60 days'], ['90', '90 days'], ['180', '180 days'], ['365', '1 year'], ['730', '2 years'], ['1095', '3 years']];
+const periodName = (days) => PERIODS.find(([d]) => d === String(days))[1];
 const printSort = { key: 'profit', down: true };
 
 async function showBlueprints() {
-  const data = await api(`/blueprints?owner=${owner}`);
+  const data = await api(`/blueprints?owner=${owner}&period=${printFilter.period}`);
   const prints = (r) => [
     r.originals && `${r.originals} original${r.originals > 1 ? 's' : ''}`,
     r.copies && `${r.copies} cop${r.copies > 1 ? 'ies' : 'y'}, ${whole.format(r.copyRuns)} runs`,
@@ -236,8 +244,13 @@ async function showBlueprints() {
       cell: (r) => h('span', { class: r.profit < 0 ? 'bad' : '' }, signed(r.profit)) },
     { key: 'margin', label: 'Margin', help: 'Profit as a share of build cost', value: (r) => r.margin,
       cell: (r) => h('span', { class: r.margin < 0 ? 'bad' : '' }, percent(r.margin)) },
+    { key: 'sales', label: 'Sold per day', help: `Average over ${periodName(printFilter.period)}, across The Forge region`, value: (r) => r.dailyVolume,
+      cell: (r) => perDay(r.dailyVolume) },
+    { key: 'change', label: `Price vs ${periodName(printFilter.period)}`, help: 'The last 7 days against the average over this period', value: (r) => r.changePct,
+      cell: (r) => h('span', { title: `Average ${isk(r.periodAverage)}` }, percent(r.changePct)) },
   ];
   const matches = () => data.rows.filter((r) => (!printFilter.ready || r.buildableRuns > 0) &&
+    (r.dailyVolume ?? 0) >= Number(printFilter.sales) &&
     `${r.name} ${r.group}`.toLowerCase().includes(printFilter.text.toLowerCase()));
   const grid = table(columns, matches(), printSort,
     data.rows.length ? 'Nothing matches these filters.' : 'No blueprints found for this choice.');
@@ -250,12 +263,52 @@ async function showBlueprints() {
       h('input', { type: 'search', placeholder: 'Search blueprints', 'aria-label': 'Search blueprints', value: printFilter.text,
         oninput: (e) => { printFilter.text = e.target.value; refilter(); } }),
       select('Whose blueprints', ownerOptions(), owner, (v) => { owner = v; itemFilter.location = ''; show(); }),
+      select('Compare with', PERIODS.map(([d, name]) => [d, `Compare with ${name}`]), printFilter.period, (v) => { printFilter.period = v; show(); }),
+      select('Sold per day', [['0', 'Any sales'], ['1', 'Sells 1+ a day'], ['10', 'Sells 10+ a day'], ['100', 'Sells 100+ a day'], ['1000', 'Sells 1,000+ a day']],
+        printFilter.sales, (v) => { printFilter.sales = v; refilter(); }),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: printFilter.ready,
         onchange: (e) => { printFilter.ready = e.target.checked; refilter(); } }), 'Only what I can build now')),
-    grid.box, assumptions(data.facilities));
+    grid.box, archiveNote(data.archive), assumptions(data.facilities));
 }
 
+/** Says so while older history is still being read, because longer periods are incomplete until then. */
+const archiveNote = (a) => a && a.days < a.wanted * 0.95 && h('p', { class: 'small' },
+  a.oldest ? `Older market history is still loading. It’s complete back to ${a.oldest}, so longer periods aren’t final yet.`
+    : 'Older market history is still loading, so periods over a year aren’t final yet.');
+
 // ---- Item breakdown ----
+
+/** Price and sales history for the open item. Loads on its own, so the costs show at once. */
+function historySection(typeId, units) {
+  const section = h('section', { class: 'history' }, h('h3', {}, 'Market history in The Forge'), h('p', { class: 'quiet small' }, 'Loading…'));
+  const title = () => h('h3', {}, 'Market history in The Forge');
+  api(`/history/${typeId}`).then(({ days, periods }) => {
+    if (!days.length) return fill(section, title(), h('p', { class: 'quiet small' }, 'No trades on record in The Forge.'));
+    const chart = h('div');
+    const drawChart = (range) => fill(chart, historyChart(days, Number(range), isk, (n) => (n >= 1e6 ? short : whole).format(n)));
+    const month = periods[0];
+    // How long one job's output would last if you were the only seller
+    const wait = month.dailyVolume ? Math.ceil(units / month.dailyVolume) : null;
+    fill(section, title(),
+      h('p', { class: 'small' }, wait
+        ? `One job makes ${whole.format(units)}. Everyone together sells that many in ${wait === 1 ? 'a day or less' : `about ${whole.format(wait)} days`}. `
+        : 'No sales in the last 30 days. ',
+      month.recent !== null && `Average price over the last 7 days: ${isk(month.recent)}.`),
+      h('div', { class: 'scroll' }, h('table', {},
+        h('thead', {}, h('tr', {}, ['Period', 'Average price', 'Last 7 days vs that', 'Lowest', 'Highest', 'Sold per day'].map((t) => h('th', { scope: 'col' }, t)))),
+        h('tbody', {}, periods.map((p) => h('tr', {},
+          h('td', {}, `Last ${periodName(p.period)}`, p.days < p.period * 0.95 && h('div', { class: 'quiet small' }, `Only ${p.days} days on record`)),
+          h('td', {}, isk(p.average)), h('td', {}, percent(p.changePct)), h('td', {}, isk(p.lowest)), h('td', {}, isk(p.highest)), h('td', {}, perDay(p.dailyVolume))))))),
+      h('div', { class: 'top' }, h('h4', {}, 'Price and sales over time'), select('Period to chart', PERIODS, '90', drawChart)),
+      h('p', { class: 'quiet small' }, 'The line is the average price in ISK. The shaded area runs from the lowest to the highest sale.'),
+      chart,
+      h('details', {}, h('summary', {}, 'Show every day as a table'), h('div', { class: 'scroll tall' }, h('table', {},
+        h('thead', {}, h('tr', {}, ['Day', 'Average', 'Lowest', 'Highest', 'Sold'].map((t) => h('th', { scope: 'col' }, t)))),
+        h('tbody', {}, [...days].reverse().map((d) => h('tr', {}, h('td', {}, d.date), [d.average, d.lowest, d.highest].map((n) => h('td', {}, isk(n))), h('td', {}, whole.format(d.volume)))))))));
+    drawChart('90');
+  }).catch((err) => { if (me) fill(section, h('h3', {}, 'Market history in The Forge'), h('p', { class: 'bad small' }, err.message)); });
+  return section;
+}
 
 async function showDetail(typeId) {
   let d;
@@ -297,7 +350,8 @@ async function showDetail(typeId) {
         h('td', {}, h('div', { class: 'item' }, icon(m.typeId), h('div', {}, m.name, m.build && h('small', {}, 'Cheaper to build, priced that way')))),
         h('td', {}, whole.format(m.quantity)),
         h('td', { class: m.held < m.quantity ? 'quiet' : '' }, whole.format(m.held)),
-        h('td', {}, isk(m.each)), h('td', {}, isk(m.total)))))))));
+        h('td', {}, isk(m.each)), h('td', {}, isk(m.total))))))),
+    historySection(typeId, d.units)));
   dialog.showModal();
 }
 dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.close(); });

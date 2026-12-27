@@ -1,6 +1,6 @@
 import { setMeta, transaction } from './db.js';
 
-const THE_FORGE = 10000002;
+export const THE_FORGE = 10000002;
 export const JITA_4_4 = 60003760;
 
 /** Collects the best Jita 4-4 prices from pages of market orders. */

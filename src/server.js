@@ -5,6 +5,7 @@ import { getMeta } from './db.js';
 import { loadMarket } from './market.js';
 import { createCalculator, readSettings } from './costs.js';
 import { bestBlueprints, blueprintRows, itemRows, readOwned } from './inventory.js';
+import { archiveProgress, compare, PERIODS } from './history.js';
 import { NotAllowedError } from './accounts.js';
 import { CORPORATION_SCOPES, PERSONAL_SCOPES } from './sso.js';
 
@@ -23,7 +24,7 @@ class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
-export function createServer({ db, config, sso, accounts, sync, getStaticData }) {
+export function createServer({ db, config, sso, accounts, sync, history, getStaticData }) {
   const app = express();
   app.disable('x-powered-by');
   const cookieOptions = {
@@ -178,9 +179,13 @@ export function createServer({ db, config, sso, accounts, sync, getStaticData })
 
   api.get('/blueprints', (req, res) => {
     const { data, holdings, owned, calculator } = context(req);
+    const period = PERIODS.includes(Number(req.query.period)) ? Number(req.query.period) : 30;
+    const products = [...owned.keys()].map((id) => data.recipes.get(id)?.productId).filter(Boolean);
     res.json({
       facilities: calculator.facilities,
-      rows: blueprintRows(data, calculator, owned, holdings.assets, holdings.blueprints),
+      archive: config.historyDays ? { ...archiveProgress(db, config.historyDays, Date.now()), wanted: config.historyDays } : null,
+      rows: blueprintRows(data, calculator, owned, holdings.assets, holdings.blueprints,
+        compare(db, products, period, Date.now())),
     });
   });
 
@@ -197,6 +202,17 @@ export function createServer({ db, config, sso, accounts, sync, getStaticData })
       facility: calculator.facilities[result.kind],
       materials: result.materials.map((m) => ({ ...m, name: name(m.typeId), held: stock.get(m.typeId) ?? 0 })),
     });
+  });
+
+  api.get('/history/:typeId', async (req, res) => {
+    const typeId = Number(req.params.typeId);
+    if (!staticData().recipeByProduct.has(typeId)) throw new HttpError(404, 'This item can’t be built.');
+    try {
+      res.json(await history.item(typeId));
+    } catch (err) {
+      console.error(`Market history failed for type ${typeId}: ${err.message}`);
+      throw new HttpError(503, 'EVE’s market history isn’t available right now. Try again in a few minutes.');
+    }
   });
 
   api.get('/settings', (req, res) => {

@@ -4,7 +4,8 @@ A web app for you and your corpmates. It reads your EVE Online assets and bluepr
 each item costs to build, and compares that with current Jita 4-4 prices.
 
 - **Build or buy**: every item you own, with its build cost next to its Jita price.
-- **What to build**: profit on every blueprint you own, and how many runs your materials already cover.
+- **What to build**: profit on every blueprint you own, how many runs your materials already cover, and whether
+  it sells enough to be worth building. Compare prices and sales over 30, 60, 90 or 180 days, or 1, 2 or 3 years.
 - **Settings**: each person picks their own price basis, build system, structure, rigs and taxes.
 - **Characters**: add alts, connect corporation assets, and choose which corpmates can see them.
 
@@ -73,7 +74,8 @@ To avoid typing both files each time, add `COMPOSE_FILE=docker-compose.yml:docke
 
 ## Update and back up
 
-Update with `git pull`, then the same `up -d --build` command. Your data is in a Docker volume and stays.
+Update with `git pull`, then the same `docker compose` command with `up -d --build`. Your data is in a Docker volume
+and stays. New settings have defaults, so your `.env` keeps working.
 
 To back up, stop the app so the database is complete, copy it out, and start it again:
 
@@ -96,7 +98,24 @@ Keep `.env` with the backup: the EVE logins in the database can only be read wit
 
 Items nobody is selling in Jita, such as capital ships, use the average price across EVE and are marked with `~`.
 
-What it leaves out:
+## Market history
+
+History covers The Forge, the region around Jita, because EVE doesn't offer it per station. "Sold per day" counts days
+without sales as zero. "Price vs" compares the last 7 days with the average over the period you chose. Both prices are
+weighted by the number sold.
+
+- **The last year or so** comes from EVE itself, once a day for each item you own and could build, and whenever someone
+  opens an item.
+- **Up to three years** comes from [EVE Ref](https://everef.net), a community archive, for every buildable item. The app
+  reads it in the background after the first start: about 20 minutes,
+  a 600 MB download, and roughly 150 MB on disk.
+  Until it's done, the page says how far back it has got.
+
+Nothing is deleted, so your history keeps growing. `HISTORY_DAYS` in `.env` sets how far back to fill in, and EVE Ref's
+files start in February 2022.
+
+## What the costs leave out
+
 
 - The price of faction, storyline and other blueprint copies that have no market price. These show as "+ copy".
 - Hauling, decryptors, and the alpha clone surcharge.
@@ -114,6 +133,7 @@ With [Node.js](https://nodejs.org) 22.13 or newer you can also run it without Do
 | --- | --- |
 | `src/costs.js` | Build cost rules |
 | `src/market.js`, `src/sde.js` | Jita prices, cost indices and EVE's static data |
+| `src/history.js`, `src/archive*.js` | Market history from EVE and EVE Ref |
 | `src/sync.js` | Reads assets and blueprints |
 | `src/accounts.js`, `src/sso.js` | EVE login, and who can see what |
 | `src/server.js`, `public/` | Web API and pages |

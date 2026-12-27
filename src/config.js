@@ -29,6 +29,8 @@ export function loadConfig({ demo = false } = {}) {
     // polling faster than that would only repeat the same answer.
     marketRefreshMs: minutes(env.MARKET_REFRESH_MINUTES, 30, 5),
     assetRefreshMs: minutes(env.ASSET_REFRESH_MINUTES, 60, 60),
+    // How far back to fill in market history from EVE Ref's archives. 0 turns that off.
+    historyDays: demo ? 0 : Math.min(Math.max(Number(env.HISTORY_DAYS ?? 1095) || 0, 0), 3650),
     dbFile: path.join(ROOT, 'data', demo ? 'demo.sqlite' : 'app.sqlite'),
   };
 

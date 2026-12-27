@@ -19,6 +19,16 @@ CREATE TABLE IF NOT EXISTS adjusted_prices (
   type_id INTEGER PRIMARY KEY, adjusted REAL, average REAL);
 CREATE TABLE IF NOT EXISTS cost_indices (
   system_id INTEGER, activity TEXT, value REAL, PRIMARY KEY (system_id, activity));
+-- Daily trading in The Forge. day counts from 1970-01-01.
+CREATE TABLE IF NOT EXISTS history_days (
+  type_id INTEGER, day INTEGER, average REAL NOT NULL, highest REAL NOT NULL, lowest REAL NOT NULL,
+  volume INTEGER NOT NULL, PRIMARY KEY (type_id, day)) WITHOUT ROWID;
+-- Items read from EVE's API, and the days that covers
+CREATE TABLE IF NOT EXISTS history_types (
+  type_id INTEGER PRIMARY KEY, refresh_after INTEGER NOT NULL, covered_from INTEGER NOT NULL,
+  covered_to INTEGER NOT NULL);
+-- Archive files already read, with the row count EVE Ref listed for them
+CREATE TABLE IF NOT EXISTS history_files (day INTEGER PRIMARY KEY, total INTEGER NOT NULL);
 
 -- People
 CREATE TABLE IF NOT EXISTS users (

@@ -1,5 +1,6 @@
 import { setMeta, transaction } from './db.js';
 import { JITA_4_4, saveIndustryData, savePrices } from './market.js';
+import { saveHistory } from './history.js';
 import { storeStaticData } from './sde.js';
 import { saveAssets } from './sync.js';
 
@@ -70,6 +71,16 @@ export function seedSampleMarket(db) {
     SAMPLE.prices.map(([type_id, sell]) => ({ type_id, adjusted_price: sell * 0.95 })),
     SAMPLE.systems.map((s) => ({ solar_system_id: s.solarSystemID,
       cost_indices: activities.map((activity) => ({ activity, cost_index: 0.045 })) })));
+  const now = Date.now();
+  SAMPLE.prices.forEach(([id, sell], n) => {
+    // Made-up years: a slow wave, with busier and quieter days
+    const days = Array.from({ length: 1095 }, (_, i) => {
+      const average = sell * (0.95 + 0.08 * Math.sin(i / 40 + n));
+      return { date: new Date(now - (1097 - i) * 86_400_000).toISOString().slice(0, 10), average,
+        highest: average * 1.04, lowest: average * 0.95, volume: Math.round(1e9 / sell ** 1.2 * (1.2 + Math.sin(i * 1.7))) };
+    });
+    saveHistory(db, id, days, now, Number.MAX_SAFE_INTEGER);
+  });
   setMeta(db, 'sample_market', 1);
 }
 

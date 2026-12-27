@@ -8,6 +8,7 @@ import { createSync } from './sync.js';
 import { createServer } from './server.js';
 import { loadStaticData, updateStaticData } from './sde.js';
 import { updateIndustryData, updateJitaPrices } from './market.js';
+import { createHistory, importArchives, typesToFollow } from './history.js';
 import { seedDemoAccount, seedSampleMarket } from './demo.js';
 
 const demo = process.argv.includes('--demo');
@@ -27,8 +28,13 @@ const accounts = createAccounts({
   db, sso, esi, vault: createVault(config.appSecret || 'demo'), allowedCorporations: config.allowedCorporations,
 });
 const sync = createSync({ db, esi, accounts, minIntervalMs: config.assetRefreshMs });
+const history = createHistory({ db, esi });
 
 let staticData = loadStaticData(db);
+// On a first start, jobs that need the item list wait for this.
+let staticDataReady;
+const whenStaticDataReady = new Promise((resolve) => { staticDataReady = resolve; });
+if (staticData.types.size) staticDataReady();
 
 /** Runs a job now and then again after each interval, never overlapping itself. */
 async function repeat(name, intervalMs, job, retryMs = 60_000) {
@@ -45,6 +51,11 @@ async function repeat(name, intervalMs, job, retryMs = 60_000) {
 
 const refreshStaticData = async () => {
   if (await updateStaticData(db, config)) staticData = loadStaticData(db);
+  staticDataReady();
+};
+const refreshHistory = async () => {
+  const count = await history.refresh(typesToFollow(db, staticData));
+  if (count) console.log(`Market history updated for ${count} items.`);
 };
 const refreshPrices = async () => {
   const count = await updateJitaPrices(db, esi);
@@ -65,7 +76,7 @@ if (demo) {
   seedDemoAccount(db);
 }
 
-const server = createServer({ db, config, sso, accounts, sync, getStaticData: () => staticData })
+const server = createServer({ db, config, sso, accounts, sync, history, getStaticData: () => staticData })
   .listen(config.port, () => console.log(`Open ${config.baseUrl}${demo ? ' (sample data)' : ''}`));
 
 // Docker sends SIGTERM to stop a container.
@@ -84,3 +95,13 @@ if (!demo) {
   // Checks often, but each character or corporation is only read when it is due.
   repeat('Asset sync', 5 * 60_000, () => sync.syncDue());
 }
+if (config.historyDays) {
+  repeat('Older market history', 6 * 3600_000, async () => {
+    await whenStaticDataReady;
+    const typeIds = [...staticData.recipeByProduct.keys()];
+    const count = await importArchives(db, { typeIds, historyDays: config.historyDays, contact: config.contact });
+    if (count) console.log(`Older market history is complete, ${count} days read.`);
+  });
+}
+// Looks for new or outdated items often. Each one is only downloaded once a day.
+if (!getMeta(db, 'sample_market')) repeat('Market history update', 5 * 60_000, refreshHistory);

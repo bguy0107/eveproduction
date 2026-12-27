@@ -54,7 +54,7 @@ export function itemRows(data, market, calculator, assets, location = null) {
 }
 
 /** One row per blueprint type held, with how many runs the held materials cover. */
-export function blueprintRows(data, calculator, owned, assets, blueprints) {
+export function blueprintRows(data, calculator, owned, assets, blueprints, traded = new Map()) {
   const stock = new Map();
   for (const a of assets) stock.set(a.type_id, (stock.get(a.type_id) ?? 0) + a.quantity);
   const counts = new Map();
@@ -77,6 +77,9 @@ export function blueprintRows(data, calculator, owned, assets, blueprints) {
     rows.push({
       typeId: recipe.productId, blueprintId, name: product.name, group: product.group, ...count, te: own.te,
       buildableRuns: count.originals ? covered : Math.min(covered, count.copyRuns),
+      dailyVolume: traded.get(recipe.productId)?.dailyVolume ?? null,
+      periodAverage: traded.get(recipe.productId)?.average ?? null,
+      changePct: traded.get(recipe.productId)?.changePct ?? null,
       ...slim(result),
     });
   }

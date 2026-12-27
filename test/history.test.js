@@ -1,0 +1,132 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { openDb } from '../src/db.js';
+import { compare, createHistory, importArchives, lastPublishedDay, missingDays, saveArchive, saveHistory, toDate, toDay,
+  typesToFollow } from '../src/history.js';
+import { parseArchive } from '../src/archive.js';
+import { EsiError } from '../src/esi.js';
+
+const NOW = Date.parse('2026-12-27T12:00:00Z');
+const END = toDay('2026-12-26');
+const daysAgo = (n, extra) => ({ date: toDate(END - n), average: 100, highest: 110, lowest: 90, volume: 30, ...extra });
+const archiveRow = (typeId, day, extra) => ({ typeId, day, average: 50, highest: 60, lowest: 40, volume: 10, ...extra });
+
+test('a day counts as published from 11:05 UTC the next day', () => {
+  assert.equal(toDate(lastPublishedDay(NOW)), '2026-12-26');
+  assert.equal(toDate(lastPublishedDay(Date.parse('2026-12-27T11:00:00Z'))), '2026-12-25');
+});
+
+test('a day without trades is zero sales, but a day without data is not counted', () => {
+  const db = openDb(':memory:');
+  saveHistory(db, 1, [daysAgo(39), daysAgo(9)], NOW, 0);
+  const month = compare(db, [1], 30, NOW).get(1);
+  assert.equal(month.days, 30);
+  assert.equal(month.dailyVolume, 1);
+  const quarter = compare(db, [1], 90, NOW).get(1);
+  assert.equal(quarter.days, 40);
+  assert.equal(quarter.dailyVolume, 1.5);
+  // Archives add the days before that, whether or not this item traded on them
+  for (let d = END - 59; d <= END - 40; d++) saveArchive(db, { day: d, total: 5 }, d === END - 59 ? [archiveRow(1, d)] : []);
+  saveArchive(db, { day: END - 5, total: 5 }, []);
+  assert.equal(compare(db, [1], 60, NOW).get(1).days, 60);
+  assert.equal(compare(db, [1], 60, NOW).get(1).dailyVolume, 70 / 60);
+  assert.equal(compare(db, [2], 60, NOW).get(2).days, 21);
+  assert.equal(compare(db, [2], 60, NOW).get(2).dailyVolume, 0);
+});
+
+test('nothing on record gives no sales figure instead of zero', () => {
+  assert.equal(compare(openDb(':memory:'), [1], 30, NOW).get(1).dailyVolume, null);
+});
+
+test('prices are weighted by volume, and the last week is compared with the period', () => {
+  const db = openDb(':memory:');
+  saveHistory(db, 1, [daysAgo(20, { average: 100, volume: 30 }), daysAgo(6, { average: 200, volume: 10 }), daysAgo(7, { average: 125, volume: 0 })], NOW, 0);
+  const r = compare(db, [1], 30, NOW).get(1);
+  assert.equal(r.average, 125);
+  assert.equal(r.recent, 200);
+  assert.equal(Math.round(r.changePct), 60);
+});
+
+function setup(answer) {
+  const db = openDb(':memory:');
+  const asked = [];
+  let time = NOW;
+  const esi = { request: async (path) => { const id = Number(path.split('=')[1]); asked.push(id); return answer(id); } };
+  return { db, asked, history: createHistory({ db, esi, now: () => time, gapMs: 0 }), later: (ms) => { time += ms; } };
+}
+
+test('each item is downloaded once until EVE has new data', async () => {
+  const { asked, history, later } = setup(() => ({ data: [daysAgo(0)], expires: NOW + 23 * 3600_000 }));
+  await history.refresh([1, 2, 2]);
+  await history.refresh([1, 2]);
+  assert.equal((await history.item(1)).days.length, 1);
+  assert.deepEqual(asked, [1, 2]);
+  later(24 * 3600_000);
+  await history.refresh([1, 2]);
+  assert.deepEqual(asked, [1, 2, 1, 2]);
+});
+
+test('an item someone opens jumps the queue and is not asked for twice', async () => {
+  const { asked, history } = setup(() => ({ data: [], expires: 0 }));
+  const all = history.refresh([1, 2, 3, 4]);
+  await history.item(4);
+  assert.deepEqual(asked.slice(0, 2), [1, 4]);
+  await all;
+  assert.deepEqual([...asked].sort(), [1, 2, 3, 4]);
+});
+
+test('untradeable items are remembered, and old history survives an outage', async () => {
+  let down = false;
+  const { history, later } = setup((id) => {
+    if (down) throw new EsiError(503, '/x');
+    if (id === 9) throw new EsiError(404, '/x');
+    return { data: [daysAgo(0)], expires: 0 };
+  });
+  assert.deepEqual((await history.item(9)).days, []);
+  await history.item(1);
+  down = true;
+  later(48 * 3600_000);
+  assert.equal((await history.item(1)).days.length, 1);
+  await assert.rejects(history.item(2));
+  await assert.rejects(history.refresh([1, 2]), /2 of 2 items failed/);
+});
+
+test('archives keep only The Forge and buildable items, whatever the column order', async () => {
+  const lines = ['type_id,region_id,date,volume,order_count,average,highest,lowest', '1,10000002,2024-02-29,7,2,5.5,6,5',
+    '2,10000002,2024-02-29,7,2,5.5,6,5', '1,10000043,2024-02-29,7,2,5.5,6,5'];
+  assert.deepEqual(await parseArchive(lines, 10000002, new Set([1])),
+    [{ typeId: 1, day: toDay('2024-02-29'), average: 5.5, highest: 6, lowest: 5, volume: 7 }]);
+  await assert.rejects(parseArchive(['a,b'], 1, new Set()), /layout/);
+  await assert.rejects(parseArchive([], 1, new Set()), /empty/);
+});
+
+test('archives are read newest first, resume after a failure, and are read again when they grow', async () => {
+  const db = openDb(':memory:');
+  // The newest file is for a day EVE hasn't finished publishing
+  const totals = { [toDate(END + 1)]: 3, [toDate(END)]: 3, [toDate(END - 1)]: 3, [toDate(END - 2)]: 3, [toDate(END - 500)]: 3 };
+  let asked = [];
+  let broken = toDate(END - 1);
+  const reader = () => ({ totals: async () => totals, close: async () => {},
+    day: async (date) => { asked.push(date); if (date === broken) throw new Error('down'); return [archiveRow(1, toDay(date))]; } });
+  const run = () => importArchives(db, { typeIds: [1], historyDays: 90, now: () => NOW, gapMs: 0, reader: reader(), log: () => {} });
+  await assert.rejects(run(), /down/);
+  broken = null;
+  assert.equal(await run(), 2);
+  assert.deepEqual(asked, [END, END - 1, END - 1, END - 2].map(toDate));
+  assert.equal(await run(), 0);
+  asked = [];
+  totals[toDate(END)] = 4;
+  await run();
+  assert.deepEqual(asked, [toDate(END)]);
+  assert.equal(missingDays(db, totals, 1000, NOW).length, 1);
+});
+
+test('follows blueprint products first, then buildable items people hold', () => {
+  const db = openDb(':memory:');
+  db.exec(`INSERT INTO blueprints VALUES ('char:1', 1, 50, -1, -1, 0, 0);
+    INSERT INTO assets VALUES ('char:1', 2, 10, 1, 1), ('char:1', 3, 11, 1, 1), ('char:1', 4, 12, 1, 1);`);
+  const type = { marketGroupId: 1 };
+  const data = { types: new Map([[10, type], [11, type], [12, {}], [20, type]]),
+    recipes: new Map([[50, { productId: 20 }]]), recipeByProduct: new Map([[10, {}], [12, {}], [20, {}]]) };
+  assert.deepEqual(typesToFollow(db, data), [20, 10]);
+});
