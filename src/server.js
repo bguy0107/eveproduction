@@ -110,7 +110,7 @@ export function createServer({ db, config, sso, accounts, sync, history, getStat
   // Prices are read once per refresh, not once per request.
   let marketCache = null;
   const market = () => {
-    const version = `${getMeta(db, 'prices_at')}/${getMeta(db, 'industry_at')}`;
+    const version = `${getMeta(db, 'prices_at')}/${getMeta(db, 'industry_at')}/${getMeta(db, 'blueprint_sales_at')}`;
     if (marketCache?.version !== version) marketCache = { version, ...loadMarket(db) };
     return marketCache;
   };
@@ -202,6 +202,7 @@ export function createServer({ db, config, sso, accounts, sync, history, getStat
     const recipe = data.recipeByProduct.get(Number(req.params.typeId));
     if (!recipe) throw new HttpError(404, 'This item can’t be built.');
     const result = calculator.evaluate(recipe);
+    if (result.blueprint.source === 'none') throw new HttpError(404, 'This item can’t be built.');
     const stock = new Map();
     for (const a of holdings.assets) stock.set(a.type_id, (stock.get(a.type_id) ?? 0) + a.quantity);
     const name = (id) => data.types.get(id)?.name ?? `Type ${id}`;

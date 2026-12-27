@@ -166,13 +166,22 @@ const costCell = (row) => {
     ? h('span', { title: 'Doesn’t include the blueprint copy, which has no market price' }, `${isk(row.buildCost)} + copy`)
     : isk(row.buildCost);
 };
+/** Only says Build when the blueprint can be had and is paid for in the build cost. */
 const verdict = (row) => {
   if (row.difference === null || row.difference === undefined) return null;
-  return row.difference > 0 ? 'Build' : 'Buy';
+  if (row.difference <= 0) return 'Buy'; // dearer even before paying for a blueprint
+  if (!row.blueprintUnknown) return 'Build';
+  return row.blueprintSource === 'unknown' ? 'Copy' : null;
 };
 const verdictCell = (row) => {
   const v = verdict(row);
-  return v ? h('span', { class: `verdict ${v.toLowerCase()}` }, v) : h('span', { class: 'quiet' }, '–');
+  if (!v) return h('span', { class: 'quiet' }, '–');
+  if (v === 'Copy') {
+    return h('div', { class: 'quiet', title: 'You don’t own this blueprint and the market doesn’t sell it. If you find a copy, building is only cheaper when the copy costs less than this for each item it makes.' },
+      'Needs a blueprint', h('small', {}, `under ${isk(row.difference)} each`));
+  }
+  return h('div', { title: v === 'Build' && row.blueprintSource === 'market' && 'You’d have to buy the blueprint original first. Its price isn’t included.' },
+    h('span', { class: `verdict ${v.toLowerCase()}` }, v), h('small', {}, `${saving(row).toFixed(1)}% less`));
 };
 
 const assumptions = (f) => h('p', { class: 'quiet small' },
@@ -235,8 +244,7 @@ async function showAssets() {
         ? h('span', { class: 'quiet', title: 'Not enough sales on record for this period' }, '–')
         : h('div', { class: r.changePct < 0 ? 'bad' : '' }, signed(gained(r)), h('small', {}, percent(r.changePct))) },
     { key: 'cost', label: 'Build cost', help: 'For one unit', value: (r) => r.buildCost, cell: costCell },
-    { key: 'verdict', label: 'Cheaper to', help: 'Building one now, or buying it at the Jita price', value: verdict,
-      cell: (r) => verdict(r) ? h('div', {}, verdictCell(r), h('small', {}, `${saving(r).toFixed(1)}% less`)) : verdictCell(r) },
+    { key: 'verdict', label: 'Cheaper to', help: 'Building one now, or buying it at the Jita price', value: verdict, cell: verdictCell },
   ];
   const matches = () => data.rows.filter((r) =>
     (!assetFilter.verdict || (assetFilter.verdict === 'none' ? !r.kind : verdict(r) === assetFilter.verdict)) &&
@@ -268,7 +276,7 @@ async function showAssets() {
       select('Location', [['', 'All locations'], ...data.locations.map((l) => [String(l.id), l.name])], assetFilter.location,
         (v) => { assetFilter.location = v; show(); }),
       select('Value change period', PERIODS.map(([d]) => [d, lastPeriod(d)]), period, (v) => { assetFilter.period = v; show(); }),
-      select('Cheaper to', [['', 'Build or buy'], ['Build', 'Cheaper to build'], ['Buy', 'Cheaper to buy'], ['none', 'Can’t be built']], assetFilter.verdict,
+      select('Cheaper to', [['', 'Build or buy'], ['Build', 'Cheaper to build'], ['Buy', 'Cheaper to buy'], ['Copy', 'Needs a blueprint'], ['none', 'Can’t be built']], assetFilter.verdict,
         (v) => { assetFilter.verdict = v; refilter(); })),
     total, grid.box,
     data.historyPending > 0 && h('p', { class: 'small' },

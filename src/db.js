@@ -19,6 +19,9 @@ CREATE TABLE IF NOT EXISTS adjusted_prices (
   type_id INTEGER PRIMARY KEY, adjusted REAL, average REAL);
 CREATE TABLE IF NOT EXISTS cost_indices (
   system_id INTEGER, activity TEXT, value REAL, PRIMARY KEY (system_id, activity));
+-- Blueprints in the market tree, and whether anyone really sells them
+CREATE TABLE IF NOT EXISTS blueprint_sales (
+  type_id INTEGER PRIMARY KEY, on_sale INTEGER NOT NULL, checked_at INTEGER NOT NULL);
 -- Daily trading in The Forge. day counts from 1970-01-01.
 CREATE TABLE IF NOT EXISTS history_days (
   type_id INTEGER, day INTEGER, average REAL NOT NULL, highest REAL NOT NULL, lowest REAL NOT NULL,

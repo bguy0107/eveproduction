@@ -42,13 +42,14 @@ export function itemRows(data, calculator, assets, { location = null, changes = 
   return [...Map.groupBy(here, (a) => a.type_id)].map(([typeId, held]) => {
     const type = data.types.get(typeId);
     const recipe = data.recipeByProduct.get(typeId);
+    const result = recipe && calculator.evaluate(recipe);
     return {
       typeId, name: type.name, group: type.group,
       quantity: held.reduce((sum, a) => sum + a.quantity, 0),
       // Where most of it is comes first
       places: held.map((a) => ({ id: a.location, quantity: a.quantity })).sort((a, b) => b.quantity - a.quantity),
       changePct: changes.get(typeId) ?? null,
-      ...(recipe ? slim(calculator.evaluate(recipe)) : { kind: null, ...calculator.jitaPrice(typeId) }),
+      ...(result && result.blueprint.source !== 'none' ? slim(result) : { kind: null, ...calculator.jitaPrice(typeId) }),
     };
   });
 }

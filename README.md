@@ -100,6 +100,10 @@ Keep `.env` with the backup: the EVE logins in the database can only be read wit
 - Job fee: `EIV × (system cost index × (1 − structure bonus) + facility tax + 4% SCC surcharge)`, where EIV is
   the ME 0 materials at CCP's adjusted prices.
 - Tech II and III: datacores, relics, copying and invention fees, averaged over failed attempts.
+- Blueprints: an item only counts as cheaper to build if you own its blueprint, or can buy the original or invent it.
+  The app checks once a week that blueprints are really for sale. Otherwise it says "Needs a blueprint", with the most
+  a copy may cost for building to pay off. Items such as the Praxis, whose recipe in EVE's data is only a stand-in,
+  count as unbuildable unless you own a blueprint.
 - Profit: Jita price, minus sales tax and broker fee, minus build cost.
 
 Items nobody is selling in Jita, such as capital ships, use the average price across EVE and are marked with `~`.
@@ -147,6 +151,7 @@ With [Node.js](https://nodejs.org) 22.13 or newer you can also run it without Do
 | --- | --- |
 | `src/costs.js` | Build cost rules |
 | `src/market.js`, `src/sde.js` | Jita prices, cost indices and EVE's static data |
+| `src/blueprint-sales.js` | Which blueprints are really for sale |
 | `src/history.js`, `src/archive*.js` | Market history from EVE and EVE Ref |
 | `src/sync.js` | Reads assets and blueprints |
 | `src/accounts.js`, `src/sso.js` | EVE login, and who can see what |

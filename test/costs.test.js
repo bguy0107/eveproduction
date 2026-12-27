@@ -5,7 +5,8 @@ import { loadStaticData } from '../src/sde.js';
 import { createOrderBook, JITA_4_4, loadMarket } from '../src/market.js';
 import { SAMPLE, seedSampleMarket } from '../src/demo.js';
 import { createCalculator, materialQuantity, readSettings } from '../src/costs.js';
-import { bestBlueprints } from '../src/inventory.js';
+import { bestBlueprints, itemRows } from '../src/inventory.js';
+import { updateBlueprintSales } from '../src/blueprint-sales.js';
 
 const db = openDb(':memory:');
 seedSampleMarket(db);
@@ -92,6 +93,51 @@ test('recipes that need each other do not loop forever', () => {
   const m = { prices: new Map([[10, { sell: 5 }], [11, { sell: 7 }]]), adjusted: new Map(), averages: new Map(), indices: new Map() };
   const r = createCalculator(loop, m, readSettings({ buildComponents: true })).evaluate(a);
   assert.equal(r.materials[0].each, 5);
+});
+
+test('only blueprints that can be had count as buildable', () => {
+  const RIFTER_BP = 691;
+  const as = (materials, { unsold = [], owned, settings = {} } = {}, productId = RIFTER) => {
+    const recipe = { ...data.recipeByProduct.get(productId), ...(materials && { materials }) };
+    return createCalculator(data, { ...market, unsold: new Set(unsold) }, readSettings(settings), owned).evaluate(recipe).blueprint;
+  };
+  const own = new Map([[RIFTER_BP, { me: 0, te: 0, runs: 1, original: false }]]);
+  const praxis = [{ typeID: 34, quantity: 1 }];
+  assert.equal(as(null).source, 'market');
+  assert.deepEqual(as(null, { unsold: [RIFTER_BP] }), { perRun: 0, source: 'unknown', unknown: true });
+  assert.equal(as(praxis, { unsold: [RIFTER_BP] }).source, 'none');
+  assert.equal(as([{ typeID: RIFTER, quantity: 1 }], { unsold: [RIFTER_BP] }).source, 'none');
+  assert.equal(as([{ typeID: PLATE, quantity: 1 }], { unsold: [RIFTER_BP] }).source, 'unknown'); // a faction upgrade of another item
+  assert.equal(as(praxis).source, 'market'); // shuttles are one mineral too, and are sold
+  assert.equal(as(praxis, { unsold: [RIFTER_BP], owned: own }).source, 'owned');
+  // Invented from a copy that isn't sold either, unless you have it
+  assert.equal(as(null, { unsold: [RIFTER_BP] }, WOLF).source, 'unknown');
+  assert.equal(as(null, { unsold: [RIFTER_BP], owned: own }, WOLF).source, 'invention');
+});
+
+test('an item with a stand-in recipe is listed as unbuildable, with its price', () => {
+  const recipes = new Map([[RIFTER, { ...data.recipeByProduct.get(RIFTER), materials: [{ typeID: 34, quantity: 1 }] }]]);
+  const calculator = createCalculator({ ...data, recipeByProduct: recipes }, { ...market, unsold: new Set([691]) }, readSettings());
+  const [row] = itemRows({ ...data, recipeByProduct: recipes }, calculator, [{ type_id: RIFTER, location: 1, quantity: 2 }]);
+  assert.equal(row.kind, null);
+  assert.equal(row.jita, 720_000);
+  assert.equal(row.buildCost, undefined);
+});
+
+test('blueprints count as sold when any region sells them, and are looked up once a week', async () => {
+  const mine = openDb(':memory:');
+  seedSampleMarket(mine);
+  const asked = [];
+  const esi = { request: async (path) => { asked.push(path); return { data: /10000043.*type_id=17322$/.test(path) ? [{}] : [] }; } };
+  mine.prepare('INSERT INTO prices VALUES (46166, 5, NULL, 1, 0)').run(); // for sale in Jita, so no need to ask
+  const week = 7 * 24 * 3600_000, now = 10 * week;
+  assert.equal(await updateBlueprintSales(mine, esi, data, now), 3);
+  assert.deepEqual([...loadMarket(mine).unsold], [691]);
+  assert.ok(!asked.some((p) => /46166|11372/.test(p)));
+  asked.length = 0;
+  assert.equal(await updateBlueprintSales(mine, esi, data, now + week - 1), 0);
+  assert.equal(asked.length, 0);
+  assert.equal(await updateBlueprintSales(mine, esi, data, now + week), 3);
 });
 
 test('settings outside their range are refused', () => {

@@ -10,6 +10,7 @@
 const SCC_SURCHARGE = 0.04;
 const SCIENCE_JOB_SHARE = 0.02;
 const BLUEPRINT_CATEGORY = 9;
+const MINERALS = 'Mineral';
 
 const STRUCTURES = {
   station: { material: 0, fee: 0 },
@@ -82,7 +83,8 @@ function rigMultiplier(system, kind) {
 
 /**
  * @param data     static data from loadStaticData()
- * @param market   { prices: Map(type -> {sell, buy}), adjusted: Map, averages: Map, indices: Map('system:activity' -> n) }
+ * @param market   { prices: Map(type -> {sell, buy}), adjusted: Map, averages: Map, indices: Map('system:activity' -> n),
+ *                   unsold: Set(blueprint types nobody sells) }
  * @param settings from readSettings()
  * @param owned    Map(blueprint type -> { me, te, original, runs }), the blueprints to assume
  */
@@ -148,27 +150,45 @@ export function createCalculator(data, market, settings, owned = new Map()) {
       if (!known) continue;
       const perCopy = attempt / chance;
       if (!best || perCopy / option.runs < best.perCopy / best.runs) {
-        best = { perCopy, runs: option.runs, chance };
+        best = { perCopy, runs: option.runs, chance, sourceId: option.sourceId };
       }
     }
     return best;
   }
 
-  /** What still has to be paid for the blueprint itself. */
+  /** Whether a blueprint can be bought as an original on the market. */
+  const isSold = (blueprintId) =>
+    Boolean(data.types.get(blueprintId)?.marketGroupId) && !market.unsold?.has(blueprintId);
+
+  /**
+   * Gift ships such as the Praxis, and structures from the past, have a recipe in EVE's data that was never meant to be
+   * used: one unit of Tritanium, or the item itself.
+   */
+  const isPlaceholder = ({ materials, productId }) => materials.length === 1 &&
+    (materials[0].typeID === productId || data.types.get(materials[0].typeID)?.group === MINERALS);
+
+  /** What still has to be paid for the blueprint itself, and where it comes from. unknown: its price is. */
   function blueprintCost(recipe) {
     const own = owned.get(recipe.blueprintId);
     const invented = data.inventions.has(recipe.blueprintId);
     if (own?.original) return { perRun: 0, source: 'owned' };
     if (invented && settings.includeInvention) {
       const result = invention(recipe.blueprintId);
+      // Triglavian blueprints, for example, are invented from copies that are only found in space.
+      const isPrint = data.types.get(result?.sourceId)?.categoryId === BLUEPRINT_CATEGORY;
+      if (isPrint && !owned.has(result.sourceId) && !isSold(result.sourceId)) {
+        return { perRun: 0, source: 'unknown', unknown: true };
+      }
       return result
         ? { perRun: result.perCopy / result.runs, source: 'invention', ...result }
         : { perRun: 0, source: 'invention', unknown: true };
     }
     if (own) return { perRun: 0, source: 'owned' };
     if (invented) return { perRun: 0, source: 'invention-ignored' };
-    // Not sold on the market: a faction, storyline or event copy whose price we can't know.
-    if (!data.types.get(recipe.blueprintId)?.marketGroupId) return { perRun: 0, source: 'unknown', unknown: true };
+    if (!isSold(recipe.blueprintId)) {
+      // A real recipe may still come as a faction, storyline or event copy, whose price we can't know.
+      return { perRun: 0, source: isPlaceholder(recipe) ? 'none' : 'unknown', unknown: true };
+    }
     return { perRun: 0, source: 'market' };
   }
 

@@ -72,6 +72,8 @@ export function loadMarket(db) {
     adjusted: new Map(reference.map((p) => [p.type_id, p.adjusted])),
     // What an item trades for across EVE. Stands in for items nobody sells in Jita, such as capital ships.
     averages: new Map(reference.filter((p) => p.average).map((p) => [p.type_id, p.average])),
+    // Blueprints that turned out not to be for sale. Those not looked up yet get the benefit of the doubt.
+    unsold: new Set(db.prepare('SELECT type_id FROM blueprint_sales WHERE on_sale = 0').all().map((r) => r.type_id)),
     indices: new Map(db.prepare('SELECT * FROM cost_indices').all()
       .map((c) => [`${c.system_id}:${c.activity}`, c.value])),
   };

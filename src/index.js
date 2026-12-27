@@ -8,6 +8,7 @@ import { createSync } from './sync.js';
 import { createServer } from './server.js';
 import { loadStaticData, updateStaticData } from './sde.js';
 import { updateIndustryData, updateJitaPrices } from './market.js';
+import { updateBlueprintSales } from './blueprint-sales.js';
 import { createHistory, importArchives, typesToFollow } from './history.js';
 import { seedDemoAccount, seedSampleMarket } from './demo.js';
 
@@ -94,6 +95,15 @@ if (!demo) {
   repeat('Industry cost update', 3600_000, () => updateIndustryData(db, esi));
   // Checks often, but each character or corporation is only read when it is due.
   repeat('Asset sync', 5 * 60_000, () => sync.syncDue());
+}
+if (!getMeta(db, 'sample_market')) {
+  repeat('Blueprint sales check', 3600_000, async () => {
+    await whenStaticDataReady;
+    // Most are for sale in Jita, so knowing those first saves asking about each one.
+    if (!getMeta(db, 'prices_at')) throw new Error('waiting for Jita prices');
+    const count = await updateBlueprintSales(db, esi, staticData);
+    if (count) console.log(`Checked which of ${count} blueprints are for sale.`);
+  });
 }
 if (config.historyDays) {
   repeat('Older market history', 6 * 3600_000, async () => {
