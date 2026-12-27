@@ -418,6 +418,8 @@ async function showSettings() {
 
 // ---- Characters ----
 
+let refreshTimer;
+
 async function showCharacters() {
   const act = (fn) => async (e) => {
     e.target.disabled = true;
@@ -428,7 +430,11 @@ async function showCharacters() {
   };
   const state = (x) => x.error
     ? h('div', { class: 'small bad' }, `Last sync failed: ${x.error}`)
-    : h('div', { class: 'small quiet' }, `Assets read ${time(x.syncedAt)}`);
+    : h('div', { class: 'small quiet' }, x.reading || !x.syncedAt ? 'Reading assets…' : `Assets read ${time(x.syncedAt)}`);
+  // Keep the page current while EVE is still answering.
+  const busy = [...me.characters, ...me.corporations].some((x) => !x.error && !x.needsLogin && (x.reading || x.checkingRoles || !x.syncedAt));
+  clearTimeout(refreshTimer);
+  if (busy) refreshTimer = setTimeout(() => { if (me && location.hash === '#characters') show(); }, 3000);
 
   fill(main, 
     h('h1', {}, 'Characters'),
@@ -437,7 +443,8 @@ async function showCharacters() {
       me.characters.map((c) => h('div', { class: 'person' },
         !me.demo && h('img', { src: `https://images.evetech.net/characters/${c.id}/portrait?size=64`, alt: '' }),
         h('div', {}, h('strong', {}, c.name), h('div', { class: 'small quiet' }, c.corporation ?? ''), state(c),
-          c.missingDirector && h('div', { class: 'small bad' }, `EVE says this character isn’t a Director of ${c.corporation}, so it can’t read corporation assets.`),
+          c.missingDirector && h('div', { class: 'small bad' }, `EVE says this character isn’t a Director or the CEO of ${c.corporation}, so it can’t read corporation assets.`),
+          c.checkingRoles && h('div', { class: 'small quiet' }, 'Checking corporation access…'),
           c.needsLogin && h('a', { href: '/auth/login' }, 'Sign in again')),
         !me.demo && h('button', { class: 'end', onclick: act(async () => {
           if (me.characters.length === 1 && c.confirm !== true) {
@@ -458,7 +465,7 @@ async function showCharacters() {
             onchange: act(() => api(`/corporations/${corp.id}/viewers/${m.id}`, { method: 'PUT', body: JSON.stringify({ approved: !m.approved }) })) }),
           m.name, m.director ? h('span', { class: 'quiet small' }, 'Director') : null))),
       ] : h('p', { class: 'quiet' }, 'A director gave you access.'))),
-    !me.corporations.length && h('p', { class: 'quiet' }, 'To see corporation assets, a character with the Director role has to connect them, or a director has to approve you.'));
+    !me.corporations.length && h('p', { class: 'quiet' }, 'To see corporation assets, a Director or the CEO has to connect them, or a director has to approve you.'));
 }
 
 window.addEventListener('hashchange', show);

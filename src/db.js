@@ -41,7 +41,8 @@ CREATE TABLE IF NOT EXISTS oauth_states (
 CREATE TABLE IF NOT EXISTS characters (
   id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   name TEXT NOT NULL, owner_hash TEXT, corporation_id INTEGER, corp_checked_at INTEGER DEFAULT 0,
-  is_director INTEGER NOT NULL DEFAULT 0, scopes TEXT NOT NULL DEFAULT '',
+  -- 1 for directors and the CEO. roles_checked_at is empty until EVE has been asked.
+  is_director INTEGER NOT NULL DEFAULT 0, roles_checked_at INTEGER, scopes TEXT NOT NULL DEFAULT '',
   refresh_token TEXT, access_token TEXT, access_expires_at INTEGER DEFAULT 0,
   synced_at INTEGER, sync_after INTEGER DEFAULT 0, sync_error TEXT);
 CREATE TABLE IF NOT EXISTS corporations (
@@ -68,6 +69,9 @@ export function openDb(file) {
   const db = new DatabaseSync(file);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
   db.exec(SCHEMA);
+  // Added after the first release, so databases from then don't have it yet.
+  const columns = db.prepare("SELECT name FROM pragma_table_info('characters')").all().map((c) => c.name);
+  if (!columns.includes('roles_checked_at')) db.exec('ALTER TABLE characters ADD COLUMN roles_checked_at INTEGER');
   return db;
 }
 

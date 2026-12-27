@@ -156,7 +156,9 @@ export function createServer({ db, config, sso, accounts, sync, history, getStat
         syncedAt: c.synced_at, error: c.sync_error,
         needsLogin: !c.refresh_token && !config.demo, director: Boolean(c.is_director),
         // Corporation access was granted in the login, but the character lacks the role in game.
-        missingDirector: accounts.wantsCorporation(c) && !c.is_director && c.synced_at !== null,
+        missingDirector: accounts.wantsCorporation(c) && !c.is_director && c.roles_checked_at !== null,
+        checkingRoles: accounts.wantsCorporation(c) && c.roles_checked_at === null && Boolean(c.refresh_token) && !c.sync_error,
+        reading: c.sync_after === 0 && Boolean(c.refresh_token) && !c.sync_error,
       })),
       corporations: corporations.map((c) => ({
         id: c.id, name: c.name, syncedAt: c.synced_at, error: c.sync_error, director: Boolean(c.director),

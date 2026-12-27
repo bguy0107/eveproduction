@@ -11,7 +11,9 @@ import { seedSampleMarket } from '../src/demo.js';
 import { CORPORATION_SCOPES, LoginExpiredError, PERSONAL_SCOPES } from '../src/sso.js';
 
 const HOME = 98_000_001, OTHER = 98_000_002, STATION = 60003760, STRUCTURE = 1_030_000_000_001;
+const CEO = 4;
 const PEOPLE = {
+  4: { name: 'Boss', corp: HOME, roles: [] },
   1: { name: 'Director', corp: HOME, roles: ['Director'] },
   2: { name: 'Member', corp: HOME, roles: [] },
   3: { name: 'Stranger', corp: OTHER, roles: ['Director'] },
@@ -28,7 +30,7 @@ function fakeEve(path, init) {
     return json(body.map((id) => ({ character_id: id, corporation_id: PEOPLE[id].corp })));
   }
   let m;
-  if ((m = /^\/corporations\/(\d+)$/.exec(route))) return json({ name: `Corp ${m[1]}` });
+  if ((m = /^\/corporations\/(\d+)$/.exec(route))) return json({ name: `Corp ${m[1]}`, ceo_id: CEO });
   if ((m = /^\/characters\/(\d+)\/roles$/.exec(route))) return json({ roles: PEOPLE[m[1]].roles });
   if ((m = /^\/characters\/(\d+)\/assets$/.exec(route))) {
     assert.equal(token, `Bearer access-${m[1]}`);
@@ -40,6 +42,7 @@ function fakeEve(path, init) {
               { item_id: base + 3, type_id: 587, quantity: 2, location_id: STATION }], { 'x-pages': '2' });
   }
   if ((m = /^\/corporations\/(\d+)\/assets$/.exec(route))) {
+    if (PEOPLE[token.split('-')[1]].refused) return json({ error: 'Character does not have required role(s)' }, {}, 403);
     return json([{ item_id: 9001, type_id: 34, quantity: 1_000_000, location_id: STATION }]);
   }
   if (/\/blueprints$/.test(route)) {
@@ -155,6 +158,52 @@ test('a member without the Director role is told so', async (t) => {
   const me = await member.get('/me');
   assert.equal(me.characters[0].missingDirector, true);
   assert.deepEqual(me.corporations, []);
+});
+
+test('a CEO can connect corporation assets even when EVE lists no roles', async (t) => {
+  const { browser } = await startApp(t);
+  const boss = browser();
+  await boss.signIn('4-corp');
+  const me = await boss.get('/me');
+  assert.equal(me.characters[0].missingDirector, false);
+  assert.ok(me.corporations[0].syncedAt);
+  assert.equal((await boss.get(`/items?owner=corp:${HOME}`)).rows[0].quantity, 1_000_000);
+});
+
+test('connecting the corporation after a plain sign-in does not claim the role is missing before asking EVE', async (t) => {
+  const { db, browser, sync } = await startApp(t);
+  const director = browser();
+  await director.signIn('1-basic');
+  db.prepare("UPDATE characters SET scopes = ?, sync_after = 0, roles_checked_at = NULL").run([...PERSONAL_SCOPES, ...CORPORATION_SCOPES].join(' '));
+  const before = (await director.get('/me')).characters[0];
+  assert.equal(before.missingDirector, false);
+  assert.equal(before.checkingRoles, true);
+  await sync.syncDue();
+  assert.equal((await director.get('/me')).corporations.length, 1);
+});
+
+test('"Check for updates" notices a new Director role without waiting for the next asset sync', async (t) => {
+  const { browser } = await startApp(t);
+  const member = browser();
+  await member.signIn('2-corp');
+  assert.equal((await member.get('/me')).characters[0].missingDirector, true);
+  PEOPLE[2].roles = ['Director'];
+  t.after(() => { PEOPLE[2].roles = []; });
+  await member.send('/api/sync', { method: 'POST' });
+  assert.ok((await member.get('/me')).corporations[0].syncedAt);
+});
+
+test('if EVE refuses one director, another one is used, and a refusal is explained', async (t) => {
+  const { db, browser, sync } = await startApp(t);
+  const director = browser(), boss = browser();
+  PEOPLE[1].refused = true;
+  t.after(() => { delete PEOPLE[1].refused; });
+  await director.signIn('1-corp');
+  assert.match((await director.get('/me')).corporations[0].error, /Check that Director has the Director role/);
+  await boss.signIn('4-corp');
+  const corp = (await director.get('/me')).corporations[0];
+  assert.equal(corp.error, null);
+  assert.ok(corp.syncedAt);
 });
 
 test('leaving the corporation ends access and approval', async (t) => {

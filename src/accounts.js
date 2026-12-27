@@ -102,7 +102,7 @@ export function createAccounts({ db, vault, sso, esi, allowedCorporations = [] }
 
   function saveTokens(login) {
     db.prepare(`UPDATE characters SET scopes = ?, refresh_token = ?, access_token = ?, access_expires_at = ?,
-      sync_after = 0, sync_error = NULL WHERE id = ?`)
+      sync_after = 0, sync_error = NULL, roles_checked_at = NULL WHERE id = ?`)
       .run(login.scopes.join(' '), vault.seal(login.refreshToken), vault.seal(login.accessToken),
         login.expiresAt, login.characterId);
   }

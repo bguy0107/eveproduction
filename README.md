@@ -50,7 +50,7 @@ The first start downloads EVE's item data and Jita prices. Sign in first yoursel
 `ALLOWED_CORPORATION_IDS`, the first person to sign in decides which corporation can use the app.
 
 **5. Connect corporation assets.** On the Characters page, choose "Connect corporation assets" and sign in with a
-character that has the **Director** role. EVE doesn't share these assets with any lesser role. Nobody else sees
+character that is the CEO or has the **Director** role. EVE doesn't share these assets with any lesser role. Nobody else sees
 them until you tick their name on that page.
 
 If EVE refuses a callback URL with a local address, use `http://localhost:3000` in both places, and open a tunnel from

@@ -2,6 +2,7 @@ import { transaction } from './db.js';
 
 // Player structures have ids from here up; stations and systems are far below.
 const FIRST_STRUCTURE_ID = 1_000_000_000_000;
+const ROLE_RECHECK_MS = 3600_000;
 const LOCATION_RECHECK_MS = 7 * 24 * 3600_000;
 
 /** Follows containers and ships up to the station or structure they are in. */
@@ -87,15 +88,24 @@ export function createSync({ db, esi, accounts, minIntervalMs, log = console.log
     return Math.max(assets.expires, blueprints.expires);
   }
 
+  /** Asks EVE whether a character may read its corporation's assets: a Director, or the CEO. */
+  async function checkRoles(row, token) {
+    if (!accounts.wantsCorporation(row)) return;
+    const { data } = await esi.request(`/characters/${row.id}/roles`, { token });
+    let allowed = Boolean(data.roles?.includes('Director'));
+    if (!allowed) {
+      // EVE doesn't always list roles for a CEO, who outranks directors.
+      const { data: corporation } = await esi.request(`/corporations/${row.corporation_id}`);
+      allowed = corporation.ceo_id === row.id;
+    }
+    db.prepare('UPDATE characters SET is_director = ?, roles_checked_at = ? WHERE id = ?')
+      .run(allowed ? 1 : 0, Date.now(), row.id);
+  }
+
   const syncCharacter = (row) => once(`char:${row.id}`, async () => {
     try {
       const token = await accounts.accessToken(row.id);
-      let director = 0;
-      if (accounts.wantsCorporation(row)) {
-        const { data } = await esi.request(`/characters/${row.id}/roles`, { token });
-        director = data.roles?.includes('Director') ? 1 : 0;
-      }
-      db.prepare('UPDATE characters SET is_director = ? WHERE id = ?').run(director, row.id);
+      await checkRoles(row, token);
       const expires = await pull(`char:${row.id}`, `/characters/${row.id}`, token);
       db.prepare('UPDATE characters SET synced_at = ?, sync_after = ?, sync_error = NULL WHERE id = ?')
         .run(Date.now(), nextSync(expires), row.id);
@@ -105,30 +115,52 @@ export function createSync({ db, esi, accounts, minIntervalMs, log = console.log
     }
   });
 
-  const syncCorporation = (corporationId, directorId) => once(`corp:${corporationId}`, async () => {
-    try {
-      const token = await accounts.accessToken(directorId);
-      const expires = await pull(`corp:${corporationId}`, `/corporations/${corporationId}`, token);
-      db.prepare('UPDATE corporations SET synced_at = ?, sync_after = ?, sync_error = NULL WHERE id = ?')
-        .run(Date.now(), nextSync(expires), corporationId);
-    } catch (err) {
-      log(`Sync failed for corporation ${corporationId}: ${err.message}`);
-      db.prepare('UPDATE corporations SET sync_error = ? WHERE id = ?').run(err.message, corporationId);
+  const syncCorporation = (corporationId, directors) => once(`corp:${corporationId}`, async () => {
+    let problem;
+    for (const director of directors) {
+      try {
+        const token = await accounts.accessToken(director.id);
+        const expires = await pull(`corp:${corporationId}`, `/corporations/${corporationId}`, token);
+        db.prepare('UPDATE corporations SET synced_at = ?, sync_after = ?, sync_error = NULL WHERE id = ?')
+          .run(Date.now(), nextSync(expires), corporationId);
+        return;
+      } catch (err) {
+        log(`Sync failed for corporation ${corporationId} with character ${director.id}: ${err.message}`);
+        problem = err.status === 403
+          ? `EVE refused to give ${director.name} the corporation’s assets. Check that ${director.name} has the Director role in game.`
+          : err.message;
+      }
     }
+    db.prepare('UPDATE corporations SET sync_error = ? WHERE id = ?').run(problem, corporationId);
   });
 
   /** Syncs everything that is due, for one user or for everyone. */
   async function syncDue(userId = null) {
+    const now = Date.now();
     const due = db.prepare(`SELECT * FROM characters WHERE refresh_token IS NOT NULL AND sync_after <= ?
-      AND (? IS NULL OR user_id = ?)`).all(Date.now(), userId, userId);
+      AND (? IS NULL OR user_id = ?)`).all(now, userId, userId);
     for (const row of due) await syncCharacter(row);
 
-    const corps = db.prepare(`SELECT corporations.id, MIN(c.id) AS director FROM corporations
+    // Someone may have been made a director since. Look again at once when a person asks, else once an hour.
+    const unsure = db.prepare(`SELECT * FROM characters WHERE refresh_token IS NOT NULL AND is_director = 0
+      AND COALESCE(roles_checked_at, 0) <= ? AND (? IS NULL OR user_id = ?)`)
+      .all(userId ? now : now - ROLE_RECHECK_MS, userId, userId).filter(accounts.wantsCorporation);
+    for (const row of unsure) {
+      try {
+        await checkRoles(row, await accounts.accessToken(row.id));
+      } catch (err) {
+        log(`Role check failed for character ${row.id}: ${err.message}`);
+      }
+    }
+
+    const directors = db.prepare(`SELECT c.id, c.name, c.corporation_id FROM corporations
       JOIN characters c ON c.corporation_id = corporations.id AND c.is_director = 1
         AND c.refresh_token IS NOT NULL
-      WHERE corporations.sync_after <= ? AND (? IS NULL OR c.user_id = ?) GROUP BY corporations.id`)
+      WHERE corporations.sync_after <= ? AND (? IS NULL OR c.user_id = ?) ORDER BY c.id`)
       .all(Date.now(), userId, userId);
-    for (const corp of corps) await syncCorporation(corp.id, corp.director);
+    for (const [corporationId, members] of Map.groupBy(directors, (d) => d.corporation_id)) {
+      await syncCorporation(corporationId, members);
+    }
   }
 
   return { syncDue };
