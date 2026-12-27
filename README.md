@@ -39,6 +39,11 @@ reached; the bar at the top says which. Nothing is kept after you stop it.
 **3. Fill in the settings.** Run `cp .env.example .env`, then set `BASE_URL` to the address from step 1, the client ID
 and secret from step 2, and an `APP_SECRET` made with `openssl rand -hex 32`. Keep `.env` private.
 
+Set `ESI_CONTACT` too, to your email address or an EVE character name, such as `ESI_CONTACT=you@example.com`. The app
+runs without it, but CCP asks for it: if the app ever causes trouble, they can write to you instead of only blocking it.
+It is sent to EVE and EVE Ref with every data request, and people who use the app don't see it. If the app is already
+running, `docker compose up -d` applies the change.
+
 **4. Start it.**
 
 ```
@@ -61,7 +66,7 @@ your own computer with `ssh -L 3000:localhost:3000 you@your-vm`.
 1. Point a domain name at the server, and open ports 80 and 443.
 2. In the EVE developer portal, set the callback URL to `https://your-domain/auth/callback`.
 3. Copy the project and `.env` to the server, and set `BASE_URL=https://your-domain`. Set `ALLOWED_CORPORATION_IDS` too,
-   so a stranger can't be the first to sign in.
+   so a stranger can't be the first to sign in. Check that `ESI_CONTACT` is filled in.
 4. Start it with HTTPS:
 
 ```

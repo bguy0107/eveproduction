@@ -16,13 +16,28 @@ export class EsiError extends Error {
 export const userAgent = (contact) =>
   `EVE-Production-Manager/0.1${contact ? ` (${contact.replace(/[^\x20-\x7e]/g, '')})` : ''}`;
 
+/**
+ * Requests that share an allowance at EVE: the same kind of request, by the same character. The ids in the
+ * path don't matter, so /markets/10000002/history counts as /markets/{id}/history.
+ */
+const allowanceOf = (path, token) => `${path.split('?')[0].replace(/\/\d+(?=\/|$)/g, '/{id}')} ${token ?? ''}`;
+
 export function createEsi({ contact, fetch = globalThis.fetch, wait = sleep }) {
-  // When EVE asks us to slow down, every request waits, not only the refused one.
-  let pausedUntil = 0;
+  // 429 means one allowance is used up, so only requests that share it wait.
+  const pauses = new Map(); // allowance -> time it ends
+  // 420 means too many errors overall. EVE then refuses everything, so every request waits.
+  let allPausedUntil = 0;
+
+  function pausedUntil(allowance) {
+    const until = pauses.get(allowance) ?? 0;
+    if (until <= Date.now()) pauses.delete(allowance);
+    return Math.max(until, allPausedUntil);
+  }
 
   async function request(path, { token, method = 'GET', body } = {}) {
+    const allowance = allowanceOf(path, token);
     for (let attempt = 1; ; attempt++) {
-      const pause = pausedUntil - Date.now();
+      const pause = pausedUntil(allowance) - Date.now();
       if (pause > 0) await wait(pause);
 
       let res;
@@ -60,7 +75,9 @@ export function createEsi({ contact, fetch = globalThis.fetch, wait = sleep }) {
         const seconds =
           Number(res.headers.get('retry-after')) ||
           Number(res.headers.get('x-esi-error-limit-reset')) || 60;
-        pausedUntil = Math.max(pausedUntil, Date.now() + seconds * 1000);
+        const until = Date.now() + seconds * 1000;
+        if (res.status === 420) allPausedUntil = Math.max(allPausedUntil, until);
+        else pauses.set(allowance, Math.max(pauses.get(allowance) ?? 0, until));
       }
       if (attempt < MAX_ATTEMPTS && (throttled || res.status >= 500)) {
         await res.body?.cancel();

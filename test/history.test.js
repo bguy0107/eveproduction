@@ -65,7 +65,7 @@ function setup(answer) {
   const asked = [];
   let time = NOW;
   const esi = { request: async (path) => { const id = Number(path.split('=')[1]); asked.push(id); return answer(id); } };
-  return { db, asked, history: createHistory({ db, esi, now: () => time, gapMs: 0 }), later: (ms) => { time += ms; } };
+  return { db, asked, history: createHistory({ db, esi, now: () => time, gapMs: 0, patienceMs: 20 }), later: (ms) => { time += ms; } };
 }
 
 test('each item is downloaded once until EVE has new data', async () => {
@@ -102,6 +102,21 @@ test('untradeable items are remembered, and old history survives an outage', asy
   assert.equal((await history.item(1)).days.length, 1);
   await assert.rejects(history.item(2));
   await assert.rejects(history.refresh([1, 2]), /2 of 2 items failed/);
+});
+
+test('stored history is shown without waiting long for EVE', async () => {
+  let answer;
+  let slow = false;
+  const { history, later } = setup(() => (slow ? new Promise((resolve) => { answer = resolve; })
+    : { data: [daysAgo(1)], expires: 0 }));
+  await history.item(1);
+  slow = true;
+  later(48 * 3600_000);
+  assert.equal((await history.item(1)).days.length, 1);
+  // The download carries on, and its answer is kept
+  answer({ data: [daysAgo(1), daysAgo(0)], expires: 0 });
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal((await history.item(1)).days.length, 2);
 });
 
 test('archives keep only The Forge and buildable items, whatever the column order', async () => {

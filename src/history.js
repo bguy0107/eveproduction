@@ -1,12 +1,15 @@
 import { Worker } from 'node:worker_threads';
 import { transaction } from './db.js';
 import { THE_FORGE } from './market.js';
+import { atMost } from './patience.js';
 
 const DAY_MS = 24 * 3600_000;
 // EVE publishes each finished day at about 11:05 UTC on the next one.
 const PUBLISHED_AT_MS = 11 * 3600_000 + 5 * 60_000;
 // EVE allows about 100 history requests a minute. Staying well under leaves room for retries.
 const REQUEST_GAP_MS = 1000;
+// How long a page waits for newer days when older ones can be shown.
+const PATIENCE_MS = 5000;
 
 // EVE Ref's newest files are still being filled in. EVE's own API covers those days.
 const ARCHIVE_SETTLE_DAYS = 2;
@@ -94,7 +97,7 @@ export function compare(db, typeIds, period, now) {
   return out;
 }
 
-export function createHistory({ db, esi, now = Date.now, gapMs = REQUEST_GAP_MS }) {
+export function createHistory({ db, esi, now = Date.now, gapMs = REQUEST_GAP_MS, patienceMs = PATIENCE_MS }) {
   const waiting = [];         // { typeId, resolve, reject }
   const inFlight = new Map(); // type -> promise, so nobody asks twice
   let working = false;
@@ -149,7 +152,8 @@ export function createHistory({ db, esi, now = Date.now, gapMs = REQUEST_GAP_MS 
         WHERE type_id = ? AND day > ? ORDER BY day`).all(typeId, lastPublishedDay(now()) - PERIODS.at(-1));
       if (!isFresh(typeId)) {
         try {
-          await fetchType(typeId, true);
+          const download = fetchType(typeId, true);
+          await (rows().length ? atMost(patienceMs, download) : download);
         } catch (err) {
           if (!rows().length) throw err; // older history is better than none
         }
