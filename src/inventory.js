@@ -1,4 +1,5 @@
 const BLUEPRINT_CATEGORY = 9;
+const STATION_CATEGORY = 3;
 
 /** The best blueprint of each type among the chosen owners: originals first, then highest ME. */
 export function bestBlueprints(rows) {
@@ -31,26 +32,25 @@ const slim = ({ kind, me, runs, buildCost, jita, estimate, sell, buy, difference
   ({ kind, me, runs, buildCost, jita, estimate, sell, buy, difference, differencePct, profit, margin,
     blueprintSource: blueprint.source, blueprintUnknown: Boolean(blueprint.unknown), missing: missing.length });
 
-/** One row per item type held, with its build cost next to its Jita price. */
-export function itemRows(data, market, calculator, assets, location = null) {
-  const held = new Map();
-  for (const a of assets) {
-    if (location && a.location !== location) continue;
-    held.set(a.type_id, (held.get(a.type_id) ?? 0) + a.quantity);
-  }
-  const rows = [];
-  for (const [typeId, quantity] of held) {
+/** Whether an asset belongs in the Assets list. Blueprints have their own page, and a corporation's office isn't an item. */
+export const isListed = (type) =>
+  Boolean(type) && type.categoryId !== BLUEPRINT_CATEGORY && type.categoryId !== STATION_CATEGORY;
+
+/** One row per item type held: where it is, its build cost, its Jita price and how that price moved. */
+export function itemRows(data, calculator, assets, { location = null, changes = new Map() } = {}) {
+  const here = assets.filter((a) => (!location || a.location === location) && isListed(data.types.get(a.type_id)));
+  return [...Map.groupBy(here, (a) => a.type_id)].map(([typeId, held]) => {
     const type = data.types.get(typeId);
-    if (!type || type.categoryId === BLUEPRINT_CATEGORY) continue;
     const recipe = data.recipeByProduct.get(typeId);
-    const price = market.prices.get(typeId);
-    rows.push({
-      typeId, name: type.name, group: type.group, quantity,
-      ...(recipe ? slim(calculator.evaluate(recipe))
-        : { kind: null, sell: price?.sell ?? null, buy: price?.buy ?? null }),
-    });
-  }
-  return rows;
+    return {
+      typeId, name: type.name, group: type.group,
+      quantity: held.reduce((sum, a) => sum + a.quantity, 0),
+      // Where most of it is comes first
+      places: held.map((a) => ({ id: a.location, quantity: a.quantity })).sort((a, b) => b.quantity - a.quantity),
+      changePct: changes.get(typeId) ?? null,
+      ...(recipe ? slim(calculator.evaluate(recipe)) : { kind: null, ...calculator.jitaPrice(typeId) }),
+    };
+  });
 }
 
 /** One row per blueprint type held, with how many runs the held materials cover. */

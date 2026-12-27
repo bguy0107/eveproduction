@@ -2,6 +2,7 @@ import { Worker } from 'node:worker_threads';
 import { transaction } from './db.js';
 import { THE_FORGE } from './market.js';
 import { atMost } from './patience.js';
+import { isListed } from './inventory.js';
 
 const DAY_MS = 24 * 3600_000;
 // EVE publishes each finished day at about 11:05 UTC on the next one.
@@ -10,6 +11,9 @@ const PUBLISHED_AT_MS = 11 * 3600_000 + 5 * 60_000;
 const REQUEST_GAP_MS = 1000;
 // How long a page waits for newer days when older ones can be shown.
 const PATIENCE_MS = 5000;
+
+// Slow sellers don't trade every day. A price this many days old still counts as the price at that time.
+const LAST_TRADE_DAYS = 14;
 
 // EVE Ref's newest files are still being filled in. EVE's own API covers those days.
 const ARCHIVE_SETTLE_DAYS = 2;
@@ -97,6 +101,35 @@ export function compare(db, typeIds, period, now) {
   return out;
 }
 
+/**
+ * How much each item's price moved over the last `period` days, in percent: the latest daily average against the one
+ * from `period` days earlier. Items that haven't traded since then, or have no price from back then, are left out.
+ */
+export function priceChanges(db, typeIds, period, now) {
+  const published = lastPublishedDay(now);
+  const archivedTo = db.prepare('SELECT MAX(day) AS day FROM history_files').get().day;
+  const coveredTo = db.prepare('SELECT covered_to AS day FROM history_types WHERE type_id = ?');
+  const lastTrade = db.prepare(`SELECT average FROM history_days
+    WHERE type_id = ? AND day > ? AND day <= ? AND volume > 0 ORDER BY day DESC LIMIT 1`);
+  const out = new Map();
+  for (const typeId of new Set(typeIds)) {
+    // Counts back from the newest day we have, so an item whose update is still queued doesn't look unchanged.
+    const end = Math.min(published, Math.max(coveredTo.get(typeId)?.day ?? 0, archivedTo ?? 0));
+    if (end < published - LAST_TRADE_DAYS) continue;
+    const start = end - period;
+    const latest = lastTrade.get(typeId, start, end)?.average;
+    const before = lastTrade.get(typeId, start - LAST_TRADE_DAYS, start)?.average;
+    if (latest && before) out.set(typeId, (latest / before - 1) * 100);
+  }
+  return out;
+}
+
+/** How many of these items are sold on the market but haven't had their history downloaded yet. */
+export function historyPending(db, data, typeIds) {
+  const known = new Set(db.prepare('SELECT type_id FROM history_types').all().map((r) => r.type_id));
+  return [...new Set(typeIds)].filter((id) => followed(data, id) && !known.has(id)).length;
+}
+
 export function createHistory({ db, esi, now = Date.now, gapMs = REQUEST_GAP_MS, patienceMs = PATIENCE_MS }) {
   const waiting = [];         // { typeId, resolve, reject }
   const inFlight = new Map(); // type -> promise, so nobody asks twice
@@ -176,13 +209,16 @@ export function createHistory({ db, esi, now = Date.now, gapMs = REQUEST_GAP_MS,
   };
 }
 
-/** Everything people here hold and could build, blueprints first because "What to build" needs those. */
+const followed = (data, typeId) => isListed(data.types.get(typeId)) && Boolean(data.types.get(typeId).marketGroupId);
+
+/** What people here could build and what they hold. Buildable items go first, because "What to build" needs those. */
 export function typesToFollow(db, data) {
   const fromBlueprints = db.prepare('SELECT DISTINCT type_id FROM blueprints').all()
     .map((b) => data.recipes.get(b.type_id)?.productId).filter(Boolean);
   const held = db.prepare('SELECT DISTINCT type_id FROM assets').all()
-    .map((a) => a.type_id).filter((id) => data.recipeByProduct.has(id));
-  return [...new Set([...fromBlueprints, ...held])].filter((id) => data.types.get(id)?.marketGroupId);
+    .map((a) => a.type_id);
+  const buildable = (id) => data.recipeByProduct.has(id);
+  return [...new Set([...fromBlueprints, ...held.filter(buildable), ...held])].filter((id) => followed(data, id));
 }
 
 // ---- Older history, from EVE Ref's daily archives ----

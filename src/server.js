@@ -5,7 +5,7 @@ import { getMeta } from './db.js';
 import { loadMarket } from './market.js';
 import { createCalculator, readSettings } from './costs.js';
 import { bestBlueprints, blueprintRows, itemRows, readOwned } from './inventory.js';
-import { archiveProgress, compare, PERIODS } from './history.js';
+import { archiveProgress, compare, historyPending, PERIODS, priceChanges } from './history.js';
 import { NotAllowedError } from './accounts.js';
 import { CORPORATION_SCOPES, PERSONAL_SCOPES } from './sso.js';
 
@@ -134,13 +134,16 @@ export function createServer({ db, config, sso, accounts, sync, history, getStat
     return [owner];
   }
 
+  const periodOf = (req, fallback) =>
+    PERIODS.includes(Number(req.query.period)) ? Number(req.query.period) : fallback;
+
   function context(req) {
     const data = staticData();
     const prices = market();
     const holdings = readOwned(db, ownersFor(req));
     const owned = bestBlueprints(holdings.blueprints);
     const settings = settingsOf(req.user, data.systems);
-    return { data, prices, holdings, owned, settings, calculator: createCalculator(data, prices, settings, owned) };
+    return { data, holdings, owned, settings, calculator: createCalculator(data, prices, settings, owned) };
   }
 
   api.get('/me', (req, res) => {
@@ -168,20 +171,23 @@ export function createServer({ db, config, sso, accounts, sync, history, getStat
   });
 
   api.get('/items', (req, res) => {
-    const { data, prices, holdings, calculator } = context(req);
+    const { data, holdings, calculator } = context(req);
     const location = Number(req.query.location) || null;
+    const held = holdings.assets.map((a) => a.type_id);
     res.json({
       facilities: calculator.facilities,
       locations: holdings.locations
         .map((l) => ({ id: l.id, name: l.name ?? data.systems.get(l.id)?.name ?? `Unknown location ${l.id}` }))
         .sort((a, b) => a.name.localeCompare(b.name)),
-      rows: itemRows(data, prices, calculator, holdings.assets, location),
+      historyPending: historyPending(db, data, held),
+      rows: itemRows(data, calculator, holdings.assets,
+        { location, changes: priceChanges(db, held, periodOf(req, 7), Date.now()) }),
     });
   });
 
   api.get('/blueprints', (req, res) => {
     const { data, holdings, owned, calculator } = context(req);
-    const period = PERIODS.includes(Number(req.query.period)) ? Number(req.query.period) : 30;
+    const period = periodOf(req, 30);
     const products = [...owned.keys()].map((id) => data.recipes.get(id)?.productId).filter(Boolean);
     res.json({
       facilities: calculator.facilities,

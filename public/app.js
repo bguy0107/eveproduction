@@ -4,7 +4,7 @@ const main = document.querySelector('#main');
 const header = document.querySelector('#header');
 const dialog = document.querySelector('#detail');
 
-const PAGES = { items: 'Build or buy', blueprints: 'What to build', settings: 'Settings', characters: 'Characters' };
+const PAGES = { assets: 'Assets', blueprints: 'What to build', settings: 'Settings', characters: 'Characters' };
 const PAGE_SIZE = 150;
 let me = null;
 let owner = 'all';
@@ -80,7 +80,7 @@ function drawHeader(page) {
 }
 
 async function show() {
-  const page = PAGES[location.hash.slice(1)] ? location.hash.slice(1) : 'items';
+  const page = PAGES[location.hash.slice(1)] ? location.hash.slice(1) : 'assets';
   try {
     me = await api('/me');
     drawHeader(page);
@@ -90,7 +90,7 @@ async function show() {
       setTimeout(() => { if (me && !me.ready) show(); }, 10_000);
       return;
     }
-    await { items: showItems, blueprints: showBlueprints, settings: showSettings, characters: showCharacters }[page]();
+    await { assets: showAssets, blueprints: showBlueprints, settings: showSettings, characters: showCharacters }[page]();
   } catch (err) {
     if (me) fill(main, h('div', { class: 'empty', role: 'alert' }, err.message));
   }
@@ -130,14 +130,14 @@ function table(columns, rows, sort, emptyText) {
     fill(box, h('table', {},
       h('thead', {}, h('tr', {}, columns.map((c) => {
         const active = c.key === sort.key;
-        return h('th', { scope: 'col', 'aria-sort': active && (sort.down ? 'descending' : 'ascending') },
+        return h('th', { scope: 'col', class: c.text && 'text', 'aria-sort': active && (sort.down ? 'descending' : 'ascending') },
           h('button', { title: c.help, onclick: () => {
             sort.down = active ? !sort.down : c.key !== 'name';
             sort.key = c.key;
             draw();
           } }, c.label, active ? (sort.down ? ' ↓' : ' ↑') : ''));
       }))),
-      h('tbody', {}, sorted.slice(0, limit).map((row) => h('tr', {}, columns.map((c) => h('td', {}, c.cell(row))))))),
+      h('tbody', {}, sorted.slice(0, limit).map((row) => h('tr', {}, columns.map((c) => h('td', { class: c.text && 'text' }, c.cell(row))))))),
     sorted.length > limit && h('div', { class: 'more' },
       h('button', { onclick: () => { limit += PAGE_SIZE; draw(); } }, `Show more (${sorted.length - limit} left)`)));
   };
@@ -179,43 +179,103 @@ const assumptions = (f) => h('p', { class: 'quiet small' },
   `Building in ${f.manufacturing.system} (cost index ${(f.manufacturing.index * 100).toFixed(2)}%), reactions in ${f.reaction.system} (${(f.reaction.index * 100).toFixed(2)}%). Jita prices from ${time(me.pricesAt)}. `,
   h('a', { href: '#settings' }, 'Change settings'));
 
-let itemFilter = { text: '', verdict: '', location: '', all: false };
-const itemSort = { key: 'difference', down: true };
+/** How much more or less everything in a row is worth than it was at the start of the period. */
+const gained = (row) => {
+  const now = worth(row);
+  return now === null || row.changePct === null ? null : now - now / (1 + row.changePct / 100);
+};
+/** How much less the cheaper way costs, as a share of the dearer one. */
+const saving = (row) => Math.abs(row.difference) / Math.max(row.jita, row.buildCost) * 100;
 
-async function showItems() {
-  const data = await api(`/items?owner=${owner}&location=${itemFilter.location}`);
+/** Shows a list next to an element while it is pointed at or focused. Used where a title would be too slow and plain. */
+const hoverCard = h('div', { class: 'hover-card', id: 'hover-card', role: 'tooltip', popover: 'manual' });
+document.body.append(hoverCard);
+const hideCard = () => hoverCard.hidePopover();
+// Leaving the page or scrolling would strand the card. Moving the pointer brings it back.
+for (const event of ['scroll', 'hashchange', 'resize']) window.addEventListener(event, hideCard, true);
+function withCard(el, content) {
+  const open = () => {
+    if (hoverCard.matches(':popover-open')) return;
+    fill(hoverCard, content());
+    hoverCard.showPopover();
+    const at = el.getBoundingClientRect(), card = hoverCard.getBoundingClientRect();
+    const below = at.bottom + 6;
+    hoverCard.style.left = `${Math.max(8, Math.min(at.left, innerWidth - card.width - 8))}px`;
+    hoverCard.style.top = `${Math.max(8, below + card.height > innerHeight ? at.top - card.height - 6 : below)}px`;
+  };
+  for (const event of ['mousemove', 'focusin']) el.addEventListener(event, open);
+  for (const event of ['mouseleave', 'focusout']) el.addEventListener(event, hideCard);
+  return el;
+}
+
+let assetFilter = { text: '', verdict: '', location: '', period: '7' };
+const assetSort = { key: 'worth', down: true };
+
+async function showAssets() {
+  const { period } = assetFilter;
+  const data = await api(`/items?owner=${owner}&location=${assetFilter.location}&period=${period}`);
+  const names = new Map(data.locations.map((l) => [l.id, l.name]));
+  const placeName = (p) => names.get(p.id) ?? 'Unknown location';
+  const mainPlace = (r) => placeName(r.places[0]);
+  const placeList = (r) => h('table', {}, h('tbody', {}, r.places.map((p) =>
+    h('tr', {}, h('td', {}, placeName(p)), h('td', {}, whole.format(p.quantity))))));
+  const listed = (r, el) => r.places.length > 1 ? withCard(el, () => placeList(r)) : el;
+  const placeCell = (r) => r.places.length === 1
+    ? h('div', { class: 'place', title: mainPlace(r) }, mainPlace(r))
+    : listed(r, h('div', { class: 'place more-places', tabIndex: 0, 'aria-describedby': 'hover-card' },
+      mainPlace(r), h('small', {}, `and ${r.places.length - 1} more location${r.places.length > 2 ? 's' : ''}`)));
   const columns = [
-    { key: 'name', label: 'Item', value: (r) => r.name, cell: (r) => itemCell(r, r.group) },
+    { key: 'name', label: 'Item', value: (r) => r.name, cell: (r) => listed(r, itemCell(r, r.group)) },
+    { key: 'location', label: 'Location', help: 'Where most of it is. Point at a row with more than one to see them all.', text: true, value: mainPlace, cell: placeCell },
     { key: 'quantity', label: 'You have', value: (r) => r.quantity, cell: (r) => whole.format(r.quantity) },
+    { key: 'jita', label: 'Jita price', help: 'For one unit', value: (r) => r.jita, cell: priceCell },
+    { key: 'worth', label: 'Worth in Jita', help: 'Everything in this row, at the sell price', value: worth, cell: (r) => isk(worth(r)) },
+    { key: 'change', label: `Value change, ${periodName(period)}`, help: 'How the market price moved, times what you have now', value: gained,
+      cell: (r) => r.changePct === null
+        ? h('span', { class: 'quiet', title: 'Not enough sales on record for this period' }, '–')
+        : h('div', { class: r.changePct < 0 ? 'bad' : '' }, signed(gained(r)), h('small', {}, percent(r.changePct))) },
     { key: 'cost', label: 'Build cost', help: 'For one unit', value: (r) => r.buildCost, cell: costCell },
-    { key: 'jita', label: 'Jita price', help: 'For one unit', value: (r) => r.jita ?? r.sell, cell: priceCell },
-    { key: 'difference', label: 'Difference', help: 'Jita price minus build cost', value: (r) => r.differencePct,
-      cell: (r) => h('span', { title: `${signed(r.difference)} ISK each` }, percent(r.differencePct)) },
-    { key: 'verdict', label: 'Cheaper to', value: verdict, cell: verdictCell },
-    { key: 'worth', label: 'Worth in Jita', help: 'Everything you hold, at the sell price', value: worth, cell: (r) => isk(worth(r)) },
+    { key: 'verdict', label: 'Cheaper to', help: 'Building one now, or buying it at the Jita price', value: verdict,
+      cell: (r) => verdict(r) ? h('div', {}, verdictCell(r), h('small', {}, `${saving(r).toFixed(1)}% less`)) : verdictCell(r) },
   ];
   const matches = () => data.rows.filter((r) =>
-    (itemFilter.all || r.kind) &&
-    (!itemFilter.verdict || verdict(r) === itemFilter.verdict) &&
-    `${r.name} ${r.group}`.toLowerCase().includes(itemFilter.text.toLowerCase()));
-  const grid = table(columns, matches(), itemSort,
+    (!assetFilter.verdict || (assetFilter.verdict === 'none' ? !r.kind : verdict(r) === assetFilter.verdict)) &&
+    `${r.name} ${r.group} ${r.places.map(placeName).join(' ')}`.toLowerCase().includes(assetFilter.text.toLowerCase()));
+  const grid = table(columns, matches(), assetSort,
     data.rows.length ? 'Nothing matches these filters.' : 'No assets yet. They appear here after the first sync, which you can check under Characters.');
-  const refilter = () => grid.filter(matches());
+  const total = h('p', { class: 'total', role: 'status' });
+  const drawTotal = () => {
+    const rows = matches();
+    const known = rows.filter((r) => gained(r) !== null);
+    const sum = (list, of) => list.reduce((all, r) => all + (of(r) ?? 0), 0);
+    const change = sum(known, gained);
+    const before = sum(known, worth) - change;
+    fill(total, 'Worth ', h('strong', {}, `${isk(sum(rows, worth))} ISK`), ' in Jita',
+      before > 0 && [', ', h('strong', { class: change < 0 ? 'bad' : '' }, `${signed(change)} (${percent(change / before * 100)})`),
+        ` over the ${lastPeriod(period).toLowerCase().replace('1 ', '')}`,
+        known.length < rows.length && h('span', { class: 'quiet' }, `, leaving out ${whole.format(rows.length - known.length)} item${rows.length - known.length > 1 ? 's' : ''} without enough sales on record`)]);
+  };
+  const refilter = () => { grid.filter(matches()); drawTotal(); };
+  drawTotal();
 
   fill(main, 
-    h('h1', {}, 'Build or buy'),
-    h('p', { class: 'quiet' }, 'What each item you own costs to build today, next to its Jita price.'),
+    h('h1', {}, 'Assets'),
+    h('p', { class: 'quiet' }, 'What you own, where it is, how its value has moved, and whether building or buying it is cheaper right now.'),
     h('div', { class: 'filters' },
-      h('input', { type: 'search', placeholder: 'Search items', 'aria-label': 'Search items', value: itemFilter.text,
-        oninput: (e) => { itemFilter.text = e.target.value; refilter(); } }),
-      select('Whose assets', ownerOptions(), owner, (v) => { owner = v; itemFilter.location = ''; show(); }),
-      select('Location', [['', 'All locations'], ...data.locations.map((l) => [String(l.id), l.name])], itemFilter.location,
-        (v) => { itemFilter.location = v; show(); }),
-      select('Cheaper to', [['', 'Build and buy'], ['Build', 'Cheaper to build'], ['Buy', 'Cheaper to buy']], itemFilter.verdict,
-        (v) => { itemFilter.verdict = v; refilter(); }),
-      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: itemFilter.all,
-        onchange: (e) => { itemFilter.all = e.target.checked; refilter(); } }), 'Include items that can’t be built')),
-    grid.box, assumptions(data.facilities));
+      h('input', { type: 'search', placeholder: 'Search items or locations', 'aria-label': 'Search items or locations', value: assetFilter.text,
+        oninput: (e) => { assetFilter.text = e.target.value; refilter(); } }),
+      select('Whose assets', ownerOptions(), owner, (v) => { owner = v; assetFilter.location = ''; show(); }),
+      select('Location', [['', 'All locations'], ...data.locations.map((l) => [String(l.id), l.name])], assetFilter.location,
+        (v) => { assetFilter.location = v; show(); }),
+      select('Value change period', PERIODS.map(([d]) => [d, lastPeriod(d)]), period, (v) => { assetFilter.period = v; show(); }),
+      select('Cheaper to', [['', 'Build or buy'], ['Build', 'Cheaper to build'], ['Buy', 'Cheaper to buy'], ['none', 'Can’t be built']], assetFilter.verdict,
+        (v) => { assetFilter.verdict = v; refilter(); })),
+    total, grid.box,
+    data.historyPending > 0 && h('p', { class: 'small' },
+      `Price history is still loading for ${whole.format(data.historyPending)} item${data.historyPending > 1 ? 's' : ''}, at up to 60 a minute. Their value change shows after that.`),
+    h('p', { class: 'quiet small' }, 'Value change compares the average price in The Forge on the latest day with the start of the period, for the amount you have now. ',
+      Number(period) > 365 && 'Items that can’t be built only have about a year of history. '),
+    assumptions(data.facilities));
 }
 
 /** Units sold per day. Slow sellers keep a decimal, so "0.3" doesn't turn into "0". */
@@ -265,7 +325,7 @@ async function showBlueprints() {
     h('div', { class: 'filters' },
       h('input', { type: 'search', placeholder: 'Search blueprints', 'aria-label': 'Search blueprints', value: printFilter.text,
         oninput: (e) => { printFilter.text = e.target.value; refilter(); } }),
-      select('Whose blueprints', ownerOptions(), owner, (v) => { owner = v; itemFilter.location = ''; show(); }),
+      select('Whose blueprints', ownerOptions(), owner, (v) => { owner = v; assetFilter.location = ''; show(); }),
       select('Sales and price period', PERIODS.map(([d]) => [d, lastPeriod(d)]), printFilter.period, (v) => { printFilter.period = v; show(); }),
       select('Sold per day', [['0', 'Any sales'], ['1', 'Sells 1+ a day'], ['10', 'Sells 10+ a day'], ['100', 'Sells 100+ a day'], ['1000', 'Sells 1,000+ a day']],
         printFilter.sales, (v) => { printFilter.sales = v; refilter(); }),

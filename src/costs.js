@@ -224,6 +224,16 @@ export function createCalculator(data, market, settings, owned = new Map()) {
     return Math.max(1, runs);
   }
 
+  /** What one unit trades for in Jita, on the side the person chose for products. */
+  function jitaPrice(typeId) {
+    const sell = price(typeId, 'sell');
+    const buy = price(typeId, 'buy');
+    // With nobody selling in Jita, a stray buy order says little, so use the EVE-wide average.
+    const estimate = sell === null && market.averages.has(typeId);
+    const jita = estimate ? market.averages.get(typeId) : settings.productPrice === 'sell' ? sell : buy;
+    return { sell, buy, estimate, jita };
+  }
+
   /** Full cost breakdown for a recipe, compared with Jita. */
   function evaluate(recipe) {
     const facility = facilities[recipe.kind];
@@ -243,11 +253,7 @@ export function createCalculator(data, market, settings, owned = new Map()) {
     const total = materialTotal + jobFee + print.perRun * runs;
     const buildCost = missing.length ? null : total / units;
 
-    const sell = price(recipe.productId, 'sell');
-    const buy = price(recipe.productId, 'buy');
-    // With nobody selling in Jita, a stray buy order says little, so use the EVE-wide average.
-    const estimate = sell === null && market.averages.has(recipe.productId);
-    const jita = estimate ? market.averages.get(recipe.productId) : settings.productPrice === 'sell' ? sell : buy;
+    const { sell, buy, estimate, jita } = jitaPrice(recipe.productId);
     // Selling straight to a buy order has no broker fee.
     const fees = settings.salesTax + (settings.productPrice === 'sell' ? settings.brokerFee : 0);
     const comparable = buildCost !== null && jita !== null;
@@ -264,6 +270,7 @@ export function createCalculator(data, market, settings, owned = new Map()) {
 
   const memo = new Map();
   return {
+    jitaPrice,
     evaluate(recipe) {
       if (!memo.has(recipe.blueprintId)) memo.set(recipe.blueprintId, evaluate(recipe));
       return memo.get(recipe.blueprintId);

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { openDb } from '../src/db.js';
-import { compare, createHistory, importArchives, lastPublishedDay, missingDays, saveArchive, saveHistory, toDate, toDay,
+import { compare, createHistory, historyPending, importArchives, lastPublishedDay, missingDays, priceChanges, saveArchive, saveHistory, toDate, toDay,
   typesToFollow } from '../src/history.js';
 import { parseArchive } from '../src/archive.js';
 import { EsiError } from '../src/esi.js';
@@ -149,12 +149,32 @@ test('archives are read newest first, resume after a failure, and are read again
   assert.equal(missingDays(db, totals, 1000, NOW).length, 1);
 });
 
-test('follows blueprint products first, then buildable items people hold', () => {
+test('the value change compares the latest day with the day the period started', () => {
+  const db = openDb(':memory:');
+  const change = (id, period, now = NOW) => { const c = priceChanges(db, [id], period, now).get(id); return c === undefined ? null : Math.round(c); };
+  saveHistory(db, 1, [daysAgo(7, { average: 100 }), daysAgo(3, { average: 500 }), daysAgo(1, { average: 160 }), daysAgo(0, { average: 120 })], NOW, 0);
+  assert.equal(change(1, 7), 20);
+  assert.equal(change(1, 1), -25);
+  assert.equal(change(1, 30), null); // no price from back then
+  // A slow seller: the last sale before the period counts, but no sale since then means no answer
+  saveHistory(db, 2, [daysAgo(15, { average: 100 }), daysAgo(4, { average: 150 })], NOW, 0);
+  assert.equal(change(2, 7), 50);
+  assert.equal(change(2, 3), null);
+  // Not updated today yet, so it counts back from the last day it has
+  assert.equal(change(1, 1, NOW + 24 * 3600_000), -25);
+  assert.equal(change(1, 1, NOW + 60 * 24 * 3600_000), null);
+  assert.equal(change(3, 7), null);
+});
+
+test('follows blueprint products first, then buildable items, then everything else people hold', () => {
   const db = openDb(':memory:');
   db.exec(`INSERT INTO blueprints VALUES ('char:1', 1, 50, -1, -1, 0, 0);
-    INSERT INTO assets VALUES ('char:1', 2, 10, 1, 1), ('char:1', 3, 11, 1, 1), ('char:1', 4, 12, 1, 1);`);
+    INSERT INTO assets VALUES ('char:1', 2, 10, 1, 1), ('char:1', 3, 11, 1, 1), ('char:1', 4, 12, 1, 1),
+    ('char:1', 5, 9, 1, 1), ('char:1', 6, 50, 1, 1);`);
   const type = { marketGroupId: 1 };
-  const data = { types: new Map([[10, type], [11, type], [12, {}], [20, type]]),
+  const data = { types: new Map([[9, type], [10, type], [11, type], [12, {}], [20, type], [50, { ...type, categoryId: 9 }]]),
     recipes: new Map([[50, { productId: 20 }]]), recipeByProduct: new Map([[10, {}], [12, {}], [20, {}]]) };
-  assert.deepEqual(typesToFollow(db, data), [20, 10]);
+  assert.deepEqual(typesToFollow(db, data), [20, 10, 11, 9]);
+  saveHistory(db, 10, [], NOW, 0);
+  assert.equal(historyPending(db, data, [9, 10, 10, 11, 12, 50]), 2);
 });

@@ -122,6 +122,31 @@ test('signing in reads all pages of assets and finds the build costs', async (t)
   assert.ok(!JSON.stringify(stored).includes('refresh-1') && !JSON.stringify(stored).includes('access-1'));
 });
 
+test('each asset has one row that lists its locations, with the value change for the chosen period', async (t) => {
+  const { db, browser } = await startApp(t);
+  const pilot = browser();
+  await pilot.signIn('1-basic');
+  const add = db.prepare("INSERT INTO assets VALUES ('char:1', ?, ?, ?, ?)");
+  add.run(1, 34, 70, STATION);
+  add.run(2, 34, 30, STATION);
+  add.run(3, 691, 1, STATION); // a blueprint, which has its own page
+  const { rows, historyPending } = await pilot.get('/items');
+  const tritanium = rows.filter((r) => r.typeId === 34);
+  assert.equal(tritanium.length, 1);
+  assert.equal(tritanium[0].quantity, 600);
+  assert.deepEqual(tritanium[0].places, [{ id: STRUCTURE, quantity: 500 }, { id: STATION, quantity: 100 }]);
+  assert.deepEqual((await pilot.get(`/items?location=${STATION}`)).rows.find((r) => r.typeId === 34).places,
+    [{ id: STATION, quantity: 100 }]);
+  assert.equal(tritanium[0].kind, null);
+  assert.equal(tritanium[0].jita, 4.2);
+  assert.ok(!rows.some((r) => r.typeId === 691));
+  assert.equal(historyPending, 0);
+  const change = async (period) => (await pilot.get(`/items?period=${period}`)).rows.find((r) => r.typeId === 34).changePct;
+  assert.equal(await change(7), tritanium[0].changePct);
+  assert.notEqual(await change(90), tritanium[0].changePct);
+  assert.equal(await change(8), tritanium[0].changePct); // not a period on offer, so the usual week
+});
+
 test('people outside the first corporation are refused', async (t) => {
   const { browser } = await startApp(t);
   await browser().signIn('1-basic');
