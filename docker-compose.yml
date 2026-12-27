@@ -1,11 +1,19 @@
+# Runs the app on its own, for a local VM:  docker compose up -d --build
+# On a public server, add docker-compose.prod.yml (see the README).
 services:
   app:
     build: .
     env_file: .env
+    environment:
+      PORT: 3000   # inside the container; HOST_PORT sets the one you open
     ports:
-      - "3000:3000"
+      - "${HOST_PORT:-3000}:3000"
     volumes:
       - data:/app/data
+    init: true
     restart: unless-stopped
+    logging:
+      options: { max-size: 10m, max-file: "3" }
+
 volumes:
   data:

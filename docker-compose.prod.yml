@@ -1,0 +1,24 @@
+# Adds HTTPS for a public server. Caddy gets and renews the certificate itself.
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+services:
+  app:
+    ports: !reset []   # only Caddy is reachable from outside
+
+  caddy:
+    image: caddy:2-alpine
+    command: caddy reverse-proxy --from ${BASE_URL:?Set BASE_URL in .env} --to app:3000
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - caddy:/data
+    restart: unless-stopped
+    logging:
+      options: { max-size: 10m, max-file: "3" }
+
+volumes:
+  caddy:

@@ -65,8 +65,17 @@ if (demo) {
   seedDemoAccount(db);
 }
 
-createServer({ db, config, sso, accounts, sync, getStaticData: () => staticData })
+const server = createServer({ db, config, sso, accounts, sync, getStaticData: () => staticData })
   .listen(config.port, () => console.log(`Open ${config.baseUrl}${demo ? ' (sample data)' : ''}`));
+
+// Docker sends SIGTERM to stop a container.
+for (const signal of ['SIGTERM', 'SIGINT']) {
+  process.on(signal, () => {
+    server.close();
+    db.close();
+    process.exit(0);
+  });
+}
 
 if (!demo) {
   repeat('Static data update', 24 * 3600_000, refreshStaticData);

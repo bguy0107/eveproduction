@@ -8,23 +8,25 @@ each item costs to build, and compares that with current Jita 4-4 prices.
 - **Settings**: each person picks their own price basis, build system, structure, rigs and taxes.
 - **Characters**: add alts, connect corporation assets, and choose which corpmates can see them.
 
+It runs in Docker. You need Docker with the Compose plugin, version 2.24 or newer.
+
 ## Try it without an EVE login
 
-You need [Node.js](https://nodejs.org) 22.13 or newer.
-
 ```
-npm install
-npm run demo
+docker build -t eveproduction .
+docker run --rm -p 3000:3000 eveproduction node src/index.js --demo
 ```
 
-Open http://localhost:3000. The pilot and assets are made up. Prices are live, or made up if EVE can't be reached;
-the bar at the top says which.
+Open port 3000 on that machine. The pilot and assets are made up. Prices are live, or made up if EVE can't be
+reached; the bar at the top says which. Nothing is kept after you stop it.
 
-## Set it up with real characters
+## Run it on a local VM
 
-**1. Register the app with EVE.** Sign in at https://developers.eveonline.com and create an application.
+**1. Pick the address.** This is what you type in the browser, such as `http://192.168.1.50:3000`.
 
-- Callback URL: `http://localhost:3000/auth/callback`
+**2. Register the app with EVE.** Sign in at https://developers.eveonline.com and create an application.
+
+- Callback URL: the address from step 1 plus `/auth/callback`
 - Scopes:
   - `esi-assets.read_assets.v1`
   - `esi-characters.read_blueprints.v1`
@@ -33,34 +35,55 @@ the bar at the top says which.
   - `esi-corporations.read_blueprints.v1`
   - `esi-characters.read_corporation_roles.v1`
 
-**2. Fill in the settings.** Copy `.env.example` to `.env`. Enter the client ID and secret from step 1, and make an
-`APP_SECRET` with the command shown in the file. Keep `.env` private.
+**3. Fill in the settings.** Run `cp .env.example .env`, then set `BASE_URL` to the address from step 1, the client ID
+and secret from step 2, and an `APP_SECRET` made with `openssl rand -hex 32`. Keep `.env` private.
 
-**3. Start it.**
-
-```
-npm install
-npm start
-```
-
-The first start downloads EVE's item data and Jita prices, which takes a few minutes. Sign in first yourself: unless
-you set `ALLOWED_CORPORATION_IDS`, the first person to sign in decides which corporation can use the app.
-
-**4. Connect corporation assets.** On the Characters page, choose "Connect corporation assets" and sign in with a
-character that has the **Director** role. EVE doesn't share these assets with any lesser role. Nobody else sees
-them until you tick their name on that page.
-
-## Let corpmates use it
-
-Corpmates need an address they can reach, so run the app on a server with HTTPS in front of it. Set `BASE_URL` to that
-address, and set the callback URL in the EVE developer portal to the same address plus `/auth/callback`. With Docker:
+**4. Start it.**
 
 ```
 docker compose up -d --build
+docker compose logs -f app
 ```
 
-Everything is stored in `data/`. Back up that folder and `.env` together: the EVE logins in the database can only be
-read with the `APP_SECRET` that saved them.
+The first start downloads EVE's item data and Jita prices. Sign in first yourself: unless you set
+`ALLOWED_CORPORATION_IDS`, the first person to sign in decides which corporation can use the app.
+
+**5. Connect corporation assets.** On the Characters page, choose "Connect corporation assets" and sign in with a
+character that has the **Director** role. EVE doesn't share these assets with any lesser role. Nobody else sees
+them until you tick their name on that page.
+
+If EVE refuses a callback URL with a local address, use `http://localhost:3000` in both places, and open a tunnel from
+your own computer with `ssh -L 3000:localhost:3000 you@your-vm`.
+
+## Deploy it on a VPS
+
+1. Point a domain name at the server, and open ports 80 and 443.
+2. In the EVE developer portal, set the callback URL to `https://your-domain/auth/callback`.
+3. Copy the project and `.env` to the server, and set `BASE_URL=https://your-domain`. Set `ALLOWED_CORPORATION_IDS` too,
+   so a stranger can't be the first to sign in.
+4. Start it with HTTPS:
+
+```
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+```
+
+Caddy gets the certificate and renews it. The app itself is only reachable through Caddy.
+
+To avoid typing both files each time, add `COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml` to the server's `.env`.
+
+## Update and back up
+
+Update with `git pull`, then the same `up -d --build` command. Your data is in a Docker volume and stays.
+
+To back up, stop the app so the database is complete, copy it out, and start it again:
+
+```
+docker compose stop app
+docker compose cp app:/app/data ./backup
+docker compose start app
+```
+
+Keep `.env` with the backup: the EVE logins in the database can only be read with the `APP_SECRET` that saved them.
 
 ## How costs are worked out
 
@@ -81,6 +104,9 @@ What it leaves out:
 - Only orders in Jita 4-4 itself count. Wider-range buy orders placed elsewhere in The Forge don't.
 
 ## Development
+
+With [Node.js](https://nodejs.org) 22.13 or newer you can also run it without Docker: `npm install`, then `npm start` or
+`npm run demo`.
 
 `npm test` runs the tests. They use a fake EVE server, so they need no internet or login.
 

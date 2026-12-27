@@ -3,3 +3,6 @@ data
 .env
 .git
 test
+backup
+*.md
+docker-compose*.yml

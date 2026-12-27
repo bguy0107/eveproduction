@@ -42,6 +42,8 @@ export function createServer({ db, config, sso, accounts, sync, getStaticData })
   app.use(express.static(path.join(ROOT, 'public')));
   app.use(express.json({ limit: '20kb' }));
 
+  app.get('/healthz', (req, res) => res.send('ok'));
+
   // ---- Signing in ----
 
   if (config.demo) {
