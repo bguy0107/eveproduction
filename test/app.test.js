@@ -421,7 +421,9 @@ test('an order waits for newer prices after its market is opened in the game', a
     const res = await fakeEve(path, init);
     if (url.searchParams.get('type_id') !== '587' || !url.pathname.endsWith('/orders')) return res;
     asked.push(url.pathname);
-    return new Response(await res.text(), { status: res.status, headers: { ...Object.fromEntries(res.headers), date: new Date().toUTCString(), expires: new Date(Date.now() + fresh).toUTCString() } });
+    const list = await res.json();
+    list.find((o) => o.order_id === 35).volume_remain = 50; // not a small order, which wouldn't count
+    return new Response(JSON.stringify(list), { status: res.status, headers: { ...Object.fromEntries(res.headers), date: new Date().toUTCString(), expires: new Date(Date.now() + fresh).toUTCString() } });
   });
   t.mock.method(console, 'error', () => {});
   const pilot = browser(), other = browser();
@@ -1061,7 +1063,8 @@ test('market orders are compared with the others at the same station', async (t)
   assert.deepEqual([byId[33].locationId, byId[35].locationId], [STRUCTURE, STATION]);
   assert.deepEqual([byId[34].owner, byId[34].issuer], [`corp:${HOME}`, 'Director']);
   assert.deepEqual(problems, { logins: [], waiting: [], errors: [], reading: [] });
-  assert.equal((await director.get('/me')).beatenOrders, 2);
+  assert.deepEqual([Boolean(byId[32].smallFront), Boolean(byId[33].smallFront)], [true, false]);
+  assert.equal((await director.get('/me')).beatenOrders, 1); // 32 is behind a small order
   const own = (await director.get('/orders?owner=char:1')).rows;
   assert.deepEqual(own.map((r) => r.id).sort(), [31, 32, 33, 34]);
   const rifter = own.find((r) => r.id === 31);
@@ -1109,7 +1112,7 @@ test('an order that left the market leaves the page while EVE still lists it', a
   const { db, browser } = await startApp(t);
   const pilot = browser();
   await pilot.signIn('1-corp');
-  assert.equal((await pilot.get('/me')).beatenOrders, 2);
+  assert.ok((await pilot.get('/orders')).rows.some((r) => r.id === 32));
   db.exec("UPDATE market_books SET orders = '[]' WHERE type_id = 34 AND location_id = 60003760");
   assert.deepEqual((await pilot.get('/orders')).rows.map((r) => r.id).sort(), [33, 34, 35]);
   assert.equal((await pilot.get('/me')).beatenOrders, 1);

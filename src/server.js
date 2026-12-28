@@ -216,7 +216,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     const visible = visibleOwners(req.user.id);
     const compared = comparedOrders(db, visible, visible, Date.now());
     // Not every change in a market matters, only those in how these orders compare.
-    const ordersVersion = sha256(JSON.stringify(compared.map((o) => [o.id, o.state, o.price, o.left, o.rival, o.ahead, o.also])));
+    const ordersVersion = sha256(JSON.stringify(compared.map((o) => [o.id, o.state, o.price, o.left, o.rival, o.ahead, o.smallFront, o.also])));
     res.json({
       now: Date.now(),
       pagesVersion,
@@ -230,7 +230,8 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
       openContracts: openContracts(db, visibleOwners(req.user.id), Date.now()),
       contractsIn: schedule.msUntil(CONTRACT_JOB),
       contractsVersion: readsVersion(db, CONTRACTS, visibleOwners(req.user.id)),
-      beatenOrders: compared.filter((o) => o.state === 'beaten').length,
+      // Not those behind a small order, which have a caution sign: that one may sell out by itself.
+      beatenOrders: compared.filter((o) => o.state === 'beaten' && !o.smallFront).length,
       ordersIn: schedule.msUntil(ORDER_JOB),
       // The page also shows when each item is checked next.
       ordersVersion: sha256(JSON.stringify([ordersVersion, compared.map((o) => o.nextAt)])),

@@ -412,7 +412,7 @@ function drawBubbles() {
   const now = Date.now();
   drawBubble(bubbles.jobs, clock.jobsReady.filter((t) => t <= now).length, 'ready to deliver');
   drawBubble(bubbles.contracts, clock.contractsEnd.filter((t) => t > now).length, 'open');
-  drawBubble(bubbles.orders, clock.beaten, 'undercut or outbid');
+  drawBubble(bubbles.orders, clock.beaten, 'undercut or outbid, without those with a caution sign');
   drawBubble(bubbles.shipping, clock.toShip, clock.toShip === 1 ? 'structure with items' : 'structures with items');
 }
 
@@ -1321,7 +1321,7 @@ async function showOrders() {
     total, grid.box,
     h('p', { class: 'quiet small' }, 'Only orders placed at the same station count, so a buy order from a nearby system that also reaches it doesn’t. Your own orders don’t compete with each other. Of several for the same item, only the one with your best price is listed, and none once that is the lowest sell or highest buy. Pick the status Best price to see those too. The ISK totals count them all. Buy orders with a higher minimum amount than yours are left out.'),
     h('p', { class: 'quiet small' }, 'Each item is checked on its own, every 5 minutes at first. After its status has stayed the same for more than 2 checks, the wait doubles each time, up to 1 hour. It goes back to 5 minutes when the status changes, or when you place an order for the item or change your price. Opening this page, or pressing Refresh all orders, checks everything older than 5 minutes right away. EVE has nothing newer before that. After you press Open, an item says Pending Refresh until it is checked again about 5 minutes later. EVE updates the list of your own orders every 20 minutes, so a new order can take that long to show.'),
-    h('p', { class: 'quiet small' }, 'A yellow sign means that the order in front of yours is small, so it may sell out soon: it has no more units left than any other of the five best-priced orders at the station. Your own orders count among those five.'),
+    h('p', { class: 'quiet small' }, 'A yellow sign means that the order in front of yours is small, so it may sell out soon: it has no more units left than any other of the five best-priced orders at the station. Your own orders count among those five. The number in the menu leaves out orders with this sign.'),
     !me.corporations.length && h('p', { class: 'quiet small' }, 'Corporation orders show here once a Director or the CEO connects the corporation, or a director approves you. ', h('a', { href: '#characters' }, 'Go to Characters')));
 
   tickPage = () => {

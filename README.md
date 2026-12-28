@@ -20,7 +20,8 @@ each item costs to build, and compares that with current Jita 4-4 prices.
   The menu shows how many are open.
 - **Market Orders**: the open buy and sell orders of your characters and corporation, and whether each is the lowest sell or the
   highest buy order at its station. The page starts on Jita 4-4, and
-  you can pick another station or all of them. The menu shows how many are undercut or outbid at any station.
+  you can pick another station or all of them. The menu shows how many are undercut or outbid at any station,
+  without those that have a yellow sign.
 - **Ready To Sell**: the structures with items in one corporation hangar, which you pick under Settings. Open one for what is in it,
   how much room that takes and what it is worth in Jita. The menu shows how many structures have something waiting.
 - **Shipping Calculator**: paste items, fill in a pickup and a drop-off system, and get every field of a courier contract to
@@ -258,6 +259,7 @@ Each order is compared with everyone else's orders for the same item at the same
   list, unless you pick the status "Best price". The ISK totals count all of them.
 - **A yellow sign** left of the Open button means that the order in front of yours is small, so it may sell out soon: it has no more units
   left than any other of the five best-priced orders at the station. Your own orders count among those five.
+  The number in the menu leaves these orders out.
 - **Buy orders placed elsewhere** don't count, even when their range reaches the station.
 - **Buy orders with a minimum amount** higher than yours don't count, because they don't take smaller sales.
 - **Player structures** only show their market to characters who can use it, which is what `esi-markets.structure_markets.v1` is for. If EVE
