@@ -53,7 +53,8 @@ docker compose up -d --build
 docker compose logs -f app
 ```
 
-The first start downloads EVE's item data and Jita prices. Sign in first yourself: unless you set
+The first start downloads EVE's item data and Jita prices, which takes a few minutes. Older market history then loads in
+the background for [1 to 2 hours](#the-first-load-takes-a-while), and 2 and 3 year figures are missing until then. Sign in first yourself: unless you set
 `ALLOWED_CORPORATION_IDS`, the first person to sign in decides which corporation can use the app.
 
 **5. Connect corporation assets.** On the Characters page, choose "Connect corporation assets" and sign in with a
@@ -83,6 +84,8 @@ To avoid typing both files each time, add `COMPOSE_FILE=docker-compose.yml:docke
 
 Update with `git pull`, then the same `docker compose` command with `up -d --build`. Your data is in a Docker volume
 and stays. New settings have defaults, so your `.env` keeps working.
+
+An update can add to the market history it keeps, and then loads the older files again. See [how long that takes](#the-first-load-takes-a-while).
 
 To back up, stop the app so the database is complete, copy it out, and start it again:
 
@@ -130,10 +133,31 @@ sold.
 
 - **The last year or so** comes from EVE itself, once a day for each item you own or could build, one a second at most,
   and whenever someone opens an item. The first time, 1,000 items take about 20 minutes.
-- **Up to three years** comes from [EVE Ref](https://everef.net), a community archive, for everything on the market. The app
-  reads it in the background after the first start: about 25 minutes,
-  a 600 MB download, and roughly 450 MB on disk.
-  Until it's done, the page says how far back it has got.
+- **Up to three years** comes from [EVE Ref](https://everef.net), a community archive, for everything on the market. It
+  loads in the background, see below.
+
+### The first load takes a while
+
+After the first start, the app reads about 1,120 daily files from EVE Ref, newest first. Expect **1 to 2 hours** on a
+small VM, a 600 MB download, and roughly 450 MB on disk. You can use the app meanwhile, but until the load gets far
+enough back:
+
+- **Longer time frames can be missing** from the lists. One is added once at least half of the items people here own, or
+  have blueprints for, have prices from that far back.
+- **Some value changes stay blank** ("–") in a time frame that is already listed, because that item's older prices
+  aren't there yet. The total at the top leaves those items out and says how many. Items that can't be built, such as gas
+  and faction modules, are affected most after updating from an early version, which didn't keep older prices for them.
+
+The 2 year figures need about 760 days loaded, and the 3 year ones need the full load. Pages say how far back it has got,
+and so does the log, every 100 days:
+
+```
+docker compose logs app | grep "Older market history"
+```
+
+It ends with "Older market history is complete". If you restart the app, it continues where it stopped. After that, only
+new and corrected days are read. A value change that is still blank then means the item didn't sell on enough days around
+the start or the end of the time frame.
 
 Nothing is deleted, so your history keeps growing. `HISTORY_DAYS` in `.env` sets how far back to fill in, and EVE Ref's
 files start in February 2022.
