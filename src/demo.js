@@ -6,7 +6,7 @@ import { saveAssets } from './sync.js';
 import { saveJobs } from './jobs.js';
 import { saveBook, saveOrders } from './orders.js';
 import { saveWallets } from './wallets.js';
-import { addPoints, assetValue, dropPoints, HOUR, KEPT_FOR_GRAPHS_MS, orderValue, walletValue } from './totals.js';
+import { addPoints, assetValue, dropPoints, HOUR, orderValue, walletValue } from './totals.js';
 import { saveContractBids, saveContractItems, saveContracts } from './contracts.js';
 
 const PILOT = 1;
@@ -241,17 +241,17 @@ export function seedDemoAccount(db) {
 
   saveWallets(db, `char:${PILOT}`, [{ division: 1, balance: 412_800_000 }]);
   saveWallets(db, `corp:${CORPORATION}`, [2_310_000_000, 640_000_000, 85_500_000, 0, 0, 0, 12_000_000].map((balance, i) => ({ division: i + 1, balance })));
-  // A made-up week that ends at what they have now
+  // A made-up year that ends at what they have now
   const now = Date.now(), data = loadStaticData(db), market = loadMarket(db);
   [`char:${PILOT}`, `corp:${CORPORATION}`].forEach((owner, n) => {
     const { selling, buying } = orderValue(db, owner, now);
     dropPoints(db, owner);
     Object.entries({ assets: assetValue(db, data, market, owner, now), orders: selling + buying, wallet: walletValue(db, owner) }).forEach(([kind, value], k) => {
       const points = [];
-      for (let h = Math.floor(KEPT_FOR_GRAPHS_MS / HOUR); h > 0; h--) {
+      for (let h = 366 * 24; h > 0; h -= h > 240 ? 6 : 1) {
         // Assets drift with prices. Orders and wallets move in steps, when something sells.
         const x = k ? Math.floor(h / (5 + k + n)) * (5 + k + n) : h;
-        points.push({ at: now - h * HOUR, value: value * (1 - x / 2400 * (k + 1) + 0.012 * (k + 1) * (Math.sin(x / 11 + n + k) - Math.sin(n + k))) });
+        points.push({ at: now - h * HOUR, value: value * Math.exp(-x / 9000 * (k + 1)) * (1 + 0.012 * (k + 1) * (Math.sin(x / 11 + n + k) - Math.sin(n + k)) + 0.05 * Math.sin(x / 260)) });
       }
       addPoints(db, owner, kind, points);
     });

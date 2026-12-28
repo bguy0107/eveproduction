@@ -1,6 +1,6 @@
 import { transaction } from './db.js';
 import { CHARACTER_WALLET_SCOPE, CORPORATION_WALLETS_SCOPE } from './sso.js';
-import { addPoints, HOUR, KEPT_FOR_GRAPHS_MS, pointTimes } from './totals.js';
+import { addPoints, DAY, HOUR, pointTimes } from './totals.js';
 import { createReader, noteRead } from './reads.js';
 
 export const WALLETS = { table: 'wallet_reads', noun: 'wallets', role: 'Accountant or Director',
@@ -8,6 +8,8 @@ export const WALLETS = { table: 'wallet_reads', noun: 'wallets', role: 'Accounta
 
 // EVE keeps giving the same journal and transactions for an hour.
 const HISTORY_AGAIN_MS = HOUR;
+// How far back EVE's journal goes
+const JOURNAL_MS = 30 * DAY;
 const HISTORY_RETRY_MS = HOUR / 4;
 
 export function dropWallets(db, owner) {
@@ -124,10 +126,10 @@ export function createWalletSync({ db, esi, accounts, log = console.log }) {
   /** Adds the total for each past hour that has none. */
   function fillTotals(owner, wallets) {
     const now = Date.now();
-    const known = pointTimes(db, owner, 'wallet');
+    const known = pointTimes(db, owner, 'wallet', now - JOURNAL_MS - HOUR);
     const missing = [];
     // The journal can be an hour old itself, so the last hour isn't filled in.
-    for (let t = now - KEPT_FOR_GRAPHS_MS; t <= now - HOUR; t += HOUR) {
+    for (let t = now - JOURNAL_MS; t <= now - HOUR; t += HOUR) {
       if (!known.some((at) => Math.abs(at - t) < 0.75 * HOUR)) missing.push(t);
     }
     if (!missing.length) return;

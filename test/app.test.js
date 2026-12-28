@@ -178,7 +178,8 @@ async function startApp(t, overrides = {}, eve = fakeEve, courier = createCourie
     const jar = {};
     const send = async (path, options = {}) => {
       const res = await fetch(base + path, { redirect: 'manual', ...options,
-        headers: { cookie: Object.entries(jar).map(([k, v]) => `${k}=${v}`).join('; '),
+        // Node 22's fetch can fail a few seconds later on a connection that is kept open.
+        headers: { connection: 'close', cookie: Object.entries(jar).map(([k, v]) => `${k}=${v}`).join('; '),
           'X-Requested-With': 'eveproduction', 'Content-Type': 'application/json', ...options.headers } });
       for (const c of res.headers.getSetCookie()) {
         const [k, v] = c.split(';')[0].split('=');
@@ -1270,4 +1271,25 @@ test('a wallet total is noted for the moment the wallet was read', async (t) => 
   db.prepare('UPDATE wallet_reads SET read_at = ?').run(readAt + 60_000);
   recordTotals(db, data, loadMarket(db));
   assert.equal(newest(), readAt); // too soon for another
+});
+
+test('dashboard graphs cover the time frame asked for, or what is on record of it', async (t) => {
+  const { db, browser } = await startApp(t);
+  const pilot = browser();
+  await pilot.signIn('1-corp');
+  const D = 86_400_000;
+  const month = (await pilot.get('/dashboard?whose=corporation&days=30')).wallet;
+  assert.ok(Math.abs(month.points.at(-1).at - month.points[0].at - 30 * D) < 60_000); // from the journal
+  assert.equal(month.points.length, 361); // every 2 hours
+  assert.equal(month.points[0].value, 5500);
+  const year = (await pilot.get('/dashboard?whose=corporation&days=365')).wallet;
+  assert.equal(year.points[0].at, year.start);
+  assert.ok(year.points.length <= 402 && Date.now() - year.start < 31 * D);
+  db.prepare("DELETE FROM value_points WHERE owner = 'char:1'").run();
+  const hour = 3600_000, now = Date.now();
+  addPoints(db, 'char:1', 'wallet', Array.from({ length: 365 * 24 }, (_, i) => ({ at: now - (i + 1) * hour, value: i })));
+  const own = (await pilot.get('/dashboard?whose=personal&days=365')).wallet;
+  assert.equal(own.points.length, 366); // daily
+  assert.ok(Math.abs(own.points[0].value - 365 * 24) < 3);
+  assert.deepEqual((await pilot.get('/dashboard?whose=personal&days=5')).wallet.points.length, 169); // unknown, so a week
 });

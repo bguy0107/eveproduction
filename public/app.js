@@ -636,6 +636,7 @@ const DASHBOARD_CARDS = [
 ];
 const WHOSE = { corporation: 'Corporation', personal: 'Personal', all: 'Both together' };
 const dashboardView = { whose: null, days: 7 };
+const GRAPH_SPANS = [[1, 'Day'], [3, '3 days'], [7, 'Week'], [30, 'Month'], [90, '3 months'], [180, '6 months'], [365, '1 year']];
 const shortTime = (ms) => `${new Date(ms).toLocaleDateString('en', { timeZone: 'UTC', month: 'short', day: 'numeric' })}, ${eveClock(ms)}`;
 
 function changeLine({ days, isk: change, pct, from }) {
@@ -647,33 +648,31 @@ function changeLine({ days, isk: change, pct, from }) {
 
 function dashboardCard({ title, note }, d) {
   if (!d) return h('section', { class: 'panel card' }, h('h2', {}, title), h('p', { class: 'quiet' }, 'Nothing to show yet.'));
-  const { days } = dashboardView;
-  const now = d.points.at(-1).at;
-  const points = d.points.filter((p) => p.at >= now - days * 86_400_000 - 1000);
-  // Once a day is enough for a week.
-  const listed = days === 1 ? points : points.filter((p) => Math.round((now - p.at) / 3600_000) % 24 === 0);
+  const { points, start } = d;
+  const now = points.at(-1).at, hours = (now - start) / 3600_000;
+  // Every point of a week is too much to read.
+  const apart = hours <= 25 ? 1 : hours <= 73 ? 6 : 24;
+  const listed = points.filter((p, i) => i === 0 || Math.round((now - p.at) / 3600_000) % apart === 0);
   const owners = new Map(ownerOptions());
   return h('section', { class: 'panel card' }, h('h2', {}, title),
     h('div', { class: 'figure' }, isk(d.value), h('small', {}, ' ISK')),
     h('p', { class: 'quiet small' }, note(d)),
     h('dl', { class: 'changes' }, d.changes.map(changeLine)),
-    points.length > 1 ? [valueChart(points, { days, now, format: isk, label: title }),
+    hours >= 1 ? [valueChart(points, { start, now, format: isk, label: title }),
       h('details', {}, h('summary', { class: 'quiet small' }, 'Show the numbers'), h('div', { class: 'scroll tall' }, h('table', {},
         h('thead', {}, h('tr', {}, h('th', {}, 'EVE time'), h('th', {}, 'ISK'))),
         h('tbody', {}, listed.toReversed().map((p) => h('tr', {}, h('td', {}, shortTime(p.at)), h('td', {}, isk(p.value)))))))) ]
-      : h('p', { class: 'quiet small' }, 'The graph starts within a few hours, as the app notes this total every hour.'),
+      : h('p', { class: 'quiet small' }, 'The graph starts in about an hour, when the app has noted this total twice.'),
+    hours >= 1 && hours < dashboardView.days * 24 - 3 && h('p', { class: 'quiet small' }, `On record since ${shortTime(start)}.`),
     d.joined.map((j) => h('p', { class: 'quiet small' }, `${owners.get(j.owner)?.replace(' (corporation)', '') ?? 'One of them'} is known since ${shortTime(j.at)}, and counts with that first total before then.`)));
 }
 
 async function showDashboard() {
   if (!dashboardView.whose || (dashboardView.whose !== 'personal' && !me.corporations.length)) dashboardView.whose = me.corporations.length ? 'corporation' : 'personal';
-  const data = await forThisPage(api(`/dashboard?whose=${dashboardView.whose}`));
+  const data = await forThisPage(api(`/dashboard?whose=${dashboardView.whose}&days=${dashboardView.days}`));
   const { wallets, orders } = data.problems;
   // One new sign-in covers both, so ask for it once.
   const asked = new Set(wallets?.logins.map((l) => l.name));
-  const cards = h('div', { class: 'cards' });
-  const drawCards = () => fill(cards, DASHBOARD_CARDS.map((c) => dashboardCard(c, data[c.key])));
-  drawCards();
   fill(main,
     h('h1', {}, 'Dashboard'),
     h('p', { class: 'quiet' }, 'What everything is worth now, and how that changed over the past day and week.'),
@@ -681,9 +680,9 @@ async function showDashboard() {
     orders && readProblems({ ...orders, logins: orders.logins.filter((l) => !asked.has(l.name)) }, 'market orders'),
     h('div', { class: 'filters' },
       me.corporations.length > 0 && select('Whose totals', Object.entries(WHOSE), dashboardView.whose, (v) => { dashboardView.whose = v; show(); }),
-      select('Graphs show', [['1', 'Graphs: past day'], ['7', 'Graphs: past week']], String(dashboardView.days), (v) => { dashboardView.days = Number(v); drawCards(); })),
-    cards,
-    h('p', { class: 'quiet small' }, 'The app notes these totals every hour. EVE keeps a month of wallet history, so liquid ISK goes back further than the app does. Assets and market orders start when the app first read them. Changes count everything: prices that moved, and what you bought, sold, built or used. Items on the market count as orders, not as assets. An order you placed for the corporation counts as the corporation’s.'),
+      select('Graphs show', GRAPH_SPANS.map(([days, name]) => [String(days), `Graphs: ${name}`]), String(dashboardView.days), (v) => { dashboardView.days = Number(v); show(); })),
+    h('div', { class: 'cards' }, DASHBOARD_CARDS.map((c) => dashboardCard(c, data[c.key]))),
+    h('p', { class: 'quiet small' }, 'The app notes these totals every hour, and graphs grow as it does. EVE keeps a month of wallet history, so liquid ISK goes back further than the app does. Assets and market orders start when the app first read them. Changes count everything: prices that moved, and what you bought, sold, built or used. Items on the market count as orders, not as assets. An order you placed for the corporation counts as the corporation’s.'),
     !me.corporations.length && h('p', { class: 'quiet small' }, 'Corporation totals show here once a Director or the CEO connects the corporation, or a director approves you. ', h('a', { href: '#characters' }, 'Go to Characters')));
 }
 

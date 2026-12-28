@@ -4,7 +4,7 @@ A web app for you and your corpmates. It reads your EVE Online assets and bluepr
 each item costs to build, and compares that with current Jita 4-4 prices.
 
 - **Dashboard**: the total value of assets, of open market orders and of wallets, how much each changed over the past day and week,
-  and a graph of both. Switch between corporation totals, personal totals, or both together.
+  and a graph over a day, 3 days, a week, a month, 3 months, 6 months or a year. Switch between corporation totals, personal totals, or both together.
 - **Assets**: every item you own and where it is (point at one kept in several places to see them all), how its value moved over a period you pick, and whether it's cheaper
   to build or buy right now. Blueprints are under What To Build.
 - **What To Build**: profit on every item in the game that can be built, how many runs your materials already cover for the
@@ -196,9 +196,9 @@ The app notes every character's and corporation's totals once an hour, and compa
   that moved and items that came or went. On the Assets page, it only covers prices.
 - **Market orders** count what is left in open sell and buy orders at your price. An order placed for the corporation is the corporation's, not personal.
 - **Liquid ISK** is read every hour. It adds up all seven corporation wallets, your characters' wallets, or both. EVE keeps a month of wallet history, so the
-  first reading fills in the past week.
+  first reading fills in the past month.
 - **History:** EVE doesn't tell what assets and orders were worth earlier. Their first daily change shows a day after the update, and the weekly one
-  after a week. Hours when the app was off are missing, except for wallets. The totals only exist in the app's database, so [back it up](#update-and-back-up).
+  after a week. Hours when the app was off are missing, except for wallets. A graph shows as much of the time frame as is on record. The totals only exist in the app's database, so [back it up](#update-and-back-up).
 - **Transactions:** the app also saves every line of each wallet's journal and every market sale and purchase, once an hour. EVE only keeps
   about a month of those. No page shows them yet. They stay in the database for good, except that removing a character deletes its own.
 - **Characters added later** count with their first known total for the time before, so adding one doesn't look like a profit.

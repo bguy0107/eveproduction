@@ -18,22 +18,21 @@ function ticks(low, high, count) {
   const power = 10 ** Math.floor(Math.log10(raw));
   const step = [1, 2, 5, 10].map((n) => n * power).find((n) => n >= raw);
   const out = [];
-  for (let v = Math.ceil(low / step) * step; v <= high + step * 1e-9; v += step) out.push(v);
+  for (let v = Math.ceil(low / step) * step + 0; v <= high + step * 1e-9; v += step) out.push(v);
   return out;
 }
 
 const mean = (list) => (list.length ? list.reduce((a, b) => a + b, 0) / list.length : null);
 
-/** One value over time as a line. points: [{ at, value }], oldest first. days: how far back the axis goes, also when the line is shorter */
-export function valueChart(points, { days, now, format, label }) {
+/** One value over time as a line. points: [{ at, value }], oldest first. The axis goes from start to now */
+export function valueChart(points, { start, now, format, label }) {
   const TOP = 12, BOTTOM = 172, TALL = 200, LEFT = 58, RIGHT = 14;
   const box = document.createElement('div');
   box.className = 'chart value-chart';
   const tip = document.createElement('div');
   tip.className = 'tip';
   tip.hidden = true;
-  const start = now - days * DAY;
-  const shown = points.filter((p) => p.at >= start - 1000);
+  const shown = points;
   const text = (at, options) => new Date(at).toLocaleString('en', { timeZone: 'UTC', hourCycle: 'h23', ...options });
 
   function draw(width) {
@@ -50,13 +49,14 @@ export function valueChart(points, { days, now, format, label }) {
     for (const v of ticks(low, high, 4)) {
       svg.append(s('line', { class: 'grid', x1: LEFT, x2: width - RIGHT, y1: y(v), y2: y(v) }), s('text', { x: LEFT - 8, y: y(v) + 4, 'text-anchor': 'end' }, format(v)));
     }
-    // Whole days for a week, and every 6 hours for a day
-    const step = days > 1 ? DAY : DAY / 4;
+    // Whole days, or hours when the graph is short
+    const long = now - start > 1.6 * DAY;
+    const step = long ? DAY : now - start > DAY / 3 ? DAY / 4 : DAY / 24;
     const every = Math.ceil(64 / ((width - LEFT - RIGHT) / ((now - start) / step)));
     for (let at = Math.ceil(start / step) * step, i = 0; at <= now; at += step, i++) {
       const px = x(at);
       if (i % every || px < LEFT + 14 || px > width - 22) continue;
-      svg.append(s('text', { x: px, y: TALL - 8, 'text-anchor': 'middle' }, text(at, days > 1 ? { month: 'short', day: 'numeric' } : { hour: '2-digit', minute: '2-digit' })));
+      svg.append(s('text', { x: px, y: TALL - 8, 'text-anchor': 'middle' }, text(at, long ? { month: 'short', day: 'numeric' } : { hour: '2-digit', minute: '2-digit' })));
     }
     svg.append(s('path', { class: 'line', d: shown.map((p, i) => `${i ? 'L' : 'M'}${x(p.at).toFixed(1)} ${y(p.value).toFixed(1)}`).join('') }));
     const last = shown.at(-1);

@@ -19,7 +19,7 @@ import { JOBS, jobRows, jobWaits } from './jobs.js';
 import { contractDetails, contractRows, CONTRACTS, openContracts } from './contracts.js';
 import { comparedOrders, orderRows, ORDERS } from './orders.js';
 import { WALLETS } from './wallets.js';
-import { dashboard, HOUR } from './totals.js';
+import { dashboard, GRAPH_DAYS, HOUR } from './totals.js';
 import { readProblems, readsVersion } from './reads.js';
 import { atMost } from './patience.js';
 import { sha256 } from './secrets.js';
@@ -322,8 +322,9 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
   api.get('/dashboard', (req, res) => {
     const whose = ['corporation', 'personal'].includes(req.query.whose) ? req.query.whose : 'all';
     const owners = visibleOwners(req.user.id).filter((o) => whose === 'all' || o.startsWith('corp:') === (whose === 'corporation'));
+    const days = GRAPH_DAYS.find((d) => d === Number(req.query.days)) ?? 7;
     const problems = (kind) => config.demo ? null : readProblems(db, kind, accounts, req.user.id, whose);
-    res.json({ ...dashboard(db, staticData(), market(), owners, Date.now()), problems: { wallets: problems(WALLETS), orders: problems(ORDERS) } });
+    res.json({ ...dashboard(db, staticData(), market(), owners, Date.now(), days), problems: { wallets: problems(WALLETS), orders: problems(ORDERS) } });
   });
 
   api.get('/contracts/:id', (req, res) => {

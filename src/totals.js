@@ -10,9 +10,8 @@ import { openOrders } from './orders.js';
 
 export const HOUR = 3600_000;
 export const DAY = 24 * HOUR;
-/** How far back graphs reach, with a day to spare. */
-export const KEPT_FOR_GRAPHS_MS = 8 * DAY;
-const GRAPH_DAYS = 7;
+/** The days a graph can cover */
+export const GRAPH_DAYS = [1, 3, 7, 30, 90, 180, 365];
 // Data that should have been read again this long ago says nothing about now.
 const OVERDUE_MS = 2 * HOUR;
 /** Days to compare with -> how far from that moment a noted total may be */
@@ -46,8 +45,8 @@ const readAt = (db, table, owner) => db.prepare(`SELECT read_at FROM ${table} WH
 
 // ---- Totals over time ----
 
-export const pointTimes = (db, owner, kind) =>
-  db.prepare('SELECT at FROM value_points WHERE owner = ? AND kind = ? AND at > ? ORDER BY at').all(owner, kind, Date.now() - KEPT_FOR_GRAPHS_MS - DAY).map((p) => p.at);
+export const pointTimes = (db, owner, kind, since) =>
+  db.prepare('SELECT at FROM value_points WHERE owner = ? AND kind = ? AND at > ? ORDER BY at').all(owner, kind, since).map((p) => p.at);
 
 export function addPoints(db, owner, kind, points) {
   const add = db.prepare('INSERT OR IGNORE INTO value_points VALUES (?, ?, ?, ?)');
@@ -81,49 +80,56 @@ export function recordTotals(db, data, market, { now = Date.now(), maxPriceAgeMs
   }
 }
 
+/** Hours between the points of a graph, so that it has at most 400 */
+const graphStep = (ms) => [1, 2, 6, 12, 24].find((hours) => ms / (hours * HOUR) <= 400) ?? 24;
+
 /**
- * The total of several owners now, how it changed, and an hourly line of the last week.
+ * The total of several owners now, how it changed, and a line of the last days, or of as long as there is something on record.
  * current: Map(owner -> value now)
  * Someone who was added later counts with their first known total before that, so adding a character doesn't look like a profit.
  */
-export function overTime(db, kind, current, now) {
+export function overTime(db, kind, current, now, days = 7) {
   if (!current.size) return null;
   const value = sum([...current.values()]);
-  const read = db.prepare('SELECT at, value FROM value_points WHERE owner = ? AND kind = ? AND at > ? AND at <= ? ORDER BY at');
-  const lines = [...current].map(([owner, isk]) => ({ owner, isk, points: read.all(owner, kind, now - KEPT_FOR_GRAPHS_MS, now) }));
-  const known = lines.filter((l) => l.points.length);
-  const first = known.length ? Math.min(...known.map((l) => l.points[0].at)) : now;
-  const noted = known.flatMap((l) => l.points.map((p) => p.at)).sort((a, b) => a - b);
-  const totalAt = (t) => sum(lines.map((l) => (l.points.findLast((p) => p.at <= t) ?? l.points[0] ?? { value: l.isk }).value));
-  const near = (t, within) => noted.some((at) => Math.abs(at - t) <= within);
+  const upTo = db.prepare('SELECT at, value FROM value_points WHERE owner = ? AND kind = ? AND at <= ? ORDER BY at DESC LIMIT 1');
+  const from = db.prepare('SELECT at, value FROM value_points WHERE owner = ? AND kind = ? AND at >= ? AND at <= ? ORDER BY at LIMIT 1');
+  const lines = [...current].map(([owner, isk]) => ({ owner, isk, first: from.get(owner, kind, 0, now) }));
+  const known = lines.filter((l) => l.first);
+  const first = known.length ? Math.min(...known.map((l) => l.first.at)) : now;
+  const totalAt = (t) => sum(lines.map((l) => (upTo.get(l.owner, kind, t) ?? l.first ?? { value: l.isk }).value));
+  /** Whether anyone's total was noted around then */
+  const near = (t, within) => known.some((l) => upTo.get(l.owner, kind, t)?.at >= t - within || from.get(l.owner, kind, t, now)?.at <= t + within);
 
-  const changes = [...COMPARED].map(([days, within]) => {
-    const then = now - days * DAY;
-    if (!near(then, within)) return { days, isk: null, pct: null, from: first > then ? first + days * DAY : null };
+  const changes = [...COMPARED].map(([past, within]) => {
+    const then = now - past * DAY;
+    if (!near(then, within)) return { days: past, isk: null, pct: null, from: first > then ? first + past * DAY : null };
     const before = totalAt(then);
-    return { days, isk: value - before, pct: before > 0 ? (value - before) / before * 100 : null };
+    return { days: past, isk: value - before, pct: before > 0 ? (value - before) / before * 100 : null };
   });
+  const start = Math.max(first, now - days * DAY);
+  const step = graphStep(now - start) * HOUR;
   const points = [];
-  for (let h = GRAPH_DAYS * 24; h > 0; h--) {
-    const t = now - h * HOUR;
-    if (near(t, 1.5 * HOUR)) points.push({ at: t, value: totalAt(t) });
+  for (let n = Math.floor((now - start) / step); n > 0; n--) {
+    const t = now - n * step;
+    if (near(t, Math.max(1.5 * HOUR, step / 2))) points.push({ at: t, value: totalAt(t) });
   }
+  // The oldest total rarely falls on a whole step.
+  if (start === first && start < now && points[0]?.at !== start) points.unshift({ at: start, value: totalAt(start) });
   points.push({ at: now, value });
-  const joined = lines.map((l) => ({ owner: l.owner, at: l.points[0]?.at ?? now }))
-    .filter((l) => known.length && l.at > Math.max(first, now - GRAPH_DAYS * DAY) + 3 * HOUR);
-  return { value, changes, points, joined };
+  const joined = lines.map((l) => ({ owner: l.owner, at: l.first?.at ?? now })).filter((l) => known.length && l.at > start + 3 * HOUR);
+  return { value, changes, points, start, joined };
 }
 
 /** The three cards of the Dashboard. Each is null while nothing of it has been read. */
-export function dashboard(db, data, market, owners, now) {
+export function dashboard(db, data, market, owners, now, days) {
   const trades = tradeReader(db, now);
   const each = (isRead, value) => new Map(owners.filter(isRead).map((o) => [o, value(o)]));
   const orders = each((o) => readAt(db, 'order_reads', o) !== null, (o) => orderValue(db, o, now));
   const total = (key) => sum([...orders.values()].map((o) => o[key]));
-  const orderTotals = overTime(db, 'orders', new Map([...orders].map(([o, v]) => [o, v.selling + v.buying])), now);
+  const orderTotals = overTime(db, 'orders', new Map([...orders].map(([o, v]) => [o, v.selling + v.buying])), now, days);
   return {
-    assets: overTime(db, 'assets', each((o) => assetRead(db, o)?.at, (o) => assetValue(db, data, market, o, now, trades)), now),
+    assets: overTime(db, 'assets', each((o) => assetRead(db, o)?.at, (o) => assetValue(db, data, market, o, now, trades)), now, days),
     orders: orderTotals && { ...orderTotals, selling: total('selling'), buying: total('buying') },
-    wallet: overTime(db, 'wallet', each((o) => readAt(db, 'wallet_reads', o) !== null, (o) => walletValue(db, o)), now),
+    wallet: overTime(db, 'wallet', each((o) => readAt(db, 'wallet_reads', o) !== null, (o) => walletValue(db, o)), now, days),
   };
 }
