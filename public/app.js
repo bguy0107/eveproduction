@@ -839,7 +839,7 @@ const archiveNote = (a) => a && a.days < a.wanted * 0.95 && h('p', { class: 'sma
 
 // ---- Margin Finder ----
 
-const marginFilter = { text: '', min: '15', max: '100', sales: '1', period: '30' };
+const marginFilter = { text: '', min: '15', max: '100', sales: '10', period: '30' };
 const marginSort = { key: 'margin', down: true };
 /** A buy order of 0.01 ISK makes for a margin of billions of percent, which nobody needs every digit of. */
 const marginText = (n) => n >= 1e6 ? `+${short.format(n)}%` : n >= 1000 ? `+${whole.format(n)}%` : percent(n);
@@ -896,7 +896,7 @@ async function showMargins() {
       gameCharacterSelect()),
     total, grid.box, archiveNote(data.archive),
     h('p', { class: 'quiet small' }, `After a ${data.brokerFee}% broker fee on both orders and ${data.salesTax}% sales tax on the sale. Jita prices from ${time(me.pricesAt)}. `, h('a', { href: '#settings' }, 'Change fees')),
-    h('p', { class: 'quiet small' }, 'Very high margins usually come from a buy order far below what the item is worth, such as 0.01 ISK, or from a lone sell order far above it. The maximum margin hides them. Empty both margin fields to see everything. Price and profit per day count everything sold across The Forge, so your own share will be smaller. Blueprints aren’t listed, because the app keeps no sales history for them.'));
+    h('p', { class: 'quiet small' }, 'Very high margins usually come from a buy order far below what the item is worth, such as 0.01 ISK, or from a lone sell order far above it. The maximum margin hides them. To see everything, empty both margin fields and pick Sells 1+ a day. Price and profit per day count everything sold across The Forge, so your own share will be smaller. Blueprints aren’t listed, because the app keeps no sales history for them.'));
 }
 
 // ---- Jobs ----
