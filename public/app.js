@@ -1170,6 +1170,25 @@ const orderFilter = { text: '', side: '', state: '', station: JITA_STATION };
 const isSettled = (o) => o.state === 'best' && o.also.orders > 0;
 const orderSort = { key: 'state', down: false };
 
+/** Asks EVE about all orders at once. It is kept outside the page, so an update meanwhile doesn't take it away. */
+const refreshOrders = (() => {
+  const note = h('span', { class: 'quiet small', role: 'status' });
+  const button = h('button', { onclick: async () => {
+    button.disabled = true;
+    note.className = 'quiet small';
+    note.textContent = 'Asking EVE…';
+    try {
+      await api('/orders/refresh', { method: 'POST' });
+      note.textContent = `Refreshed at ${eveClock(Date.now() + clock.ahead)} EVE time`;
+      if (route().page === 'orders') await show();
+    } catch (err) {
+      note.className = 'small bad';
+      note.textContent = err.message;
+    } finally { button.disabled = false; }
+  } }, 'Refresh all orders');
+  return h('div', { class: 'refresh' }, note, button);
+})();
+
 async function showOrders() {
   const { rows, problems } = await forThisPage(api(`/orders?owner=${owner}${updating ? '' : '&opened=1'}`));
   const owners = new Map(ownerOptions());
@@ -1230,7 +1249,7 @@ async function showOrders() {
   drawTotal();
 
   fill(main,
-    h('h1', {}, 'Market Orders'),
+    h('div', { class: 'page-top' }, h('h1', {}, 'Market Orders'), refreshOrders),
     h('p', { class: 'quiet' }, 'Your open orders, and whether each one is the lowest sell or the highest buy order at its station.'),
     problems && readProblems(problems, 'market orders'),
     h('div', { class: 'filters' },
@@ -1244,7 +1263,7 @@ async function showOrders() {
       gameCharacterSelect()),
     total, grid.box,
     h('p', { class: 'quiet small' }, 'Only orders placed at the same station count, so a buy order from a nearby system that also reaches it doesn’t. Your own orders don’t compete with each other. Of several for the same item, only the one with your best price is listed, and none once that is the lowest sell or highest buy. Pick the status Best price to see those too. The ISK totals count them all. Buy orders with a higher minimum amount than yours are left out.'),
-    h('p', { class: 'quiet small' }, 'Each item is checked on its own, every 5 minutes at first. After its status has stayed the same for more than 2 checks, the wait doubles each time, up to 1 hour. It goes back to 5 minutes when the status changes, or when you place an order for the item or change your price. Opening this page checks everything older than 5 minutes right away. EVE updates the list of your own orders every 20 minutes, so a new order can take that long to show.'),
+    h('p', { class: 'quiet small' }, 'Each item is checked on its own, every 5 minutes at first. After its status has stayed the same for more than 2 checks, the wait doubles each time, up to 1 hour. It goes back to 5 minutes when the status changes, or when you place an order for the item or change your price. Opening this page, or pressing Refresh all orders, checks everything older than 5 minutes right away. EVE has nothing newer before that. EVE updates the list of your own orders every 20 minutes, so a new order can take that long to show.'),
     !me.corporations.length && h('p', { class: 'quiet small' }, 'Corporation orders show here once a Director or the CEO connects the corporation, or a director approves you. ', h('a', { href: '#characters' }, 'Go to Characters')));
 }
 

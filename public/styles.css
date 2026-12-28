@@ -151,6 +151,8 @@ form.panel .fields { margin-top: 1rem; }
 
 .back { display: inline-block; margin-bottom: 1rem; text-decoration: none; }
 .back:hover { text-decoration: underline; }
+.page-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .25rem 1rem; }
+.refresh { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .75rem; }
 .heading { display: flex; gap: 1rem; align-items: center; }
 .heading img { width: 32px; height: 32px; }
 .heading p { margin: 0; }

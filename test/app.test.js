@@ -1096,8 +1096,14 @@ test('items whose status stays the same are checked less often, until something 
   assert.equal(asked.length, 1);
   assert.equal(minutes(), 20); // still quiet
 
+  // The button does the same, and reads the list of own orders too
+  await pilot.send('/api/orders/refresh', { method: 'POST' });
+  assert.equal(asked.length, 1);
+  db.exec('UPDATE market_books SET read_at = read_at - 360000');
+  assert.equal((await pilot.send('/api/orders/refresh', { method: 'POST' })).status, 200);
+  assert.deepEqual([asked.length, minutes()], [2, 40]);
   repriced = true;
-  await orders.sync(1); // reads the list of own orders now
+  await pilot.send('/api/orders/refresh', { method: 'POST' });
   assert.equal(minutes(), 5);
 });
 

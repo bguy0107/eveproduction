@@ -204,6 +204,7 @@ export function createOrderSync({ db, esi, accounts, names, log = console.log })
     await readLists(userId);
     if (userId !== null) wake(userId);
     await compareAll(userId);
+    return pausedUntil <= Date.now(); // whether EVE answered
   } };
 }
 

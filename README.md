@@ -260,7 +260,7 @@ Each order is compared with everyone else's orders for the same item at the same
 - **How often it checks:** an item is checked every 5 minutes, which is as often as EVE updates prices. Once its status (best, tied, or
   beaten) has stayed the same for more than 2 checks, the wait doubles with every check, up to an hour. A new status, a new order, or
   another price on yours brings it back to 5 minutes. So after a quiet spell, an undercut can take up to an hour to show. Opening the
-  page checks everything older than 5 minutes right away.
+  page, or pressing "Refresh all orders", checks everything older than 5 minutes right away. EVE has nothing newer before that.
 - **Your own orders:** EVE updates that list every 20 minutes, so a new order can take that long to show. One that sold out or was
   cancelled leaves the page at the item's next check, or when EVE drops it from the list.
 

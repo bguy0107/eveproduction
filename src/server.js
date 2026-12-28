@@ -340,6 +340,12 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     res.json({ ...dashboard(db, staticData(), market(), owners, Date.now(), days), problems: { wallets: problems(WALLETS), orders: problems(ORDERS) } });
   });
 
+  // Everything older than EVE's own 5 minutes, and the list of own orders. Asking for more would get the same answers.
+  api.post('/orders/refresh', async (req, res) => {
+    if (!config.demo && !await orders.sync(req.user.id)) throw new HttpError(503, 'EVE’s market isn’t available right now. Try again in a few minutes.');
+    res.json({ ok: true });
+  });
+
   api.get('/contracts/:id', (req, res) => {
     const { data, calculator } = context(req);
     const contract = contractDetails(db, data, visibleOwners(req.user.id), Number(req.params.id), calculator.jitaPrice);
