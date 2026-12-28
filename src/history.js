@@ -18,7 +18,7 @@ const LAST_TRADE_DAYS = 14;
 const USUAL_DAYS = 30;
 const USUAL_MIN_TRADES = 5;
 // A day further from the usual price than this many times is taken for a stray sale.
-const STRAY_FACTOR = 2;
+export const STRAY_FACTOR = 2;
 
 // EVE Ref's newest files are still being filled in. EVE's own API covers those days.
 const ARCHIVE_SETTLE_DAYS = 2;
@@ -108,7 +108,7 @@ export function compare(db, typeIds, period, now, end = lastPublishedDay(now)) {
 }
 
 // An asking price this many times the usual price isn't what the item is worth. Often it is a lone order with a typo.
-const STRAY_ASK_FACTOR = 10;
+export const STRAY_ASK_FACTOR = 10;
 
 export const median = (numbers) => {
   const sorted = [...numbers].sort((a, b) => a - b);

@@ -128,7 +128,7 @@ td progress { display: block; width: 8rem; height: .35rem; margin-top: .3rem; ac
 .heading p { margin: 0; }
 .name, .moves { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem 1.25rem; }
 .name h1 { margin: 0; }
-.moves { min-height: 1.5rem; color: var(--quiet); font-variant-numeric: tabular-nums; }
+.moves { color: var(--quiet); font-variant-numeric: tabular-nums; }
 .moves strong { font-weight: 600; }
 .moves strong:not(.bad) { color: var(--text); }
 .breakdown { max-width: 48rem; margin: 1.25rem 0; }

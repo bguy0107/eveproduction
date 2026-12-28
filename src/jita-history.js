@@ -1,6 +1,8 @@
 import { transaction } from './db.js';
 import { createOrderBook, JITA_4_4, THE_FORGE } from './market.js';
-import { createArchiveReader, lastPublishedDay, median, PERIODS, toDate, writeSlowly } from './history.js';
+import {
+  createArchiveReader, lastPublishedDay, median, PERIODS, STRAY_ASK_FACTOR, STRAY_FACTOR, toDate, tradeReader, writeSlowly,
+} from './history.js';
 import { salesByDay } from './jita-sales.js';
 
 const DAY_MS = 24 * 3600_000;
@@ -137,4 +139,37 @@ export function jitaItem(db, typeId, now, wanted = 0) {
     }),
     loading: read.filter((day) => day > end - wanted).length < wanted * 0.95,
   };
+}
+
+const USUAL_DAYS = 30;
+
+/**
+ * How far the lowest sell price in Jita 4-4 moved over each period, in percent, or null when that can't be told.
+ *
+ * An asking price says little when it is the only one left and nobody would pay it. So a price only counts when it is
+ * close to the middle one of the month around it, and not far above what people really pay in The Forge. A price that
+ * really moved is told from such an order by the last three days being close to it too.
+ */
+export function jitaChanges(db, typeId, periods, sellNow, now) {
+  const sells = db.prepare('SELECT day, sell FROM jita_days WHERE type_id = ? AND sell IS NOT NULL AND day >= ? ORDER BY day DESC')
+    .all(typeId, Math.floor(now / DAY_MS) - Math.max(...periods) - USUAL_DAYS);
+  const trades = tradeReader(db, now);
+  const traded = trades.newestDay(typeId);
+  const paid = traded && trades.month(typeId, traded);
+  const most = paid ? median(paid.map((r) => r.average)) * STRAY_ASK_FACTOR : Infinity;
+
+  const near = (a, b) => a >= b / STRAY_FACTOR && a <= b * STRAY_FACTOR;
+  const settled = sells.length >= 3 && sells.slice(0, 3).every((r) => near(r.sell, sellNow));
+  const counts = (price, day) => {
+    const around = sells.filter((r) => Math.abs(r.day - day) <= USUAL_DAYS / 2).map((r) => r.sell);
+    return price <= most && around.length > 0 && (near(price, median(around)) || (settled && near(price, sellNow)));
+  };
+  const today = Math.floor(now / DAY_MS);
+  const known = sellNow && counts(sellNow, today);
+  return periods.map((period) => {
+    // Prices are from the end of a day, so this is the one read closest to that many days ago.
+    const day = Math.round(now / DAY_MS - period) - 1;
+    const then = known && [day, day - 1, day + 1].map((d) => sells.find((r) => r.day === d)).find((r) => r && counts(r.sell, r.day));
+    return { period, changePct: then ? (sellNow / then.sell - 1) * 100 : null };
+  });
 }

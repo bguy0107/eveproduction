@@ -10,7 +10,7 @@ import { bestBlueprints, blueprintPlaces, blueprintRows, isListed, itemRows, rea
 import {
   archiveProgress, availablePeriods, closestPeriod, compare, createBuildableTrades, historyPending, overpriced, PERIODS, priceChanges, tradeReader, typesToFollow,
 } from './history.js';
-import { JITA_DAYS, jitaItem } from './jita-history.js';
+import { jitaChanges, JITA_DAYS, jitaItem } from './jita-history.js';
 import { NotAllowedError } from './accounts.js';
 import { loginScopes } from './sso.js';
 import { JOBS, jobRows, jobWaits } from './jobs.js';
@@ -284,7 +284,7 @@ export function createServer({ db, config, sso, accounts, sync, jobs, contracts,
   });
 
   api.get('/items/:typeId', (req, res) => {
-    const { data, holdings, calculator } = context(req);
+    const { data, prices, holdings, calculator } = context(req);
     const typeId = Number(req.params.typeId);
     const recipe = data.recipeByProduct.get(typeId);
     if (!recipe && !isListed(data.types.get(typeId))) throw new HttpError(404, 'There is no page for this item.');
@@ -292,13 +292,14 @@ export function createServer({ db, config, sso, accounts, sync, jobs, contracts,
     const stock = new Map();
     for (const a of holdings.assets) stock.set(a.type_id, (stock.get(a.type_id) ?? 0) + a.quantity);
     const name = (id) => data.types.get(id)?.name ?? `Type ${id}`;
+    const changes = jitaChanges(db, typeId, HEADLINE_PERIODS, prices.prices.get(typeId)?.sell, Date.now());
     if (!result || result.blueprint.source === 'none') {
-      return res.json({ kind: null, name: name(typeId), held: stock.get(typeId) ?? 0, ...calculator.jitaPrice(typeId) });
+      return res.json({ kind: null, name: name(typeId), changes, held: stock.get(typeId) ?? 0, ...calculator.jitaPrice(typeId) });
     }
     const locationName = db.prepare('SELECT name FROM locations WHERE id = ?');
     const volumes = result.materials.map((m) => data.types.get(m.typeId)?.volume ?? null);
     res.json({
-      ...result, name: name(typeId), held: stock.get(typeId) ?? 0,
+      ...result, name: name(typeId), changes, held: stock.get(typeId) ?? 0,
       facility: calculator.facilities[result.kind],
       materialVolume: volumes.includes(null) ? null : result.materials.reduce((sum, m, i) => sum + m.quantity * volumes[i], 0),
       blueprints: blueprintPlaces(data, holdings.blueprints, typeId)
@@ -316,12 +317,7 @@ export function createServer({ db, config, sso, accounts, sync, jobs, contracts,
     try {
       const item = await history.item(typeId);
       const filling = config.historyDays ? Math.min(JITA_DAYS, config.jitaKeepDays) : 0;
-      const now = Date.now();
-      const trades = tradeReader(db, now);
-      // Worked out like the value change on Assets, so both pages give the same figure.
-      const changes = HEADLINE_PERIODS.map((period) =>
-        ({ period, changePct: priceChanges(db, [typeId], period, now, market().prices, trades).get(typeId) ?? null }));
-      res.json({ ...item, changes, jita: jitaItem(db, typeId, now, filling) });
+      res.json({ ...item, jita: jitaItem(db, typeId, Date.now(), filling) });
     } catch (err) {
       console.error(`Market history failed for type ${typeId}: ${err.message}`);
       throw new HttpError(503, 'EVE’s market history isn’t available right now. Try again in a few minutes.');

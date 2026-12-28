@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { openDb } from '../src/db.js';
 import { saveHistory, toDate, toDay } from '../src/history.js';
-import { dropOldJitaDays, importJitaDays, jitaItem, missingJitaDays, parseOrders, saveJitaDays } from '../src/jita-history.js';
+import { dropOldJitaDays, importJitaDays, jitaChanges, jitaItem, missingJitaDays, parseOrders, saveJitaDays } from '../src/jita-history.js';
 import { createSalesTracker, saveSales } from '../src/jita-sales.js';
 
 const NOW = Date.parse('2026-12-27T12:00:00Z');
@@ -120,4 +120,35 @@ test('nothing is deleted unless a limit is set', async () => {
   assert.deepEqual(left(), [2, 2]);
   await dropOldJitaDays(db, 365, NOW, 0);
   assert.deepEqual(left(), [1, 1]);
+});
+
+/** The changes over 3, 7 and 30 days, given the daily sell prices, newest first. */
+async function changes(sells, sellNow, paid) {
+  const db = openDb(':memory:');
+  await saveJitaDays(db, sells.map((sell, n) => ({ day: END - n, rows: [{ typeId: 1, sell, buy: null }] })), 0);
+  if (paid) saveHistory(db, 1, sells.map((_, n) => ({ date: toDate(END - n), average: paid, highest: paid, lowest: paid, volume: 9 })), NOW, 0);
+  return jitaChanges(db, 1, [3, 7, 30], sellNow, NOW).map((c) => c.changePct === null ? null : Math.round(c.changePct));
+}
+const month = (sell) => Array.from({ length: 40 }, () => sell);
+
+test('changes compare the Jita price now with the ones 3, 7 and 30 days ago', async () => {
+  // The price at the end of the 24th is the closest to three days before noon on the 27th
+  const sells = month(100);
+  sells[3 - 1] = 80;
+  sells[3] = 80;
+  sells[7 - 1] = 125;
+  sells[7] = 125;
+  assert.deepEqual(await changes(sells, 100), [25, -20, 0]);
+});
+
+test('a silly asking price does not count, but a price that really moved does', async () => {
+  const gap = month(100);
+  gap[2] = gap[3] = 9000;
+  gap[30] = null;
+  assert.deepEqual(await changes(gap, 100), [0, 0, 0]); // the day next to it is used
+  assert.deepEqual(await changes(month(100), 9000), [null, null, null]);
+  assert.deepEqual(await changes(month(435_000), 435_000, 343), [null, null, null]); // the only order, for weeks
+  assert.deepEqual(await changes([300, 300, 300, 300, 300, ...month(100)], 300), [0, 200, 200]);
+  assert.deepEqual(await changes(month(100), undefined), [null, null, null]);
+  assert.deepEqual(await changes([], 100), [null, null, null]);
 });

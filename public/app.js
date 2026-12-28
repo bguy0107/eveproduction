@@ -862,9 +862,8 @@ async function showContract(id) {
 /**
  * Price and sales history for the open item. Loads on its own, so the costs show at once.
  * units: what one job makes, for items that can be built
- * onChanges: gets the price changes for next to the item's name, or none if they can't be read
  */
-function historySection(typeId, units, onChanges) {
+function historySection(typeId, units) {
   const title = () => h('h2', {}, 'Market history');
   const section = h('section', { class: 'history' }, title(), h('p', { class: 'quiet small' }, 'Loading…'));
   const count = (n) => (n >= 1e6 ? short : whole).format(n);
@@ -873,8 +872,7 @@ function historySection(typeId, units, onChanges) {
     h('thead', {}, cells('th', heads)), h('tbody', {}, rows.map((r) => cells('td', r)))));
   const onRecord = (p) => p.days < p.period * 0.95 && h('div', { class: 'quiet small' }, `Only ${p.days} days on record`);
 
-  api(`/history/${typeId}`).then(({ days, periods, lastDay, jita, changes }) => {
-    onChanges(changes);
+  api(`/history/${typeId}`).then(({ days, periods, lastDay, jita }) => {
     if (!days.length && !jita.days.length) {
       return fill(section, title(), h('p', { class: 'quiet small' }, jita.loading
         ? 'No trades on record in The Forge. Jita prices are still loading.' : 'No trades on record in The Forge, and no orders in Jita IV-4.'));
@@ -934,10 +932,7 @@ function historySection(typeId, units, onChanges) {
         h('p', { class: 'quiet small' }, 'From 30 days up, the price change compares the last 7 days with the average for that period.'),
       ] : h('p', { class: 'quiet small' }, 'No trades on record in The Forge.'));
     drawChart(Math.min(90, charted.at(-1)[0]));
-  }).catch((err) => {
-    onChanges([]);
-    if (me) fill(section, title(), h('p', { class: 'bad small' }, err.message));
-  })
+  }).catch((err) => { if (me) fill(section, title(), h('p', { class: 'bad small' }, err.message)); })
     .finally(() => { if (section.isConnected) returnToPlace(); });
   return section;
 }
@@ -1003,10 +998,10 @@ function blueprintList(prints) {
       h('td', {}, b.me), h('td', {}, b.te))))));
 }
 
-/** How the price moved over a few periods, for next to the item's name. */
+/** How the Jita price moved over a few periods, for next to the item's name. */
 const priceMoves = (changes) => changes.map(({ period, changePct }) => h('span', {
-  title: changePct === null ? 'Not enough sales on record for this period'
-    : `Average price in The Forge now, against ${periodName(period)} ago. Stray sales are ignored, as on the Assets page.`,
+  title: changePct === null ? 'No dependable Jita sell price for now or for back then'
+    : `Lowest sell price in Jita IV-4 now, against ${periodName(period)} ago`,
 }, `${periodName(period)} `, h('strong', { class: changePct < 0 && 'bad' }, percent(changePct))));
 
 async function showItem(typeId, asked) {
@@ -1022,16 +1017,16 @@ async function showItem(typeId, asked) {
   }
   setTitle(d.name, `${d.name} · ${ITEM_TAB}`);
   const job = d.kind && `${d.kind === 'reaction' ? 'Reaction' : `ME ${d.me}`}, ${d.runs} run${d.runs > 1 ? 's' : ''}, makes ${whole.format(d.units)}`;
-  const moves = h('div', { class: 'moves' });
   fill(main, backLink(),
     h('div', { class: 'heading' }, icon(typeId),
-      h('div', {}, h('div', { class: 'name' }, h('h1', {}, d.name), moves), h('p', { class: 'quiet small' }, job ?? 'Can’t be built'))),
+      h('div', {}, h('div', { class: 'name' }, h('h1', {}, d.name),
+        h('div', { class: 'moves' }, h('span', {}, 'Jita'), priceMoves(d.changes))), h('p', { class: 'quiet small' }, job ?? 'Can’t be built'))),
     d.kind ? buildBreakdown(d, whose) : sumList([
       d.estimate ? ['Average price across EVE (none for sale in Jita)', isk(d.jita)] : ['Jita sell price', isk(d.sell)],
       ['Jita buy price', isk(d.buy)],
       ['You have', whole.format(d.held)],
     ]),
-    historySection(typeId, d.units, (changes) => fill(moves, priceMoves(changes))));
+    historySection(typeId, d.units));
 }
 
 // ---- Settings ----
