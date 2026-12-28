@@ -3,8 +3,6 @@ import { CHARACTER_ORDERS_SCOPE, CORPORATION_ORDERS_SCOPE, STRUCTURE_MARKETS_SCO
 import { isListed } from './inventory.js';
 import { FIRST_STRUCTURE_ID } from './names.js';
 import { createReader, noteRead } from './reads.js';
-import { THE_FORGE } from './market.js';
-import { compare } from './history.js';
 
 export const ORDERS = { table: 'order_reads', noun: 'market orders', role: 'Accountant, Trader or Director',
   characterScope: CHARACTER_ORDERS_SCOPE, corporationScope: CORPORATION_ORDERS_SCOPE };
@@ -30,9 +28,8 @@ const AT_ONCE = 10;
 // An order missing from its market this long after it was placed has sold out or was cancelled.
 const SETTLED_MS = 10 * MINUTE;
 
-// When the orders ahead add up to no more than this share of what sells in a day, they will probably be gone soon.
-const FEW_AHEAD_SHARE = 0.1;
-const SALES_DAYS = 30;
+// The order in front is small when none of the best-priced orders, this many with itself, has fewer units.
+const TOP_ORDERS = 5;
 
 const marks = (list) => list.map(() => '?').join();
 
@@ -69,7 +66,7 @@ function describeOrder(o) {
   const issuedAt = Date.parse(o.issued);
   return { id: o.order_id, typeId: o.type_id, buy: Boolean(o.is_buy_order), forCorporation: Boolean(o.is_corporation),
     issuerId: o.issued_by ?? null, price: o.price, left: o.volume_remain, total: o.volume_total, min: o.min_volume ?? 1, range: o.range,
-    locationId: o.location_id, regionId: o.region_id, issuedAt, expiresAt: issuedAt + o.duration * 86_400_000 };
+    locationId: o.location_id, issuedAt, expiresAt: issuedAt + o.duration * 86_400_000 };
 }
 
 /** How long to leave an item alone after this many checks in a row without a change: 5 minutes at first, then twice as long each time, up to an hour. */
@@ -220,7 +217,7 @@ export function createOrderSync({ db, esi, accounts, names, log = console.log })
  * state: best, tied, beaten, gone (not on the market any more), pending (not compared yet) or hidden (EVE won't show this market)
  */
 export function compareOrder(order, book, mine, now) {
-  const nothing = { rival: null, ahead: 0, unitsAhead: 0, price: order.price, left: order.left };
+  const nothing = { rival: null, ahead: 0, unitsAhead: 0, smallFront: null, price: order.price, left: order.left };
   if (book && !book.orders) return { ...nothing, state: 'hidden' };
   const listed = book?.orders.find((o) => o.id === order.id);
   // Checked before the age of the prices, because an order that left never comes back.
@@ -229,11 +226,23 @@ export function compareOrder(order, book, mine, now) {
   // The market is up to 15 minutes fresher than EVE's list of someone's own orders.
   const { price, left } = listed ?? order;
   // An order that only takes large amounts doesn't compete for smaller sales.
-  const rivals = book.orders.filter((o) => o.buy === order.buy && !mine.has(o.id) && (!o.buy || o.min <= Math.max(1, order.min)));
+  const competing = book.orders.filter((o) => o.buy === order.buy && (!o.buy || o.min <= Math.max(1, order.min)));
+  const rivals = competing.filter((o) => !mine.has(o.id));
   const better = rivals.filter((o) => order.buy ? o.price > price : o.price < price);
   const rival = rivals.length ? rivals.reduce((best, o) => (order.buy ? o.price > best : o.price < best) ? o.price : best, rivals[0].price) : null;
   return { state: better.length ? 'beaten' : rival === price ? 'tied' : 'best', rival, ahead: better.length,
-    unitsAhead: better.reduce((sum, o) => sum + o.left, 0), price, left };
+    unitsAhead: better.reduce((sum, o) => sum + o.left, 0),
+    smallFront: better.length ? smallFront(listed ? competing : [...competing, { ...order, price, left }]) : null, price, left };
+}
+
+/**
+ * Whether the best-priced of these orders has no more units left than each of the next ones, so it may sell out soon.
+ * Gives { left, next: [units in each of the next orders] }, or null when it isn't that small. Someone's own orders count among the next ones.
+ */
+export function smallFront(orders) {
+  // At the same price, the older order goes first.
+  const [front, ...next] = [...orders].sort((a, b) => (a.buy ? b.price - a.price : a.price - b.price) || a.id - b.id).slice(0, TOP_ORDERS).map((o) => o.left);
+  return next.length && next.every((left) => front <= left) ? { left: front, next } : null;
 }
 
 /**
@@ -279,24 +288,13 @@ export const comparedOrders = (db, owners, visible, now) => leaveOutCovered(open
 /** The items these orders are buying, at any station. */
 export const itemsBuying = (orders) => new Set(orders.filter((o) => o.buy).map((o) => o.typeId));
 
-/**
- * For an order with only a few units ahead of it: what the item sells in a day. Null for all others, and outside The Forge,
- * the only region whose sales the app knows.
- */
-export function fewAhead(order, dailySales) {
-  if (order.state !== 'beaten' || order.regionId !== THE_FORGE || !dailySales) return null;
-  return order.unitsAhead <= dailySales * FEW_AHEAD_SHARE ? { dailySales } : null;
-}
-
 /** What the page lists, with names. */
 export function orderRows(db, { types, systems }, owners, visible, now) {
   const placeName = db.prepare('SELECT name FROM locations WHERE id = ?');
   const personName = db.prepare('SELECT name FROM character_names WHERE id = ?');
-  const orders = comparedOrders(db, owners, visible, now);
-  const sales = compare(db, [...new Set(orders.filter((o) => o.state === 'beaten').map((o) => o.typeId))], SALES_DAYS, now);
-  return orders.map(({ locationId, issuerId, ...o }) => {
+  return comparedOrders(db, owners, visible, now).map(({ locationId, issuerId, ...o }) => {
     const type = types.get(o.typeId);
-    return { ...o, locationId, fewAhead: fewAhead(o, sales.get(o.typeId)?.dailyVolume), name: type?.name ?? `Type ${o.typeId}`, group: type?.group ?? null, hasPage: isListed(type), blueprint: type?.categoryId === 9,
+    return { ...o, locationId, name: type?.name ?? `Type ${o.typeId}`, group: type?.group ?? null, hasPage: isListed(type), blueprint: type?.categoryId === 9,
       location: placeName.get(locationId)?.name ?? systems.get(locationId)?.name ?? null, issuer: issuerId && (personName.get(issuerId)?.name ?? null) };
   });
 }
