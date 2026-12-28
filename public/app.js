@@ -354,7 +354,8 @@ const priceTimer = timer('Prices refresh');
 const assetTimer = timer('Assets refresh');
 assetTimer.el.tabIndex = 0;
 assetTimer.el.setAttribute('aria-describedby', 'hover-card');
-const readTimers = { jobs: timer('Jobs refresh'), contracts: timer('Contracts refresh'), orders: timer('Market orders refresh'), dashboard: timer('Wallets refresh') };
+// Market orders have none, because the prices of each item run out at their own moment.
+const readTimers = { jobs: timer('Jobs refresh'), contracts: timer('Contracts refresh'), dashboard: timer('Wallets refresh') };
 const eveTimer = timer('EVE time');
 
 const LOADS = {
@@ -420,9 +421,9 @@ function drawTimers() {
   if (clock.prices !== null) priceTimer.value.textContent = countdown(clock.prices);
   const readAt = pageRead();
   const readTimer = readTimers[READ_FOR[clock.page]];
-  if (readAt !== null) readTimer.value.textContent = countdown(readAt);
+  if (readAt !== null && readTimer) readTimer.value.textContent = countdown(readAt);
   const parts = visible([
-    readAt !== null && readTimer.el,
+    readAt !== null && readTimer?.el,
     next && assetTimer.el,
     clock.prices !== null && priceTimer.el,
     eveTimer.el,
@@ -1149,7 +1150,8 @@ async function showOrders() {
         orderFilter.state, (v) => { orderFilter.state = v; refilter(); }),
       gameCharacterSelect()),
     total, grid.box,
-    h('p', { class: 'quiet small' }, 'Only orders placed at the same station count, so a buy order from a nearby system that also reaches it doesn’t. Your own orders don’t compete with each other. Of several for the same item, only the one with your best price is listed, and none once that is the lowest sell or highest buy. Pick the status Best price to see those too. The ISK totals count them all. Buy orders with a higher minimum amount than yours are left out. EVE updates market prices every 5 minutes, and the app looks for newer ones once a minute, so what you see can be 5 to 6 minutes behind the game. EVE can take 20 minutes to list an order you just placed.'),
+    h('p', { class: 'quiet small' }, 'Only orders placed at the same station count, so a buy order from a nearby system that also reaches it doesn’t. Your own orders don’t compete with each other. Of several for the same item, only the one with your best price is listed, and none once that is the lowest sell or highest buy. Pick the status Best price to see those too. The ISK totals count them all. Buy orders with a higher minimum amount than yours are left out.'),
+    h('p', { class: 'quiet small' }, 'Each item is refreshed on its own, about every 5 minutes, because that is how long EVE keeps giving the same prices for it. The app checks once a minute which items are due, so rows change at different moments, and a price can be 5 to 6 minutes behind the game. EVE updates the list of your own orders every 20 minutes, so a new order can take that long to show.'),
     !me.corporations.length && h('p', { class: 'quiet small' }, 'Corporation orders show here once a Director or the CEO connects the corporation, or a director approves you. ', h('a', { href: '#characters' }, 'Go to Characters')));
 }
 
