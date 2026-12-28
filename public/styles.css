@@ -70,7 +70,7 @@ main { flex: 1; min-width: 0; padding: 1.5rem; max-width: 1360px; margin: 0 auto
 .button:hover, button:hover { border-color: var(--quiet); }
 .primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
 button:disabled { opacity: .6; cursor: default; }
-input, select { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: .45rem .6rem; min-width: 0; }
+input, select, textarea { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: .45rem .6rem; min-width: 0; }
 input[type=checkbox] { accent-color: var(--accent); width: 1.05rem; height: 1.05rem; margin: 0; }
 
 .filters { display: flex; flex-wrap: wrap; gap: .6rem; margin: 1rem 0; align-items: center; }
@@ -129,6 +129,19 @@ td progress { display: block; width: 8rem; height: .35rem; margin-top: .3rem; ac
 .person img { width: 40px; height: 40px; border-radius: 50%; background: var(--ground); }
 .person .end { margin-left: auto; }
 .actions { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 1rem; align-items: center; }
+
+textarea { width: 100%; resize: vertical; }
+form.panel .fields { margin-top: 1rem; }
+.courier-result .top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .5rem 1rem; margin-bottom: .6rem; }
+.caution { margin: 0 0 .75rem; padding: .6rem .9rem; border-left: 4px solid var(--warn); background: color-mix(in srgb, var(--warn) 14%, var(--panel)); }
+.caution ul { margin: .25rem 0 0; padding-left: 1.25rem; }
+.contract-fields th { color: var(--quiet); font-weight: 550; }
+.contract-fields td { text-align: left; }
+.contract-fields td:last-child { text-align: right; height: 3rem; }
+.contract-fields tr + tr th { border-top: 1px solid var(--line); }
+.contract-fields button { padding: .15rem .6rem; }
+.courier-result h2 { margin-top: 1.5rem; }
+.courier-result .top h2 { margin: 0; }
 
 .back { display: inline-block; margin-bottom: 1rem; text-decoration: none; }
 .back:hover { text-decoration: underline; }

@@ -15,6 +15,7 @@ import { loadStaticData } from '../src/sde.js';
 import { seedSampleMarket } from '../src/demo.js';
 import { createJobSync } from '../src/jobs.js';
 import { createContractSync } from '../src/contracts.js';
+import { createCourier } from '../src/courier.js';
 import { createNames } from '../src/names.js';
 import { createBlueprintOffers } from '../src/blueprint-sales.js';
 import { saveCopies } from '../src/blueprint-copies.js';
@@ -100,7 +101,7 @@ function fakeEve(path, init) {
   return json({ error: `no fake for ${route}` }, {}, 404);
 }
 
-async function startApp(t, overrides = {}, eve = fakeEve) {
+async function startApp(t, overrides = {}, eve = fakeEve, courier = createCourier({ janiceKey: '' })) {
   const db = openDb(':memory:');
   seedSampleMarket(db);
   const esi = createEsi({ contact: '', fetch: async (...a) => eve(...a), wait: async () => {} });
@@ -123,7 +124,7 @@ async function startApp(t, overrides = {}, eve = fakeEve) {
   const sync = createSync({ db, esi, accounts, names, progress, minIntervalMs: 3600_000, log: () => {} });
   const data = loadStaticData(db);
   const schedule = createSchedule();
-  const server = createServer({ db, config: { baseUrl: 'http://localhost', demo: false }, sso, accounts, sync, jobs, contracts, blueprintOffers: createBlueprintOffers({ db, esi, names }), schedule, progress, getStaticData: () => data })
+  const server = createServer({ db, config: { baseUrl: 'http://localhost', demo: false }, sso, accounts, sync, jobs, contracts, blueprintOffers: createBlueprintOffers({ db, esi, names }), courier, schedule, progress, getStaticData: () => data })
     .listen(0);
   await new Promise((resolve) => server.once('listening', resolve));
   t.after(() => server.close());
@@ -866,4 +867,37 @@ test('a database from before hangars were kept reads corporation assets again', 
   db = openDb(file);
   assert.equal(db.prepare('SELECT sync_after FROM corporations').get().sync_after, 99);
   db.close();
+});
+
+test('the shipping calculator checks the systems, and keeps the volume when PushX refuses', async (t) => {
+  const none = (await startApp(t)).browser();
+  await none.signIn('2-basic');
+  assert.deepEqual(await none.get('/courier'), { ready: false });
+
+  let refuse = false;
+  const quoted = [];
+  const courier = createCourier({ janiceKey: 'k', fetch: async (url, init) => {
+    if (init.method === 'POST') {
+      return new Response(JSON.stringify({ failures: '', totalPackagedVolume: 2500, immediatePrices: { totalSellPrice: 720_000 },
+        items: init.body === 'junk' ? [] : [{ amount: 1, totalPackagedVolume: 2500, itemType: { eid: 587, name: 'Rifter' }, immediatePrices: { sellPrice: 720_000, sellPriceTotal: 720_000 } }] }));
+    }
+    quoted.push(new URL(url).searchParams.get('startSystemName'));
+    return new Response(JSON.stringify(refuse ? { PriceError: 'Too far.' } : { PriceNormal: 5e6, PriceRush: 0, IssueToCorp: 'Push Industries' }));
+  } });
+  const { browser } = await startApp(t, {}, fakeEve, courier);
+  const ask = async (who, body) => {
+    const res = await who.send('/api/courier', { method: 'POST', body: JSON.stringify(body) });
+    return { status: res.status, ...await res.json() };
+  };
+  assert.equal((await ask(browser(), { items: 'Rifter', from: 'Jita', to: 'Tama' })).status, 401);
+  const pilot = browser();
+  await pilot.signIn('2-basic');
+  const good = await ask(pilot, { items: 'Rifter\t1\n'.repeat(5000), from: ' jita', to: 'TAMA' });
+  assert.deepEqual([good.status, good.from, good.to, good.volume, good.collateral, good.quote.normal.reward, good.quote.rush], [200, 'Jita', 'Tama', 2500, 720_000, 5e6, null]);
+  assert.match((await ask(pilot, { items: 'Rifter', from: 'Jita', to: 'Nowhere' })).error, /no system called “Nowhere”/);
+  assert.equal((await ask(pilot, { items: 'junk', from: 'Jita', to: 'Tama' })).status, 400);
+  assert.deepEqual(quoted, ['Jita']);
+  refuse = true;
+  const refused = await ask(pilot, { items: 'Rifter', from: 'Jita', to: 'Tama' });
+  assert.deepEqual([refused.status, refused.volume, refused.quote, refused.quoteError], [200, 2500, null, 'PushX can’t take this: Too far.']);
 });

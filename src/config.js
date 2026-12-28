@@ -23,6 +23,7 @@ export function loadConfig({ demo = false } = {}) {
     clientSecret: env.EVE_CLIENT_SECRET || '',
     appSecret: env.APP_SECRET || '',
     contact: env.ESI_CONTACT || '',
+    janiceKey: (env.JANICE_API_KEY || '').trim(),
     allowedCorporations: (env.ALLOWED_CORPORATION_IDS || '')
       .split(',').map((s) => Number(s.trim())).filter(Boolean),
     // Orders are cached for 5 minutes and assets for an hour on EVE's side, so

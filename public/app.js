@@ -4,7 +4,7 @@ const main = document.querySelector('#main');
 const header = document.querySelector('#header');
 const menu = document.querySelector('#menu');
 
-const MENU_PAGES = { assets: 'Assets', blueprints: 'What To Build', jobs: 'Jobs', contracts: 'Contracts', shipping: 'Ready To Sell' };
+const MENU_PAGES = { assets: 'Assets', blueprints: 'What To Build', jobs: 'Jobs', contracts: 'Contracts', shipping: 'Ready To Sell', courier: 'Shipping Calculator' };
 const BANNER_PAGES = { settings: 'Settings', characters: 'Characters' };
 const PAGES = { ...MENU_PAGES, ...BANNER_PAGES };
 const ITEM_TAB = 'Item Details';
@@ -143,7 +143,7 @@ async function show() {
       setTimeout(() => { if (me && !me.ready) show(); }, 10_000);
       return;
     }
-    await { assets: showAssets, blueprints: showBlueprints, settings: showSettings, characters: showCharacters, jobs: showJobs, contracts: showContracts, shipping: showShipping, contract: () => showContract(id), item: () => showItem(id, whose) }[page]();
+    await { assets: showAssets, blueprints: showBlueprints, settings: showSettings, characters: showCharacters, jobs: showJobs, contracts: showContracts, shipping: showShipping, courier: showCourier, contract: () => showContract(id), item: () => showItem(id, whose) }[page]();
     returnToPlace();
   } catch (err) {
     if (me && mine === opened) fill(main, h('div', { class: 'empty', role: 'alert' }, err.message));
@@ -355,6 +355,13 @@ const select = (label, options, value, onchange) => {
     options.map(([v, text]) => h('option', { value: v }, text)));
   el.value = value;
   return el;
+};
+
+/** Fills a datalist with the systems whose name starts with what someone types. */
+const suggestSystems = (list) => async (e) => {
+  if (e.target.value.length < 2) return;
+  const names = await api(`/systems?q=${encodeURIComponent(e.target.value)}`).catch(() => []);
+  fill(list, ...names.map((n) => h('option', { value: n })));
 };
 
 /** A sortable, filterable table. columns: { key, label, cell(row), value(row) }. rising: starts with the lowest value */
@@ -918,6 +925,109 @@ async function showShipping() {
         ]);
 }
 
+// ---- Shipping Calculator ----
+
+// Kept while the app is open, so looking at another page doesn't lose a long list
+const cargo = { items: '', from: '', to: '', result: null, service: 'normal' };
+
+/** Browsers only offer the clipboard on https and localhost, so a VM's plain address needs the old way. */
+async function copyText(text) {
+  if (navigator.clipboard) return navigator.clipboard.writeText(text);
+  const box = h('textarea', { value: text, class: 'unseen' });
+  const before = document.activeElement;
+  document.body.append(box);
+  box.select();
+  const done = document.execCommand('copy');
+  box.remove();
+  before?.focus();
+  if (!done) throw new Error('refused');
+}
+
+const copyButton = (label, text) => h('button', { type: 'button', class: 'small', 'aria-label': `Copy ${label}`, onclick: async (e) => {
+  const button = e.currentTarget;
+  try { await copyText(text); button.textContent = 'Copied'; } catch { button.textContent = 'Couldn’t copy'; }
+  setTimeout(() => { button.textContent = 'Copy'; }, 1500);
+} }, 'Copy');
+
+/** Everything to fill in for the courier contract, in the order the game asks for it. */
+function contractFields({ from, to, volume, collateral, quote }) {
+  const picked = quote[cargo.service] ?? quote.normal;
+  const money = (n) => `${whole.format(n)} ISK`;
+  const row = (label, value, copy) => h('tr', {}, h('th', { scope: 'row' }, label), h('td', {}, value), h('td', {}, copy !== undefined && copyButton(label, String(copy))));
+  return h('div', { class: 'scroll contract-fields' }, h('table', {}, h('tbody', {},
+    row('Contract type', 'Courier'),
+    row('Availability', 'Private'),
+    row('Issue to', quote.issueTo, quote.issueTo),
+    row('Pickup', `A station in ${from}`),
+    row('Ship to', `A station in ${to}`),
+    row('Reward', money(picked.reward), picked.reward),
+    row('Collateral', money(collateral), collateral),
+    row('Expiration', picked.expires ?? '–'),
+    row('Days to complete', picked.days ?? '–'),
+    row('Volume', cubic(volume)))));
+}
+
+function courierResult(r) {
+  const { quote } = r;
+  const plural = r.unpriced > 1;
+  const fields = h('div');
+  const draw = () => fill(fields, contractFields(r));
+  if (quote) draw();
+  const services = quote && ['normal', 'rush'].filter((key) => quote[key])
+    .map((key) => [key, `${key === 'rush' ? 'Rush' : 'Normal'}: ${whole.format(quote[key].reward)} ISK`]);
+  return [
+    h('p', { class: 'total' }, h('strong', {}, cubic(r.volume)), ', worth ', h('strong', {}, `${whole.format(r.collateral)} ISK`), ' at Jita sell prices'),
+    r.unread.length > 0 && h('div', { class: 'caution', role: 'alert' }, h('strong', {}, 'Janice couldn’t read these lines, so they aren’t counted:'),
+      h('ul', {}, r.unread.map((line) => h('li', {}, line)))),
+    r.unpriced > 0 && h('div', { class: 'caution', role: 'alert' }, `${whole.format(r.unpriced)} item${plural ? 's have' : ' has'} no Jita sell price, so the collateral doesn’t cover ${plural ? 'them' : 'it'}. A higher collateral can cost more to ship.`),
+    r.quoteError && h('div', { class: 'caution', role: 'alert' }, r.quoteError),
+    quote && [
+      h('div', { class: 'top' }, h('h2', {}, 'Courier contract'),
+        services.length > 1 && select('Service', services, quote[cargo.service] ? cargo.service : 'normal', (v) => { cargo.service = v; draw(); })),
+      fields,
+      h('p', { class: 'quiet small' }, `${[quote.service, quote.route, quote.promotion && `includes ${quote.promotion}`].filter(Boolean).join(' · ')}. PushX’s price at the time you calculated.`),
+      h('p', { class: 'small' }, 'At both ends, use an NPC station or one of ', h('a', { href: 'https://www.pushx.net/structures.php', target: '_blank', rel: 'noreferrer' }, 'the structures PushX accepts'), '.'),
+      quote.containers && h('p', { class: 'small' }, h('strong', {}, 'PushX on containers: '), quote.containers),
+    ],
+    h('h2', {}, 'Items'), pricedItems(r.items, true),
+  ];
+}
+
+async function showCourier() {
+  const { ready } = await pageData('/courier');
+  const status = h('span', { role: 'status', class: 'small' });
+  const result = h('section', { class: 'courier-result' });
+  const systems = h('datalist', { id: 'systems' });
+  const button = h('button', { class: 'primary' }, 'Calculate');
+  // An answer to other items or systems could end up in a real contract.
+  const changed = (key) => (e) => { cargo[key] = e.target.value; cargo.result = null; fill(result); };
+  const suggest = suggestSystems(systems);
+  const system = (key, label) => h('label', { class: 'field' }, label, h('input', { value: cargo[key], list: 'systems', autocomplete: 'off', required: true,
+    oninput: (e) => { changed(key)(e); suggest(e); } }));
+  const form = h('form', { class: 'panel', onsubmit: async (e) => {
+    e.preventDefault();
+    const { items, from, to } = cargo;
+    button.disabled = true;
+    status.className = 'small';
+    status.textContent = 'Asking Janice and PushX…';
+    try {
+      const answer = await api('/courier', { method: 'POST', body: JSON.stringify({ items, from, to }) });
+      status.textContent = '';
+      if (items !== cargo.items || from !== cargo.from || to !== cargo.to) return; // edited meanwhile
+      cargo.result = answer;
+      fill(result, courierResult(answer));
+    } catch (err) { cargo.result = null; fill(result); status.className = 'small bad'; status.textContent = err.message; } finally { button.disabled = false; }
+  } },
+  h('label', { class: 'field' }, 'Items', h('textarea', { rows: 9, required: true, value: cargo.items, spellcheck: false, placeholder: 'Tritanium\t100000\nRifter\t5', oninput: changed('items') }),
+    h('small', {}, 'In EVE, select items in a hangar, copy them with Ctrl+C and paste them here.')),
+  h('div', { class: 'fields' }, system('from', 'Pickup system'), system('to', 'Drop-off system')),
+  h('div', { class: 'actions' }, button, status), systems);
+  if (cargo.result) fill(result, courierResult(cargo.result));
+  fill(main, h('h1', {}, 'Shipping Calculator'),
+    h('p', { class: 'quiet' }, 'Works out a courier contract with PushX. The collateral is what the items sell for in Jita, from Janice.'),
+    ready ? [form, result] : h('div', { class: 'empty' }, 'This page needs a Janice API key. Whoever runs the server puts it in the .env file as JANICE_API_KEY and restarts the app.'));
+}
+
 // ---- Item page ----
 
 /**
@@ -1162,11 +1272,7 @@ async function showSettings() {
   const check = (key, label, note) => h('label', { class: 'field check' },
     h('input', { type: 'checkbox', name: key, checked: s[key] }), h('span', {}, label, note && h('small', { class: 'quiet' }, h('br'), note)));
   const system = (key, label) => h('label', { class: 'field' }, label,
-    h('input', { name: key, value: s[key] ?? '', list: 'systems', autocomplete: 'off', required: true, oninput: async (e) => {
-      if (e.target.value.length < 2) return;
-      const names = await api(`/systems?q=${encodeURIComponent(e.target.value)}`).catch(() => []);
-      fill(systems, ...names.map((n) => h('option', { value: n })));
-    } }));
+    h('input', { name: key, value: s[key] ?? '', list: 'systems', autocomplete: 'off', required: true, oninput: suggestSystems(systems) }));
   const rigs = [['none', 'No material rig'], ['t1', 'Tech I (2%)'], ['t2', 'Tech II (2.4%)']];
 
   const form = h('form', { onsubmit: async (e) => {

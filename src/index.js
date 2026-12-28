@@ -9,6 +9,7 @@ import { createJobSync } from './jobs.js';
 import { createContractSync } from './contracts.js';
 import { createNames } from './names.js';
 import { ASSET_JOB, CONTRACT_JOB, createServer, INDUSTRY_JOB, PRICE_JOB } from './server.js';
+import { createCourier } from './courier.js';
 import { createSchedule } from './schedule.js';
 import { createProgress } from './progress.js';
 import { loadStaticData, updateStaticData } from './sde.js';
@@ -43,6 +44,7 @@ const jobs = createJobSync({ db, esi, accounts, names });
 const contracts = createContractSync({ db, esi, accounts, names });
 const history = createHistory({ db, esi });
 const blueprintOffers = createBlueprintOffers({ db, esi, names });
+const courier = createCourier(config);
 
 let staticData = loadStaticData(db);
 // On a first start, jobs that need the item list wait for this.
@@ -93,7 +95,7 @@ if (demo) {
   seedDemoAccount(db);
 }
 
-const server = createServer({ db, config, sso, accounts, sync, jobs, contracts, history, blueprintOffers, schedule, progress, getStaticData: () => staticData })
+const server = createServer({ db, config, sso, accounts, sync, jobs, contracts, history, blueprintOffers, courier, schedule, progress, getStaticData: () => staticData })
   .listen(config.port, () => console.log(`Open ${config.baseUrl}${demo ? ' (sample data)' : ''}`));
 
 // Docker sends SIGTERM to stop a container.

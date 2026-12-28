@@ -15,6 +15,9 @@ each item costs to build, and compares that with current Jita 4-4 prices.
   The menu shows how many are open.
 - **Ready To Sell**: the structures with items in one corporation hangar, which you pick under Settings. Open one for what is in it,
   how much room that takes and what it is worth in Jita. The menu shows how many structures have something waiting.
+- **Shipping Calculator**: paste items, fill in a pickup and a drop-off system, and get every field of a courier contract to
+  [PushX](https://www.pushx.net): volume, collateral (what the items sell for in Jita, from [Janice](https://janice.e-351.com)), reward and
+  days, for their normal and rush service. It needs [a Janice API key](#turn-on-the-shipping-calculator).
 - **Settings**: each person picks their own price basis, build system, structure, rigs, taxes and the hangar to sell from.
 - **Characters**: add alts, connect corporation assets, and choose which corpmates can see them.
 
@@ -80,6 +83,13 @@ the assets, jobs or contracts until you tick their name on that page.
 
 If EVE refuses a callback URL with a local address, use `http://localhost:3000` in both places, and open a tunnel from
 your own computer with `ssh -L 3000:localhost:3000 you@your-vm`.
+
+## Turn on the Shipping Calculator
+
+Ask for an API key on [Janice's Discord](https://discord.gg/7McHR3r), put it in `.env` as `JANICE_API_KEY=your-key`, and
+run `docker compose up -d`. Everyone who uses the app shares that key, and nobody sees it. PushX needs none.
+
+The items people paste are sent to Janice, and the two systems, the volume and the collateral to PushX.
 
 ## Deploy it on a VPS
 
@@ -312,6 +322,7 @@ With [Node.js](https://nodejs.org) 22.13 or newer you can also run it without Do
 | `src/progress.js` | How long running loads will still take, for the warning at the top |
 | `src/sync.js`, `src/jobs.js`, `src/contracts.js` | Reads assets and blueprints, industry jobs, and contracts |
 | `src/shipping.js` | What is waiting in the hangar for the market |
+| `src/courier.js` | Values cargo with Janice and gets PushX's price for moving it |
 | `src/reads.js` | What jobs and contracts share: who to read them for, and what stands in the way |
 | `src/names.js` | Names of places and characters |
 | `src/schedule.js` | Runs the background jobs and knows when each is next |

@@ -18,6 +18,7 @@ import { loginScopes } from './sso.js';
 import { JOBS, jobRows, jobWaits } from './jobs.js';
 import { contractDetails, contractRows, CONTRACTS, openContracts } from './contracts.js';
 import { readProblems, readsVersion } from './reads.js';
+import { CourierError } from './courier.js';
 import { hangarCounts, hangarsUnread, structuresToShip } from './shipping.js';
 
 const SESSION_COOKIE = 'session';
@@ -44,7 +45,7 @@ class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
-export function createServer({ db, config, sso, accounts, sync, jobs, contracts, history, blueprintOffers, schedule, progress, getStaticData }) {
+export function createServer({ db, config, sso, accounts, sync, jobs, contracts, history, blueprintOffers, courier, schedule, progress, getStaticData }) {
   const app = express();
   app.disable('x-powered-by');
   const cookieOptions = {
@@ -61,6 +62,7 @@ export function createServer({ db, config, sso, accounts, sync, jobs, contracts,
     next();
   });
   app.use(express.static(path.join(ROOT, 'public')));
+  app.use('/api/courier', express.json({ limit: '200kb' })); // a full freighter is a long list
   app.use(express.json({ limit: '20kb' }));
 
   /** Reads what is due for one person. Assets come first, because reading assets finds out who is a director. */
@@ -371,6 +373,33 @@ export function createServer({ db, config, sso, accounts, sync, jobs, contracts,
     }
   });
 
+  function systemNamed(typed) {
+    const system = [...staticData().systems.values()].find((s) => s.name.toLowerCase() === typed.toLowerCase());
+    if (!system) throw new HttpError(400, `There is no system called “${typed}”.`);
+    return system;
+  }
+
+  api.get('/courier', (req, res) => res.json({ ready: courier.ready }));
+
+  api.post('/courier', async (req, res) => {
+    const { types } = staticData();
+    const typed = (key) => String(req.body?.[key] ?? '').trim();
+    if (!courier.ready) throw new HttpError(400, 'This server has no Janice API key yet.');
+    if (!typed('items')) throw new HttpError(400, 'Paste the items to ship first.');
+    if (!typed('from') || !typed('to')) throw new HttpError(400, 'Fill in the pickup and the drop-off system.');
+    const from = systemNamed(typed('from')).name, to = systemNamed(typed('to')).name;
+    // What a service answers is worth showing, and none of these is this server's own fault.
+    const explain = (err) => { throw err instanceof CourierError ? new HttpError(503, err.message) : err; };
+    const cargo = await courier.appraise(typed('items'), types).catch(explain);
+    if (!cargo.items.length) throw new HttpError(400, 'Janice didn’t recognize any of these items.');
+    let quote = null, quoteError = null;
+    try { quote = await courier.quote({ from, to, ...cargo }); } catch (err) {
+      if (!(err instanceof CourierError)) throw err;
+      quoteError = err.message; // the volume and collateral are still useful
+    }
+    res.json({ from, to, ...cargo, quote, quoteError });
+  });
+
   api.get('/settings', (req, res) => {
     const { systems } = staticData();
     const settings = settingsOf(req.user, systems);
@@ -387,11 +416,9 @@ export function createServer({ db, config, sso, accounts, sync, jobs, contracts,
     const { systems } = staticData();
     const input = { ...req.body };
     for (const kind of ['build', 'reaction']) {
-      const typed = String(input[`${kind}System`] ?? '').trim().toLowerCase();
+      const typed = String(input[`${kind}System`] ?? '').trim();
       if (!typed) continue;
-      const system = [...systems.values()].find((s) => s.name.toLowerCase() === typed);
-      if (!system) throw new HttpError(400, `There is no system called “${input[`${kind}System`]}”.`);
-      input[`${kind}SystemId`] = system.id;
+      input[`${kind}SystemId`] = systemNamed(typed).id;
     }
     let settings;
     try { settings = readSettings(input, systems); } catch (err) { throw new HttpError(400, err.message); }
