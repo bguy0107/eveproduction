@@ -2,9 +2,12 @@ import { historyChart } from './chart.js';
 
 const main = document.querySelector('#main');
 const header = document.querySelector('#header');
+const menu = document.querySelector('#menu');
 const dialog = document.querySelector('#detail');
 
-const PAGES = { assets: 'Assets', blueprints: 'What to build', settings: 'Settings', characters: 'Characters' };
+const MENU_PAGES = { assets: 'Assets', blueprints: 'What to build' };
+const BANNER_PAGES = { settings: 'Settings', characters: 'Characters' };
+const PAGES = { ...MENU_PAGES, ...BANNER_PAGES };
 const PAGE_SIZE = 150;
 let me = null;
 let owner = 'all';
@@ -56,6 +59,7 @@ const icon = (id, kind = 'icon') => h('img', { src: `https://images.evetech.net/
 
 function showSignIn() {
   fill(header);
+  fill(menu);
   dialog.close();
   const error = {
     corporation: 'That character isn’t in a corporation that can use this app.',
@@ -69,12 +73,14 @@ function showSignIn() {
     h('p', { class: 'quiet small' }, 'You sign in on EVE’s own site. The app can read your assets and blueprints. It can’t change anything in game.')));
 }
 
-function drawHeader(page) {
-  fill(header, 
+function drawNavigation(page) {
+  const links = (pages) => Object.entries(pages).map(([key, label]) =>
+    h('a', { href: `#${key}`, 'aria-current': key === page && 'page' }, label));
+  fill(menu, links(MENU_PAGES));
+  fill(header,
     h('div', { class: 'bar' },
       h('span', { class: 'brand' }, 'EVE Production Manager'),
-      h('nav', { 'aria-label': 'Pages' }, Object.entries(PAGES).map(([key, label]) =>
-        h('a', { href: `#${key}`, 'aria-current': key === page && 'page' }, label))),
+      h('nav', { 'aria-label': 'Setup' }, links(BANNER_PAGES)),
       h('div', { class: 'end' }, timers,
         h('button', { onclick: async () => { await api('/logout', { method: 'POST' }); location.href = '/'; } }, 'Sign out'))),
     me.demo && h('div', { class: 'notice' }, me.sampleMarket
@@ -87,7 +93,7 @@ async function show() {
   try {
     me = await api('/me');
     startTimers(me, page);
-    drawHeader(page);
+    drawNavigation(page);
     document.title = `${PAGES[page]} · EVE Production Manager`;
     if (!me.ready && page !== 'characters') {
       fill(main, h('div', { class: 'empty' }, 'Downloading EVE data and Jita prices. The first time takes a few minutes. This page updates by itself.'));
