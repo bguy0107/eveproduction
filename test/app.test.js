@@ -921,8 +921,10 @@ test('with several orders for one item, the best one covers the others of its ki
   assert.deepEqual(kept(order(1, true, 3, 'beaten'), order(2, true, 4, 'best')), [2]);
   assert.deepEqual(kept(order(1, true, 3, 'beaten'), order(2, false, 5, 'best')), [1, 2]); // a buy and a sell order
   assert.deepEqual(kept(order(1, false, 9, 'beaten'), order(2, false, 5, 'best', { locationId: 2 })), [1, 2]);
-  assert.deepEqual(kept(order(1, false, 9, 'beaten'), order(2, false, 8, 'beaten')), [1, 2]);
-  assert.deepEqual(kept(order(1, false, 9, 'beaten'), order(2, false, 5, 'tied')), [1, 2]);
+  assert.deepEqual(kept(order(1, false, 9, 'beaten'), order(2, false, 8, 'beaten')), [2]);
+  assert.deepEqual(kept(order(1, true, 9, 'beaten'), order(2, true, 8, 'beaten')), [1]);
+  assert.deepEqual(kept(order(1, false, 9, 'beaten'), order(2, false, 5, 'tied')), [2]);
+  assert.deepEqual(kept(order(1, false, 9, 'hidden'), order(2, false, 5, 'hidden')), [1, 2]);
 });
 
 test('Ready To Sell lists the structures with items in the chosen corporation hangar', async (t) => {

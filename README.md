@@ -206,8 +206,8 @@ can see corporation contracts who can see its assets.
 Each order is compared with everyone else's orders for the same item at the same station, every 5 minutes.
 
 - **Your own orders** don't compete with each other. That covers every character and corporation you can see in the app.
-- **Several orders for one item** at the same station: when one is the lowest sell order, your other sell orders for it leave the list,
-  and the same goes for buy orders. The one that stays says how many more there are, and the ISK totals still count them.
+- **Several orders for one item** at the same station: only your lowest sell order is listed, and only your highest buy order, whether
+  or not someone else beats it. It says how many more there are, and the ISK totals still count them.
 - **Buy orders placed elsewhere** don't count, even when their range reaches the station.
 - **Buy orders with a minimum amount** higher than yours don't count, because they don't take smaller sales.
 - **Player structures** only show their market to characters who can use it, which is what `esi-markets.structure_markets.v1` is for. If EVE

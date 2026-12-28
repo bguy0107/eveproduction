@@ -163,14 +163,14 @@ export function compareOrder(order, book, mine, now) {
 }
 
 /**
- * With several orders for one item at one place, only the best one matters once it has the best price there. The sell orders
- * and the buy orders each count on their own. also: { orders, isk } is what the order that stays stands for besides itself
+ * Of several orders for one item at one place, only the one with the best price is listed, whether or not others beat it.
+ * The sell orders and the buy orders each count on their own. Orders that can't be compared all stay. also: { orders, isk } is what the order that stays stands for besides itself
  */
 export function leaveOutCovered(orders) {
   const groups = Map.groupBy(orders, (o) => `${o.locationId}/${o.typeId}/${o.buy}`);
   return [...groups.values()].flatMap((same) => {
     const [first, ...others] = [...same].sort((a, b) => (a.buy ? b.price - a.price : a.price - b.price) || a.issuedAt - b.issuedAt);
-    if (first.state !== 'best') return same;
+    if (!['best', 'tied', 'beaten'].includes(first.state)) return same;
     return [{ ...first, also: { orders: others.length, isk: others.reduce((sum, o) => sum + o.left * o.price, 0) } }];
   });
 }
