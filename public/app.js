@@ -684,6 +684,22 @@ function buildBreakdown(d, whose) {
     ]));
 }
 
+/** Where the blueprints for this item are, for the ones this person can see. */
+function blueprintSection(prints) {
+  const owners = new Map(ownerOptions());
+  return h('section', { class: 'blueprints' }, h('h2', {}, 'Your blueprints'),
+    h('div', { class: 'scroll' }, h('table', {},
+      h('thead', {}, h('tr', {}, ['Location', 'Owner', 'Blueprint', 'ME', 'TE'].map((t, i) =>
+        h('th', { scope: 'col', class: i < 3 && 'text' }, t)))),
+      h('tbody', {}, prints.map((b) => h('tr', {},
+        h('td', { class: 'where' }, b.place),
+        h('td', { class: 'text' }, owners.get(b.owner) ?? ''),
+        h('td', { class: 'text' }, b.original
+          ? b.count > 1 ? `${whole.format(b.count)} originals` : 'Original'
+          : `${b.count > 1 ? `${whole.format(b.count)} copies` : 'Copy'}, ${whole.format(b.runs)} run${b.runs > 1 ? 's' : ''}`),
+        h('td', {}, b.me), h('td', {}, b.te)))))));
+}
+
 async function showItem(typeId, asked) {
   // A link from a corpmate may name a character or corporation that this person can't see.
   const whose = ownerOptions().some(([value]) => value === asked) ? asked : 'all';
@@ -705,6 +721,7 @@ async function showItem(typeId, asked) {
       ['Jita buy price', isk(d.buy)],
       ['You have', whole.format(d.held)],
     ]),
+    d.blueprints?.length > 0 && blueprintSection(d.blueprints),
     historySection(typeId, d.units));
 }
 

@@ -4,7 +4,7 @@ import { ROOT } from './config.js';
 import { getMeta } from './db.js';
 import { loadMarket } from './market.js';
 import { createCalculator, readSettings } from './costs.js';
-import { bestBlueprints, blueprintRows, isListed, itemRows, readOwned } from './inventory.js';
+import { bestBlueprints, blueprintPlaces, blueprintRows, isListed, itemRows, readOwned } from './inventory.js';
 import {
   archiveProgress, availablePeriods, closestPeriod, compare, historyPending, overpriced, PERIODS, priceChanges, tradeReader, typesToFollow,
 } from './history.js';
@@ -160,6 +160,8 @@ export function createServer({ db, config, sso, accounts, sync, history, schedul
     return { data, prices, holdings, owned, settings, calculator: createCalculator(data, prices, settings, owned) };
   }
 
+  const placeName = (data, id, name) => name ?? data.systems.get(id)?.name ?? (id ? `Unknown location ${id}` : 'Unknown location');
+
   api.get('/me', (req, res) => {
     const corporations = accounts.visibleCorporations(req.user.id);
     res.json({
@@ -200,7 +202,7 @@ export function createServer({ db, config, sso, accounts, sync, history, schedul
     res.json({
       facilities: calculator.facilities,
       locations: holdings.locations
-        .map((l) => ({ id: l.id, name: l.name ?? data.systems.get(l.id)?.name ?? `Unknown location ${l.id}` }))
+        .map((l) => ({ id: l.id, name: placeName(data, l.id, l.name) }))
         .sort((a, b) => a.name.localeCompare(b.name)),
       ...span,
       historyPending: historyPending(db, data, held),
@@ -234,11 +236,14 @@ export function createServer({ db, config, sso, accounts, sync, history, schedul
     if (!result || result.blueprint.source === 'none') {
       return res.json({ kind: null, name: name(typeId), held: stock.get(typeId) ?? 0, ...calculator.jitaPrice(typeId) });
     }
+    const locationName = db.prepare('SELECT name FROM locations WHERE id = ?');
     const volumes = result.materials.map((m) => data.types.get(m.typeId)?.volume ?? null);
     res.json({
       ...result, name: name(typeId), held: stock.get(typeId) ?? 0,
       facility: calculator.facilities[result.kind],
       materialVolume: volumes.includes(null) ? null : result.materials.reduce((sum, m, i) => sum + m.quantity * volumes[i], 0),
+      blueprints: blueprintPlaces(data, holdings.blueprints, typeId)
+        .map((b) => ({ ...b, place: placeName(data, b.location, locationName.get(b.location)?.name) })),
       materials: result.materials.map((m) => ({ ...m, name: name(m.typeId), held: stock.get(m.typeId) ?? 0 })),
     });
   });

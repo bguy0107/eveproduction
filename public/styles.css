@@ -122,6 +122,9 @@ tbody tr:hover td { background: color-mix(in srgb, var(--accent) 6%, transparent
 .breakdown [open] summary::before { content: "▾"; }
 .breakdown summary span:last-child { margin-left: auto; color: var(--text); text-align: right; }
 .breakdown .scroll { margin: .5rem 0 .75rem 1.25rem; }
+.blueprints { max-width: 48rem; margin-top: 1.75rem; }
+.blueprints h2 { margin-bottom: .5rem; }
+.where { min-width: 14rem; white-space: normal; }
 .sums { display: grid; grid-template-columns: 1fr auto; gap: .35rem 0; margin: 1.25rem 0; max-width: 34rem; font-variant-numeric: tabular-nums; }
 .sums dt { color: var(--quiet); }
 .sums dd { margin: 0; padding-left: 1.5rem; text-align: right; }

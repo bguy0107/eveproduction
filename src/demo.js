@@ -119,18 +119,18 @@ export function seedDemoAccount(db) {
   let itemId = 100;
   const asset = ([type_id, quantity, location_id = JITA_4_4]) =>
     ({ item_id: itemId++, type_id, quantity, location_id });
-  const print = ([type_id, runs, me, te]) => ({
+  const print = ([type_id, runs, me, te, location_id = JITA_4_4]) => ({
     item_id: itemId++, type_id, quantity: runs === -1 ? -1 : -2, runs,
-    material_efficiency: me, time_efficiency: te,
+    material_efficiency: me, time_efficiency: te, location_id,
   });
   const only = (rows) => rows.filter(([id]) => known.has(id));
   // Minerals, ships, modules, components and capital parts
   saveAssets(db, `char:${PILOT}`, only([
     [34, 2_400_000], [35, 410_000], [36, 96_000], [37, 21_000], [38, 5200], [39, 1900], [40, 800],
     [587, 14], [587, 5, AMARR], [11371, 3, AMARR], [2048, 40], [3841, 25], [16670, 24_000], [11545, 350], [20172, 60], [20410, 60],
-  ]).map(asset), only([[691, -1, 10, 20], [11372, 4, 2, 4]]).map(print));
+  ]).map(asset), only([[691, -1, 10, 20], [691, 50, 10, 20, AMARR], [691, 30, 10, 20, AMARR], [11372, 4, 2, 4]]).map(print));
   saveAssets(db, `corp:${CORPORATION}`, only([
     [34, 88_000_000], [35, 21_000_000], [36, 4_100_000], [37, 700_000], [24698, 6, AMARR], [23757, 1], [21025, 12],
     [11545, 4200], [16670, 310_000], [587, 60],
-  ]).map(asset), only([[24699, -1, 10, 20], [23758, -1, 8, 16], [17322, -1, 10, 20], [46166, -1, 0, 0]]).map(print));
+  ]).map(asset), only([[691, -1, 8, 16, AMARR], [24699, -1, 10, 20], [23758, -1, 8, 16], [17322, -1, 10, 20], [46166, -1, 0, 0]]).map(print));
 }

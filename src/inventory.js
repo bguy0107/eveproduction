@@ -22,7 +22,9 @@ export function readOwned(db, owners) {
   return {
     assets: db.prepare(`SELECT type_id, root_location_id AS location, SUM(quantity) AS quantity
       FROM assets WHERE ${inOwners} GROUP BY type_id, root_location_id`).all(...owners),
-    blueprints: db.prepare(`SELECT * FROM blueprints WHERE ${inOwners}`).all(...owners),
+    // Blueprints read before their location was kept may still be found among the assets.
+    blueprints: db.prepare(`SELECT b.*, COALESCE(b.root_location_id, a.root_location_id) AS location FROM blueprints b
+      LEFT JOIN assets a ON a.owner = b.owner AND a.item_id = b.item_id WHERE b.${inOwners}`).all(...owners),
     locations: db.prepare(`SELECT DISTINCT root_location_id AS id, locations.name FROM assets
       LEFT JOIN locations ON locations.id = root_location_id WHERE ${inOwners}`).all(...owners),
   };
@@ -87,4 +89,19 @@ export function blueprintRows(data, calculator, owned, assets, blueprints, trade
     });
   }
   return rows;
+}
+
+/** Where the blueprints for one item are. The same kind of blueprint in the same place, with the same owner, is one row. */
+export function blueprintPlaces(data, blueprints, productId) {
+  const rows = new Map();
+  for (const b of blueprints) {
+    if (data.recipes.get(b.type_id)?.productId !== productId) continue;
+    const original = b.runs === -1;
+    const key = [b.owner, b.location, original, b.me, b.te].join('/');
+    const row = rows.get(key) ?? { owner: b.owner, location: b.location, original, me: b.me, te: b.te, count: 0, runs: 0 };
+    row.count += original ? Math.max(1, b.quantity) : 1;
+    if (!original) row.runs += b.runs;
+    rows.set(key, row);
+  }
+  return [...rows.values()].sort((a, b) => b.original - a.original || b.me - a.me || b.runs - a.runs);
 }

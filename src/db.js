@@ -73,7 +73,8 @@ CREATE TABLE IF NOT EXISTS assets (
   quantity INTEGER NOT NULL, root_location_id INTEGER, PRIMARY KEY (owner, item_id));
 CREATE TABLE IF NOT EXISTS blueprints (
   owner TEXT NOT NULL, item_id INTEGER NOT NULL, type_id INTEGER NOT NULL, quantity INTEGER NOT NULL,
-  runs INTEGER NOT NULL, me INTEGER NOT NULL, te INTEGER NOT NULL, PRIMARY KEY (owner, item_id));
+  runs INTEGER NOT NULL, me INTEGER NOT NULL, te INTEGER NOT NULL,
+  root_location_id INTEGER, PRIMARY KEY (owner, item_id));
 CREATE TABLE IF NOT EXISTS locations (
   id INTEGER PRIMARY KEY, name TEXT, checked_at INTEGER NOT NULL);
 `;
@@ -95,7 +96,7 @@ export function openDb(file) {
   db.exec(SCHEMA);
   // Added after the first release, so databases from then don't have it yet.
   const added = [['characters', 'roles_checked_at', 'INTEGER'], ['history_files', 'all_items', 'INTEGER NOT NULL DEFAULT 0'],
-    ['types', 'volume', 'REAL']];
+    ['types', 'volume', 'REAL'], ['blueprints', 'root_location_id', 'INTEGER']];
   for (const [table, column, type] of added) {
     const columns = db.prepare('SELECT name FROM pragma_table_info(?)').all(table).map((c) => c.name);
     if (!columns.includes(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);

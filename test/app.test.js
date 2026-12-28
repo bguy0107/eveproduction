@@ -48,7 +48,12 @@ function fakeEve(path, init) {
     return json([{ item_id: 9001, type_id: 34, quantity: 1_000_000, location_id: STATION }]);
   }
   if (/\/blueprints$/.test(route)) {
-    return json([{ item_id: 7001, type_id: 691, quantity: -1, runs: -1, material_efficiency: 9, time_efficiency: 18 }]);
+    if (route.startsWith('/corporations/')) {
+      return json([{ item_id: 7002, type_id: 691, quantity: -2, runs: 20, material_efficiency: 5, time_efficiency: 10, location_id: STATION }]);
+    }
+    // In use in a job, so not among the assets, but in the same container
+    return json([{ item_id: 7001, type_id: 691, quantity: -1, runs: -1, material_efficiency: 9, time_efficiency: 18,
+      location_id: Number(route.split('/')[2]) * 1000 + 2 }]);
   }
   if (route === '/universe/names') return json(body.map((id) => ({ id, name: 'Jita 4-4' })));
   if (route.startsWith('/universe/structures/')) return json({ error: 'Forbidden' }, {}, 403);
@@ -173,6 +178,30 @@ test('every item has a page, with a cost breakdown when it can be built', async 
     assert.equal((await pilot.send(`/api/items/${id}`)).status, 404);
     assert.equal((await pilot.send(`/api/history/${id}`)).status, 404);
   }
+});
+
+test('an item shows where its blueprints are, only to people who can see them', async (t) => {
+  const { db, browser } = await startApp(t);
+  const director = browser(), member = browser();
+  await director.signIn('1-corp');
+  await member.signIn('2-basic');
+  const prints = async (who, query = '') => (await who.get(`/items/587${query}`)).blueprints;
+  const own = { owner: 'char:1', location: STRUCTURE, original: true, me: 9, te: 18, count: 1, runs: 0,
+    place: `Unknown location ${STRUCTURE}` };
+  const corporations = { owner: `corp:${HOME}`, location: STATION, original: false, me: 5, te: 10, count: 1, runs: 20, place: 'Jita 4-4' };
+  assert.deepEqual(await prints(director), [own, corporations]);
+  assert.deepEqual(await prints(director, `?owner=corp:${HOME}`), [corporations]);
+  assert.deepEqual((await prints(member)).map((b) => b.owner), ['char:2']);
+
+  // Two more copies in the same place count as one row, and rows from before locations were kept use the assets
+  db.exec(`INSERT INTO blueprints SELECT owner, item_id + 1, type_id, quantity, runs, me, te, root_location_id FROM blueprints WHERE item_id = 7002`);
+  db.exec('UPDATE blueprints SET root_location_id = NULL WHERE item_id = 7001');
+  let rows = await prints(director);
+  assert.equal(rows[0].place, 'Unknown location');
+  assert.deepEqual([rows[1].count, rows[1].runs], [2, 40]);
+  db.prepare("INSERT INTO assets VALUES ('char:1', 7001, 691, 1, ?)").run(STATION);
+  rows = await prints(director);
+  assert.equal(rows[0].place, 'Jita 4-4');
 });
 
 test('people outside the first corporation are refused', async (t) => {

@@ -25,10 +25,10 @@ export function saveAssets(db, owner, assets, blueprints) {
     for (const a of assets) {
       addAsset.run(owner, a.item_id, a.type_id, a.quantity, rootLocation(a, byItemId));
     }
-    const addBlueprint = db.prepare('INSERT OR REPLACE INTO blueprints VALUES (?, ?, ?, ?, ?, ?, ?)');
+    const addBlueprint = db.prepare('INSERT OR REPLACE INTO blueprints VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
     for (const b of blueprints) {
       addBlueprint.run(owner, b.item_id, b.type_id, b.quantity, b.runs,
-        b.material_efficiency, b.time_efficiency);
+        b.material_efficiency, b.time_efficiency, rootLocation(b, byItemId) ?? null);
     }
   });
 }
@@ -43,10 +43,12 @@ export function createSync({ db, esi, accounts, progress, minIntervalMs, log = c
   const nextSync = (expires) => Math.max(expires, Date.now() + minIntervalMs);
 
   async function nameLocations(owner, token) {
-    const ids = db.prepare(`SELECT DISTINCT root_location_id AS id FROM assets
-      LEFT JOIN locations ON locations.id = root_location_id
-      WHERE owner = ? AND (locations.id IS NULL OR (locations.name IS NULL AND checked_at < ?))`)
-      .all(owner, Date.now() - LOCATION_RECHECK_MS).map((r) => r.id);
+    const ids = db.prepare(`SELECT held.id FROM (
+        SELECT root_location_id AS id FROM assets WHERE owner = ?
+        UNION SELECT root_location_id FROM blueprints WHERE owner = ?) AS held
+      LEFT JOIN locations ON locations.id = held.id
+      WHERE held.id IS NOT NULL AND (locations.id IS NULL OR (locations.name IS NULL AND checked_at < ?))`)
+      .all(owner, owner, Date.now() - LOCATION_RECHECK_MS).map((r) => r.id);
     const save = db.prepare(`INSERT INTO locations VALUES (?, ?, ?) ON CONFLICT (id) DO UPDATE SET
       name = excluded.name, checked_at = excluded.checked_at`);
 
