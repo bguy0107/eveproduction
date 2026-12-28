@@ -847,18 +847,22 @@ const marginText = (n) => n >= 1e6 ? `+${short.format(n)}%` : n >= 1000 ? `+${wh
 async function showMargins() {
   const data = await pageData(`/margins?period=${marginFilter.period}`);
   const { period, rows } = data;
+  const dayPrice = (r) => r.buy * r.dailyVolume;
+  const dayProfit = (r) => r.profit * r.dailyVolume;
   const columns = [
     { key: 'name', label: 'Item', value: (r) => r.name, cell: (r) => itemCell(r, r.group) },
     { key: 'game', label: 'In game', text: true, cell: (r) => marketButton(r.typeId, r.name, 'Open', { class: 'small', 'aria-label': `Open ${r.name} in the in-game market` }) },
-    { key: 'buy', label: 'Highest buy', help: 'The highest buy order in Jita 4-4, for one unit', value: (r) => r.buy, cell: (r) => isk(r.buy) },
-    { key: 'sell', label: 'Lowest sell', help: 'The lowest sell order in Jita 4-4, for one unit', value: (r) => r.sell, cell: (r) => isk(r.sell) },
+    { key: 'price', label: 'Unit price', help: 'What you pay for one: the highest buy order in Jita 4-4, before the broker fee. Point at a price to see what it sells for.', value: (r) => r.buy,
+      cell: (r) => h('span', { title: `Lowest sell order: ${isk(r.sell)}` }, isk(r.buy)) },
     { key: 'margin', label: 'Margin', help: 'What is left after broker fees and sales tax, as a share of what buying costs', value: (r) => r.margin,
       cell: (r) => h('span', { class: r.margin < 0 ? 'bad' : '' }, marginText(r.margin)) },
     { key: 'profit', label: 'Profit each', help: 'After broker fees and sales tax', value: (r) => r.profit,
       cell: (r) => h('span', { class: r.profit < 0 ? 'bad' : '' }, signed(r.profit)) },
-    { key: 'average', label: 'Average paid', help: `What one unit really sold for on average, ${lastPeriod(period).toLowerCase()}, across The Forge region`, value: (r) => r.average, cell: (r) => isk(r.average) },
     { key: 'sales', label: 'Sold per day', help: period === 1 ? 'On the latest day EVE has published, across The Forge region' : `Average over ${periodName(period)}, across The Forge region`, value: (r) => r.dailyVolume,
       cell: (r) => perDay(r.dailyVolume) },
+    { key: 'dayPrice', label: 'Price per day', help: 'Unit price times sold per day: what buying as many as are sold in a day costs', value: dayPrice, cell: (r) => isk(dayPrice(r)) },
+    { key: 'dayProfit', label: 'Profit per day', help: 'Profit each times sold per day: the most there is to make in a day, if every sale were yours', value: dayProfit,
+      cell: (r) => h('span', { class: r.profit < 0 ? 'bad' : '' }, signed(dayProfit(r))) },
   ];
   const matches = () => {
     const text = marginFilter.text.toLowerCase();
@@ -892,7 +896,7 @@ async function showMargins() {
       gameCharacterSelect()),
     total, grid.box, archiveNote(data.archive),
     h('p', { class: 'quiet small' }, `After a ${data.brokerFee}% broker fee on both orders and ${data.salesTax}% sales tax on the sale. Jita prices from ${time(me.pricesAt)}. `, h('a', { href: '#settings' }, 'Change fees')),
-    h('p', { class: 'quiet small' }, 'Very high margins usually come from a buy order far below what the item is worth, such as 0.01 ISK, or from a lone sell order far above it. Compare both with the average paid, or set a maximum margin. Blueprints aren’t listed, because the app keeps no sales history for them.'));
+    h('p', { class: 'quiet small' }, 'Very high margins usually come from a buy order far below what the item is worth, such as 0.01 ISK, or from a lone sell order far above it. Set a maximum margin to hide them. Price and profit per day count everything sold across The Forge, so your own share will be smaller. Blueprints aren’t listed, because the app keeps no sales history for them.'));
 }
 
 // ---- Jobs ----

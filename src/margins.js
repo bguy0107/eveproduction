@@ -17,11 +17,11 @@ export function tradeMargin({ buy, sell }, { salesTax, brokerFee }) {
  */
 export function marginRows(data, prices, traded, settings) {
   const rows = [];
-  for (const [typeId, { dailyVolume, average }] of traded) {
+  for (const [typeId, { dailyVolume }] of traded) {
     const { buy, sell } = prices.get(typeId) ?? {};
     if (!buy || !sell || dailyVolume === null || dailyVolume < MIN_DAILY_SALES) continue;
     const { name, group } = data.types.get(typeId);
-    rows.push({ typeId, name, group, buy, sell, ...tradeMargin({ buy, sell }, settings), dailyVolume, average });
+    rows.push({ typeId, name, group, buy, sell, ...tradeMargin({ buy, sell }, settings), dailyVolume });
   }
   return rows.sort((a, b) => b.margin - a.margin);
 }
