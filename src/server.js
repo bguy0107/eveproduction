@@ -16,6 +16,7 @@ import { loginScopes } from './sso.js';
 import { JOBS, jobRows, jobWaits } from './jobs.js';
 import { contractDetails, contractRows, CONTRACTS, openContracts } from './contracts.js';
 import { readProblems, readsVersion } from './reads.js';
+import { hangarCounts, hangarsUnread, structuresToShip } from './shipping.js';
 
 const SESSION_COOKIE = 'session';
 const STATE_COOKIE = 'login_state';
@@ -147,9 +148,9 @@ export function createServer({ db, config, sso, accounts, sync, jobs, contracts,
     try { return readSettings(JSON.parse(user.settings), systems); } catch { return readSettings(); }
   };
 
+  const corporationOwners = (userId) => accounts.visibleCorporations(userId).map((c) => `corp:${c.id}`);
   const visibleOwners = (userId) => [
-    ...accounts.userCharacters(userId).map((c) => `char:${c.id}`),
-    ...accounts.visibleCorporations(userId).map((c) => `corp:${c.id}`)];
+    ...accounts.userCharacters(userId).map((c) => `char:${c.id}`), ...corporationOwners(userId)];
 
   /** Turns ?owner= into the owners it covers, refusing any this user may not see. */
   function ownersFor(req) {
@@ -203,6 +204,7 @@ export function createServer({ db, config, sso, accounts, sync, jobs, contracts,
       openContracts: openContracts(db, visibleOwners(req.user.id), Date.now()),
       contractsIn: schedule.msUntil(CONTRACT_JOB),
       contractsVersion: readsVersion(db, CONTRACTS, visibleOwners(req.user.id)),
+      structuresToShip: hangarCounts(db, corporationOwners(req.user.id)).get(settingsOf(req.user, null).shipHangar) ?? 0,
       loads: progress.current(),
       ready: Boolean(getStaticData()?.types.size && getMeta(db, 'prices_at') && getMeta(db, 'industry_at')),
       characters: accounts.userCharacters(req.user.id).map((c) => ({
@@ -283,6 +285,17 @@ export function createServer({ db, config, sso, accounts, sync, jobs, contracts,
     res.json(contract);
   });
 
+  api.get('/shipping', (req, res) => {
+    const { data, settings, calculator } = context(req);
+    const owners = corporationOwners(req.user.id);
+    res.json({
+      hangar: settings.shipHangar,
+      reading: hangarsUnread(db, owners),
+      structures: structuresToShip(db, data, owners, settings.shipHangar, calculator.jitaPrice)
+        .map((s) => ({ ...s, name: placeName(data, s.location, s.name) })),
+    });
+  });
+
   api.get('/items/:typeId', (req, res) => {
     const { data, prices, holdings, calculator } = context(req);
     const typeId = Number(req.params.typeId);
@@ -331,6 +344,8 @@ export function createServer({ db, config, sso, accounts, sync, jobs, contracts,
       ...settings,
       buildSystem: systems.get(settings.buildSystemId)?.name,
       reactionSystem: systems.get(settings.reactionSystemId)?.name,
+      // EVE only tells the names of hangars with another scope, so this helps to recognize them.
+      hangarCounts: Object.fromEntries(hangarCounts(db, corporationOwners(req.user.id))),
     });
   });
 

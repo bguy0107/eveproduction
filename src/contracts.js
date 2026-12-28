@@ -200,8 +200,8 @@ function readContracts(db, { systems }, owners, onlyId = null) {
   });
 }
 
-/** The same kind of thing on several lines of a contract is one row here. jitaPrice(typeId) -> { jita, estimate } */
-function describeItems(items, types, jitaPrice) {
+/** The same kind of thing on several lines of a contract, or in several stacks, is one row here. jitaPrice(typeId) -> { jita, estimate } */
+export function describeItems(items, types, jitaPrice) {
   const rows = Map.groupBy(items, (i) => `${i.type_id}/${i.included}/${i.raw_quantity === -2}`);
   return [...rows.values()].map((same) => {
     const [{ type_id: typeId, included, raw_quantity: raw }] = same;
@@ -215,8 +215,8 @@ function describeItems(items, types, jitaPrice) {
   }).sort((a, b) => (b.worth ?? -1) - (a.worth ?? -1) || a.name.localeCompare(b.name));
 }
 
-/** What a side of a contract is worth in Jita, and how many kinds of items that leaves out. */
-function worthOf(items) {
+/** What a list of items is worth in Jita, and how many kinds of items that leaves out. */
+export function worthOf(items) {
   const priced = items.filter((i) => i.worth !== null);
   return { worth: priced.length ? priced.reduce((sum, i) => sum + i.worth, 0) : null, unpriced: items.length - priced.length };
 }

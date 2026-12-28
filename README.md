@@ -13,7 +13,9 @@ each item costs to build, and compares that with current Jita 4-4 prices.
 - **Contracts**: item exchanges, couriers and auctions your characters and corporation issued, accepted or were offered, in every
   status. Open one for its items, what they are worth in Jita, its bids and all its dates.
   The menu shows how many are open.
-- **Settings**: each person picks their own price basis, build system, structure, rigs and taxes.
+- **Ship To Market**: the structures with items in one corporation hangar, which you pick under Settings. Open one for what is in it,
+  how much room that takes and what it is worth in Jita. The menu shows how many structures have something waiting.
+- **Settings**: each person picks their own price basis, build system, structure, rigs, taxes and the hangar to ship from.
 - **Characters**: add alts, connect corporation assets, and choose which corpmates can see them.
 
 While assets or prices load, a warning at the top says the app may be slow and about how long it will take. While older
@@ -169,6 +171,15 @@ can see corporation contracts who can see its assets.
   and are left out.
 - **Expired** contracts are ones nobody accepted in time. EVE lists them until the issuer deletes them.
 
+## Ship To Market
+
+The hangar in Settings is one of the corporation's seven, counted from the top as the game lists them. EVE only tells their names with
+another scope, so Settings shows in how many structures each has items instead. Stations with an office count too. The page follows the
+assets, which EVE updates about once an hour. The same people can see it who can see the corporation's assets.
+
+Items inside containers and ships in that hangar count. A container in use doesn't count itself, so an empty one left there
+isn't something to ship. Items in Deliveries don't count.
+
 ## Market history
 
 Sales history covers The Forge, the region around Jita, because EVE doesn't offer it per station. An item's page shows
@@ -296,6 +307,7 @@ With [Node.js](https://nodejs.org) 22.13 or newer you can also run it without Do
 | `src/jita-history.js`, `src/jita-sales.js` | Daily Jita prices from EVE Ref, and the sales estimate |
 | `src/progress.js` | How long running loads will still take, for the warning at the top |
 | `src/sync.js`, `src/jobs.js`, `src/contracts.js` | Reads assets and blueprints, industry jobs, and contracts |
+| `src/shipping.js` | What is waiting in the hangar for the market |
 | `src/reads.js` | What jobs and contracts share: who to read them for, and what stands in the way |
 | `src/names.js` | Names of places and characters |
 | `src/schedule.js` | Runs the background jobs and knows when each is next |

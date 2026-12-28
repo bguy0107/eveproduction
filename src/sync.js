@@ -5,15 +5,26 @@ const ROLE_RECHECK_MS = 3600_000;
 const OFFICE = 27; // what a corporation's hangars are in
 const NAMES_PER_REQUEST = 1000;
 
-/** Follows containers and ships up to the station or structure they are in. */
-export function rootLocation(asset, byItemId) {
-  let current = asset;
+/** The asset, then the container, ship and office around it, from the inside out. */
+function withParents(asset, byItemId) {
+  const path = [asset];
   const seen = new Set();
+  let current = asset;
   while (byItemId.has(current.location_id) && !seen.has(current.location_id)) {
     seen.add(current.location_id);
     current = byItemId.get(current.location_id);
+    path.push(current);
   }
-  return current.location_id;
+  return path;
+}
+
+/** Follows containers and ships up to the station or structure they are in. */
+export const rootLocation = (asset, byItemId) => withParents(asset, byItemId).at(-1).location_id;
+
+/** Which of a corporation's seven hangars something is in, however deep, or 0. */
+export function hangarOf(asset, byItemId) {
+  const divisions = withParents(asset, byItemId).map((a) => /^CorpSAG([1-7])$/.exec(a.location_flag)?.[1]);
+  return Number(divisions.findLast(Boolean) ?? 0);
 }
 
 /** The container or ship something is in, if any. */
@@ -28,9 +39,9 @@ export function saveAssets(db, owner, assets, blueprints, containerNames = new M
   transaction(db, () => {
     db.prepare('DELETE FROM assets WHERE owner = ?').run(owner);
     db.prepare('DELETE FROM blueprints WHERE owner = ?').run(owner);
-    const addAsset = db.prepare('INSERT OR REPLACE INTO assets VALUES (?, ?, ?, ?, ?)');
+    const addAsset = db.prepare('INSERT OR REPLACE INTO assets VALUES (?, ?, ?, ?, ?, ?, ?)');
     for (const a of assets) {
-      addAsset.run(owner, a.item_id, a.type_id, a.quantity, rootLocation(a, byItemId));
+      addAsset.run(owner, a.item_id, a.type_id, a.quantity, rootLocation(a, byItemId), hangarOf(a, byItemId), a.is_singleton ? 1 : 0);
     }
     const addBlueprint = db.prepare('INSERT OR REPLACE INTO blueprints VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
     for (const b of blueprints) {

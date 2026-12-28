@@ -12,6 +12,8 @@ const CORPORATION = 3;
 const TRADER = 4;
 const HAULER = 5;
 const AMARR = 60008494;
+const FACTORY = 1_030_000_000_001;
+const REFINERY = 1_030_000_000_002;
 
 const mineral = (typeID, name) => ({ typeID, name: { en: name }, groupID: 18, published: true, marketGroupID: 1, packagedVolume: 0.01 });
 const m = (typeID, quantity) => ({ typeID, quantity });
@@ -107,7 +109,7 @@ export function seedSampleMarket(db) {
 /** A pretend pilot and corporation, with holdings that exist in both real and sample data. */
 export function seedDemoAccount(db) {
   transaction(db, () => {
-    db.prepare("INSERT OR IGNORE INTO users (id, created_at) VALUES (1, 0), (2, 0)").run();
+    db.prepare("INSERT OR IGNORE INTO users (id, created_at, settings) VALUES (1, 0, ?), (2, 0, '{}')").run(JSON.stringify({ shipHangar: '3' }));
     db.prepare('INSERT OR IGNORE INTO corporations (id, name) VALUES (?, ?)').run(CORPORATION, 'Sample Industries');
     const add = db.prepare(`INSERT OR IGNORE INTO characters (id, user_id, name, corporation_id, is_director)
       VALUES (?, ?, ?, ?, ?)`);
@@ -118,6 +120,8 @@ export function seedDemoAccount(db) {
     const place = db.prepare('INSERT OR REPLACE INTO locations VALUES (?, ?, ?)');
     place.run(JITA_4_4, 'Jita IV - Moon 4 - Caldari Navy Assembly Plant', Date.now());
     place.run(AMARR, 'Amarr VIII (Oris) - Emperor Family Academy', Date.now());
+    place.run(FACTORY, 'Perimeter - Sample Factory', Date.now());
+    place.run(REFINERY, 'Tama - Sample Refinery', Date.now());
     const person = db.prepare('INSERT OR REPLACE INTO character_names VALUES (?, ?, ?)');
     person.run(PILOT, 'Sample Pilot', Date.now());
     person.run(CORPMATE, 'Sample Corpmate', Date.now());
@@ -134,6 +138,12 @@ export function seedDemoAccount(db) {
     item_id: itemId++, type_id, quantity: runs === -1 ? -1 : -2, runs,
     material_efficiency: me, time_efficiency: te, location_id,
   });
+  /** A corporation office with things in its hangars, as [type, quantity, hangar] */
+  const office = (place, rows) => {
+    const id = itemId++;
+    return [{ item_id: id, type_id: 27, quantity: 1, location_id: place, location_flag: 'OfficeFolder', is_singleton: true },
+      ...rows.map(([type_id, quantity, hangar]) => ({ item_id: itemId++, type_id, quantity, location_id: id, location_flag: `CorpSAG${hangar}` }))];
+  };
   const only = (rows) => rows.filter(([id]) => known.has(id));
   // Minerals, ships, modules, components and capital parts
   saveAssets(db, `char:${PILOT}`, only([
@@ -143,7 +153,9 @@ export function seedDemoAccount(db) {
   saveAssets(db, `corp:${CORPORATION}`, only([
     [34, 88_000_000], [35, 21_000_000], [36, 4_100_000], [37, 700_000], [24698, 6, AMARR], [23757, 1], [21025, 12],
     [11545, 4200], [16670, 310_000], [587, 60],
-  ]).map(asset), only([[691, -1, 8, 16, AMARR], [24699, -1, 10, 20], [23758, -1, 8, 16], [17322, -1, 10, 20], [46166, -1, 0, 0]]).map(print));
+  ]).map(asset).concat(
+    office(FACTORY, only([[587, 45, 3], [11371, 8, 3], [11545, 900, 3], [34, 6_000_000, 1], [35, 900_000, 1]])),
+    office(REFINERY, only([[16670, 120_000, 3], [36, 250_000, 2]]))), only([[691, -1, 8, 16, AMARR], [24699, -1, 10, 20], [23758, -1, 8, 16], [17322, -1, 10, 20], [46166, -1, 0, 0]]).map(print));
 
   let jobId = 1;
   const HOUR = 3600_000;

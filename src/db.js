@@ -70,7 +70,10 @@ CREATE TABLE IF NOT EXISTS corporation_viewers (
 -- What they own. owner is 'char:<id>' or 'corp:<id>'.
 CREATE TABLE IF NOT EXISTS assets (
   owner TEXT NOT NULL, item_id INTEGER NOT NULL, type_id INTEGER NOT NULL,
-  quantity INTEGER NOT NULL, root_location_id INTEGER, PRIMARY KEY (owner, item_id));
+  quantity INTEGER NOT NULL, root_location_id INTEGER,
+  -- The corporation hangar it is in, from 1 to 7, also when it is in a container there. 0 when it isn't in one, and empty
+  -- when it was last read before the app kept this. assembled is 1 for things that are unpacked, such as a container in use.
+  hangar INTEGER, assembled INTEGER, PRIMARY KEY (owner, item_id));
 CREATE TABLE IF NOT EXISTS blueprints (
   owner TEXT NOT NULL, item_id INTEGER NOT NULL, type_id INTEGER NOT NULL, quantity INTEGER NOT NULL,
   runs INTEGER NOT NULL, me INTEGER NOT NULL, te INTEGER NOT NULL,
@@ -126,14 +129,17 @@ export function openDb(file) {
   // Added after the first release, so databases from then don't have it yet.
   const added = [['characters', 'roles_checked_at', 'INTEGER'], ['history_files', 'all_items', 'INTEGER NOT NULL DEFAULT 0'],
     ['types', 'volume', 'REAL'], ['blueprints', 'root_location_id', 'INTEGER'],
-    ['blueprints', 'container_id', 'INTEGER'], ['blueprints', 'container_type_id', 'INTEGER'], ['blueprints', 'container_name', 'TEXT']];
+    ['blueprints', 'container_id', 'INTEGER'], ['blueprints', 'container_type_id', 'INTEGER'], ['blueprints', 'container_name', 'TEXT'],
+    ['assets', 'hangar', 'INTEGER'], ['assets', 'assembled', 'INTEGER']];
   for (const [table, column, type] of added) {
     const columns = db.prepare('SELECT name FROM pragma_table_info(?)').all(table).map((c) => c.name);
     if (columns.includes(column)) continue;
     db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
     // Reads everything again soon, instead of leaving containers out until it is due.
     if (column === 'container_id') db.exec('UPDATE characters SET sync_after = 0; UPDATE corporations SET sync_after = 0');
+    if (column === 'hangar') db.exec('UPDATE corporations SET sync_after = 0');
   }
+  db.exec('CREATE INDEX IF NOT EXISTS assets_hangar ON assets (hangar, owner)');
   return db;
 }
 

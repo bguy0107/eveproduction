@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { openDb } from '../src/db.js';
 import { createVault } from '../src/secrets.js';
 import { createEsi } from '../src/esi.js';
@@ -178,7 +181,7 @@ test('each asset has one row that lists its locations, with the value change for
   const { db, browser } = await startApp(t);
   const pilot = browser();
   await pilot.signIn('1-basic');
-  const add = db.prepare("INSERT INTO assets VALUES ('char:1', ?, ?, ?, ?)");
+  const add = db.prepare("INSERT INTO assets VALUES ('char:1', ?, ?, ?, ?, 0, 0)");
   add.run(1, 34, 70, STATION);
   add.run(2, 34, 30, STATION);
   add.run(3, 691, 1, STATION); // a blueprint, which has its own page
@@ -244,7 +247,7 @@ test('an item shows where its blueprints are, only to people who can see them', 
   let rows = await prints(director);
   assert.equal(rows[0].place, 'Unknown location');
   assert.deepEqual([rows[1].count, rows[1].runs], [2, 40]);
-  db.prepare("INSERT INTO assets VALUES ('char:1', 7001, 691, 1, ?)").run(STATION);
+  db.prepare("INSERT INTO assets VALUES ('char:1', 7001, 691, 1, ?, 0, 0)").run(STATION);
   rows = await prints(director);
   assert.equal(rows[0].place, 'Jita 4-4');
 });
@@ -741,4 +744,71 @@ test('contents are read once, within what EVE allows, and go when the character 
   await pilot.signIn('2-basic');
   await pilot.send('/api/characters/1', { method: 'DELETE' });
   assert.equal(db.prepare('SELECT count(*) AS n FROM contract_items WHERE contract_id >= 1000').get().n, 0);
+});
+
+test('Ship To Market lists the structures with items in the chosen corporation hangar', async (t) => {
+  const OFFICE = 27, CAN = 17366;
+  const eve = (path, init) => {
+    if (new URL(path).pathname !== `/corporations/${HOME}/assets`) return fakeEve(path, init);
+    const item = (item_id, type_id, quantity, location_id, location_flag, is_singleton = false) =>
+      ({ item_id, type_id, quantity, location_id, location_flag, is_singleton });
+    return new Response(JSON.stringify([
+      item(1, OFFICE, 1, STATION, 'OfficeFolder', true), item(2, OFFICE, 1, STRUCTURE, 'OfficeFolder', true),
+      item(3, 587, 2, 1, 'CorpSAG3'), item(4, 587, 1, 1, 'CorpSAG3'), item(5, 34, 100, 1, 'CorpSAG2'),
+      // A container in use in the other structure, with something in it, and an empty one here in another hangar
+      item(6, CAN, 1, 2, 'CorpSAG3', true), item(7, 34, 1000, 6, 'Unlocked'), item(8, CAN, 1, 1, 'CorpSAG4', true),
+      item(7002, 691, 1, 2, 'CorpSAG3', true),
+      item(9, 34, 5, STATION, 'CorpDeliveries'),
+    ]));
+  };
+  const { db, browser } = await startApp(t, {}, eve);
+  db.prepare("INSERT INTO types VALUES (?, 'Can', 'Audit Log Secure Container', 2, 1, 1000)").run(CAN);
+  const director = browser(), member = browser();
+  await director.signIn('1-corp');
+  await member.signIn('2-basic');
+  assert.deepEqual([(await director.get('/shipping')).hangar, (await director.get('/me')).structuresToShip], ['none', 0]);
+  // The container in hangar 4 stays there, so nothing in it has to be shipped
+  assert.deepEqual((await director.get('/settings')).hangarCounts, { 2: 1, 3: 2 });
+
+  const save = async (who, shipHangar) => (await who.send('/api/settings', { method: 'PUT', body: JSON.stringify({ shipHangar }) })).status;
+  assert.equal(await save(director, '8'), 400);
+  assert.equal(await save(director, '3'), 200);
+  assert.equal((await director.get('/me')).structuresToShip, 2);
+  const { structures, reading } = await director.get('/shipping');
+  assert.equal(reading, false);
+  const [ships, box] = structures;
+  assert.deepEqual([ships.location, ships.items.map((i) => [i.typeId, i.quantity]), ships.volume], [STATION, [[587, 3]], 7500]);
+  assert.equal(ships.worth, 3 * ships.items[0].jita);
+  // A blueprint copy has no market price
+  assert.deepEqual([box.location, box.items.map((i) => [i.typeId, i.quantity, i.copy]), box.unpriced], [STRUCTURE, [[34, 1000, false], [691, 1, true]], 1]);
+
+  // Others only see it once a director approves them, and have a setting of their own
+  assert.equal(await save(member, '2'), 200);
+  assert.deepEqual([(await member.get('/me')).structuresToShip, (await member.get('/shipping')).structures], [0, []]);
+  await director.send(`/api/corporations/${HOME}/viewers/2`, { method: 'PUT', body: '{"approved":true}' });
+  assert.deepEqual([(await member.get('/me')).structuresToShip, (await member.get('/shipping')).structures.length], [1, 1]);
+
+  // Read by a version that didn't keep the hangar
+  db.exec('UPDATE assets SET hangar = NULL');
+  assert.deepEqual([(await director.get('/shipping')).reading, (await director.get('/me')).structuresToShip], [true, 0]);
+});
+
+test('a database from before hangars were kept reads corporation assets again', (t) => {
+  const file = path.join(mkdtempSync(path.join(tmpdir(), 'eve-')), 'app.db');
+  t.after(() => rmSync(path.dirname(file), { recursive: true }));
+  let db = openDb(file);
+  db.exec(`DROP INDEX assets_hangar; ALTER TABLE assets DROP COLUMN hangar; ALTER TABLE assets DROP COLUMN assembled;
+    INSERT INTO assets VALUES ('corp:1', 1, 34, 5, 60003760); INSERT INTO corporations (id, name, sync_after) VALUES (1, 'Corp', 99)`);
+  db.close();
+  db = openDb(file);
+  assert.equal(db.prepare('SELECT sync_after FROM corporations').get().sync_after, 0);
+  assert.equal(db.prepare('SELECT hangar FROM assets').get().hangar, null);
+  // New rows are saved by position, so the added columns must end up in the same order as in a new database
+  assert.deepEqual(db.prepare("SELECT name FROM pragma_table_info('assets')").all().map((c) => c.name),
+    openDb(':memory:').prepare("SELECT name FROM pragma_table_info('assets')").all().map((c) => c.name));
+  db.prepare('UPDATE corporations SET sync_after = 99').run();
+  db.close();
+  db = openDb(file);
+  assert.equal(db.prepare('SELECT sync_after FROM corporations').get().sync_after, 99);
+  db.close();
 });

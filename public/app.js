@@ -4,7 +4,7 @@ const main = document.querySelector('#main');
 const header = document.querySelector('#header');
 const menu = document.querySelector('#menu');
 
-const MENU_PAGES = { assets: 'Assets', blueprints: 'What To Build', jobs: 'Jobs', contracts: 'Contracts' };
+const MENU_PAGES = { assets: 'Assets', blueprints: 'What To Build', jobs: 'Jobs', contracts: 'Contracts', shipping: 'Ship To Market' };
 const BANNER_PAGES = { settings: 'Settings', characters: 'Characters' };
 const PAGES = { ...MENU_PAGES, ...BANNER_PAGES };
 const ITEM_TAB = 'Item Details';
@@ -73,8 +73,8 @@ function showSignIn() {
     h('p', { class: 'quiet small' }, 'You sign in on EVE’s own site. The app can read your assets, blueprints, industry jobs and contracts. It can’t change anything in game.')));
 }
 
-/** How many jobs are ready to deliver and how many contracts are open, in the menu on every page. */
-const bubbles = { jobs: h('span', { class: 'bubble', hidden: true }), contracts: h('span', { class: 'bubble', hidden: true }) };
+/** How many jobs are ready to deliver, contracts are open and structures have items to ship, in the menu on every page. */
+const bubbles = Object.fromEntries(['jobs', 'contracts', 'shipping'].map((key) => [key, h('span', { class: 'bubble', hidden: true })]));
 
 function drawNavigation(page) {
   const links = (pages) => Object.entries(pages).map(([key, label]) =>
@@ -143,7 +143,7 @@ async function show() {
       setTimeout(() => { if (me && !me.ready) show(); }, 10_000);
       return;
     }
-    await { assets: showAssets, blueprints: showBlueprints, settings: showSettings, characters: showCharacters, jobs: showJobs, contracts: showContracts, contract: () => showContract(id), item: () => showItem(id, whose) }[page]();
+    await { assets: showAssets, blueprints: showBlueprints, settings: showSettings, characters: showCharacters, jobs: showJobs, contracts: showContracts, shipping: showShipping, contract: () => showContract(id), item: () => showItem(id, whose) }[page]();
     returnToPlace();
   } catch (err) {
     if (me && mine === opened) fill(main, h('div', { class: 'empty', role: 'alert' }, err.message));
@@ -213,6 +213,7 @@ function setClock(m) {
   clock.reads = { jobs: at(m.jobsIn), contracts: at(m.contractsIn) };
   clock.jobsReady = m.jobWaits.map(at);
   clock.contractsEnd = m.openContracts.map(at);
+  clock.toShip = m.structuresToShip;
   clock.latest = dataVersion(m, clock.page);
   clock.askedAt = Date.now();
 }
@@ -296,6 +297,7 @@ function drawBubbles() {
   const now = Date.now();
   drawBubble(bubbles.jobs, clock.jobsReady.filter((t) => t <= now).length, 'ready to deliver');
   drawBubble(bubbles.contracts, clock.contractsEnd.filter((t) => t > now).length, 'open');
+  drawBubble(bubbles.shipping, clock.toShip, clock.toShip === 1 ? 'structure with items' : 'structures with items');
 }
 
 /** When what this page shows is read next, if it has its own timer. */
@@ -815,6 +817,14 @@ async function showContracts() {
     !me.corporations.length && h('p', { class: 'quiet small' }, 'Corporation contracts show here once a Director or the CEO connects the corporation, or a director approves you. ', h('a', { href: '#characters' }, 'Go to Characters')));
 }
 
+/** A plain table of items with what they are worth. withVolume: also how much room they take */
+const pricedItems = (items, withVolume = false) => h('div', { class: 'scroll' }, h('table', {},
+  h('thead', {}, h('tr', {}, ['Item', 'Quantity', withVolume && 'Volume', 'Jita price', 'Worth in Jita'].filter(Boolean).map((t) => h('th', { scope: 'col' }, t)))),
+  h('tbody', {}, items.map((i) => h('tr', {},
+    h('td', {}, i.hasPage ? itemCell(i, i.group) : h('div', { class: 'item' }, itemPicture(i), h('div', {}, i.name, h('small', {}, !i.blueprint ? i.group : i.copy ? 'Blueprint copy' : 'Blueprint original')))),
+    h('td', {}, whole.format(i.quantity)), withVolume && h('td', {}, i.volume === null ? '–' : cubic(i.volume)),
+    h('td', {}, priceCell(i)), h('td', {}, isk(i.worth)))))));
+
 async function showContract(id) {
   const c = await pageData(`/contracts/${id}`);
   const state = contractState(c);
@@ -823,11 +833,7 @@ async function showContract(id) {
   setTitle(title);
   const money = (n) => `${isk(n)} ISK`;
   const list = (items, { worth, unpriced }) => [
-    h('div', { class: 'scroll' }, h('table', {},
-      h('thead', {}, h('tr', {}, ['Item', 'Quantity', 'Jita price', 'Worth in Jita'].map((t) => h('th', { scope: 'col' }, t)))),
-      h('tbody', {}, items.map((i) => h('tr', {},
-        h('td', {}, i.hasPage ? itemCell(i, i.group) : h('div', { class: 'item' }, itemPicture(i), h('div', {}, i.name, h('small', {}, !i.blueprint ? i.group : i.copy ? 'Blueprint copy' : 'Blueprint original')))),
-        h('td', {}, whole.format(i.quantity)), h('td', {}, priceCell(i)), h('td', {}, isk(i.worth))))))),
+    pricedItems(items),
     h('p', { class: 'total' }, 'Worth ', h('strong', {}, worth === null ? 'an unknown amount' : money(worth)), ' in Jita',
       worth !== null && unpriced > 0 && `, leaving out ${unpriced} item${unpriced > 1 ? 's' : ''} without a Jita price`)];
   const facts = [
@@ -855,6 +861,37 @@ async function showContract(id) {
       h('thead', {}, h('tr', {}, ['Bidder', 'Bid', 'Placed'].map((t) => h('th', { scope: 'col' }, t)))),
       h('tbody', {}, c.bids.map((b) => h('tr', {}, h('td', {}, b.bidder ?? 'Unknown name'), h('td', {}, isk(b.amount)), h('td', {}, time(b.at)))))))
       : h('p', { class: 'quiet' }, 'No bids known.')]);
+}
+
+// ---- Ship To Market ----
+
+async function showShipping() {
+  const { hangar, reading, structures } = await pageData('/shipping');
+  const corporations = new Map(me.corporations.map((c) => [`corp:${c.id}`, c.name]));
+  const known = structures.filter((s) => s.worth !== null);
+  const settings = (text) => h('a', { href: '#settings' }, text);
+  const summary = (s) => h('span', {}, h('strong', {}, s.name), h('small', {},
+    corporations.size > 1 && `${s.owners.map((o) => corporations.get(o)).join(' and ')} · `,
+    `${whole.format(s.items.length)} kind${s.items.length > 1 ? 's' : ''} of item · `,
+    h('span', { title: 'With ships packaged' }, cubic(s.volume)), s.volumeUnknown > 0 && ` plus ${whole.format(s.volumeUnknown)} of unknown size`));
+  const value = (s) => [s.worth === null ? 'No Jita price' : `${isk(s.worth)} ISK`,
+    s.worth !== null && s.unpriced > 0 && h('small', {}, `${whole.format(s.unpriced)} without a price`)];
+
+  fill(main,
+    h('h1', {}, 'Ship To Market'),
+    h('p', { class: 'quiet' }, hangar === 'none' ? 'Structures with items waiting in the corporation hangar you ship from.'
+      : [`Structures with items waiting in corporation hangar ${hangar}. `, settings('Change hangar')]),
+    !me.corporations.length ? h('div', { class: 'empty' }, 'Corporation hangars show here once a Director or the CEO connects the corporation, or a director approves you. ', h('a', { href: '#characters' }, 'Go to Characters'))
+      : hangar === 'none' ? h('div', { class: 'empty' }, 'Pick the corporation hangar you keep things for the market in. ', settings('Go to Settings'))
+        : [
+          reading && h('p', { class: 'small quiet' }, 'Reading which hangar everything is in. This can take a few minutes.'),
+          structures.length > 0 && h('p', { class: 'total' }, h('strong', {}, whole.format(structures.length)), ` structure${structures.length > 1 ? 's' : ''}, `,
+            h('strong', {}, cubic(structures.reduce((sum, s) => sum + s.volume, 0))),
+            known.length > 0 && [', worth ', h('strong', {}, `${isk(known.reduce((sum, s) => sum + s.worth, 0))} ISK`), ' in Jita']),
+          structures.length ? h('div', { class: 'breakdown structures' }, structures.map((s) => fold(`shipping/${s.location}`, summary(s), value(s), pricedItems(s.items, true))))
+            : !reading && h('div', { class: 'empty' }, `Nothing is waiting in hangar ${hangar}.`),
+          h('p', { class: 'quiet small' }, 'EVE updates assets about once an hour, so things you move in game take a while to change here. Items inside containers count, but the containers themselves don’t.'),
+        ]);
 }
 
 // ---- Item page ----
@@ -1063,7 +1100,9 @@ async function showSettings() {
     try {
       await api('/settings', { method: 'PUT', body: JSON.stringify(body) });
       kept.clear(); // every cost may be different now
-      status.textContent = 'Saved. All costs now use these settings.';
+      status.textContent = 'Saved. All pages now use these settings.';
+      // The menu may count another hangar now. If this fails, the next round of the timers does it.
+      api('/me').then((m) => { setClock(m); drawTimers(); }).catch(() => {});
     } catch (err) { status.className = 'small bad'; status.textContent = err.message; }
   } },
   h('section', { class: 'panel' }, h('h2', {}, 'Jita prices'), h('div', { class: 'fields' },
@@ -1082,6 +1121,11 @@ async function showSettings() {
     system('reactionSystem', 'System'),
     choice('reactionRig', 'Material rig', rigs),
     number('reactionTax', 'Facility tax (%)'))),
+  h('section', { class: 'panel' }, h('h2', {}, 'Ship To Market'), h('div', { class: 'fields' },
+    choice('shipHangar', 'Corporation hangar', [['none', 'None'], ...[1, 2, 3, 4, 5, 6, 7].map((n) => {
+      const count = s.hangarCounts[n] ?? 0;
+      return [String(n), `Hangar ${n} (${count ? `items in ${count} structure${count > 1 ? 's' : ''}` : 'empty'})`];
+    })], 'Counted from the top, in the order the game lists them. The Ship To Market page shows what is in it.'))),
   h('section', { class: 'panel' }, h('h2', {}, 'Components and invention'), h('div', { class: 'fields' },
     check('buildComponents', 'Build components when it’s cheaper', 'Covers capital parts, Tech II components and reactions, all the way down.'),
     check('includeInvention', 'Include invention in Tech II and III costs', 'Averages in failed attempts, without decryptors.'),

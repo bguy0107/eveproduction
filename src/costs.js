@@ -37,6 +37,7 @@ export const DEFAULT_SETTINGS = {
   inventionSkill: 4,          // level of the three skills an invention uses
   salesTax: 3.375,            // percent, Accounting V
   brokerFee: 1.5,             // percent, Broker Relations V
+  shipHangar: 'none',         // the corporation hangar whose contents go to market, '1' to '7'
 };
 
 const LIMITS = {
@@ -47,6 +48,7 @@ const WHOLE = new Set(['runs', 'defaultMe', 'inventionSkill']);
 const CHOICES = {
   materialPrice: ['sell', 'buy'], productPrice: ['sell', 'buy'],
   structure: Object.keys(STRUCTURES), rig: Object.keys(RIGS), reactionRig: Object.keys(RIGS),
+  shipHangar: ['none', '1', '2', '3', '4', '5', '6', '7'],
 };
 
 /** Fills in defaults. Throws a readable error on a bad value. */
