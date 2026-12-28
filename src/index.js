@@ -118,8 +118,8 @@ if (!demo) {
   repeat('Industry cost update', 3600_000, () => updateIndustryData(db, esi));
   // Checks often, but each character or corporation is only read when it is due.
   repeat(ASSET_JOB, 5 * 60_000, () => sync.syncDue());
-  // EVE's own answers change at most every 5 minutes. Contracts don't need to be that fresh.
-  repeat(INDUSTRY_JOB, 5 * 60_000, () => jobs.sync());
+  // EVE's own answers change at most every 5 minutes, but neither of these needs to be that fresh.
+  repeat(INDUSTRY_JOB, 20 * 60_000, () => jobs.sync());
   repeat(CONTRACT_JOB, 15 * 60_000, () => contracts.sync());
   // Each round only asks EVE about the items it may have something newer for. Every item runs out at its own moment, so
   // shorter rounds would make the page change all the time.

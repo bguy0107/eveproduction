@@ -228,8 +228,8 @@ The same people can see the corporation's totals who can see its assets.
 
 ## Jobs
 
-Jobs are read every 5 minutes, which is as often as EVE updates them. A job counts as ready to deliver as soon as its time
-is up. It leaves the list once it is delivered in game and the app has read the jobs again. Corporation jobs are those started
+Jobs are read every 20 minutes, and at once when you press "Check for updates" under Characters. A job counts as ready to
+deliver as soon as its time is up, without waiting for that. It leaves the list once it is delivered in game and the app has read the jobs again. Corporation jobs are those started
 for the corporation, by anyone in it. The same people can see them who can see its assets.
 
 ## Contracts
