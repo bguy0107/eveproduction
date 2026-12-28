@@ -235,8 +235,8 @@ Each order is compared with everyone else's orders for the same item at the same
 - **Buy orders with a minimum amount** higher than yours don't count, because they don't take smaller sales.
 - **Player structures** only show their market to characters who can use it, which is what `esi-markets.structure_markets.v1` is for. If EVE
   refuses, the order says "Can't compare", and the app tries again after an hour.
-- **How fresh it is:** EVE keeps giving the same prices for 5 minutes and says when that ends. The app reads each item within
-  seconds of that, so prices can be 5 to 6 minutes behind the game. The list of your own orders works the same way, but for 20 minutes, so
+- **How fresh it is:** EVE keeps giving the same prices for 5 minutes and says when that ends. Once a
+  minute, the app reads the items for which it has ended, so the page changes at most once a minute, and prices can be 5 to 6 minutes behind the game. The list of your own orders works the same way, but for 20 minutes, so
   a new order can take that long to show. One that sold out or was cancelled leaves the page within minutes, even
   while EVE still has it in your list.
 

@@ -96,6 +96,7 @@ export function createOrderSync({ db, esi, accounts, names, log = console.log })
   async function readStations(books) {
     while (asked[0] < Date.now() - WINDOW_MS) asked.shift();
     const queue = [...Map.groupBy(books, (b) => `${b.region}/${b.type}`).values()].slice(0, Math.max(0, ITEMS_PER_WINDOW - asked.length));
+    const read = [];
     let failed = null;
     const worker = async () => {
       while (queue.length && !failed) {
@@ -104,13 +105,15 @@ export function createOrderSync({ db, esi, accounts, names, log = console.log })
         try {
           asked.push(Date.now());
           const { data, freshFor } = await esi.all(`/markets/${region}/orders?order_type=all&type_id=${type}`);
-          for (const b of same) saveBook(db, b.location, type, data.filter((o) => o.location_id === b.location), { dueAt: nextRead(freshFor) });
+          for (const b of same) read.push([b.location, type, data.filter((o) => o.location_id === b.location), { at: Date.now(), dueAt: nextRead(freshFor) }]);
         } catch (err) {
           failed = err;
         }
       }
     };
     await Promise.all(Array.from({ length: AT_ONCE }, worker));
+    // All at once, so an open page changes once and not for every item.
+    transaction(db, () => { for (const book of read) saveBook(db, ...book); });
     if (!failed) return;
     pausedUntil = Date.now() + MINUTE;
     log(`Comparing market orders failed: ${failed.message}`);
@@ -156,13 +159,6 @@ export function createOrderSync({ db, esi, accounts, names, log = console.log })
       await readStructure(location, there);
     }
   } };
-}
-
-/** Milliseconds until EVE may have newer prices for any of these owners' orders, or null without orders. */
-export function untilNewPrices(db, owners, now) {
-  const { due } = db.prepare(`SELECT min(coalesce(due_at, 0)) AS due FROM market_orders LEFT JOIN market_books
-    ON location_id = data ->> '$.location_id' AND type_id = data ->> '$.type_id' WHERE owner IN (${marks(owners)})`).get(...owners);
-  return due === null ? null : Math.max(0, due - now);
 }
 
 /**

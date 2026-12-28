@@ -1149,7 +1149,7 @@ async function showOrders() {
         orderFilter.state, (v) => { orderFilter.state = v; refilter(); }),
       gameCharacterSelect()),
     total, grid.box,
-    h('p', { class: 'quiet small' }, 'Only orders placed at the same station count, so a buy order from a nearby system that also reaches it doesn’t. Your own orders don’t compete with each other. Of several for the same item, only the one with your best price is listed, and none once that is the lowest sell or highest buy. Pick the status Best price to see those too. The ISK totals count them all. Buy orders with a higher minimum amount than yours are left out. EVE updates market prices every 5 minutes, and the app reads them within seconds of that, so what you see can be 5 to 6 minutes behind the game. EVE can take 20 minutes to list an order you just placed.'),
+    h('p', { class: 'quiet small' }, 'Only orders placed at the same station count, so a buy order from a nearby system that also reaches it doesn’t. Your own orders don’t compete with each other. Of several for the same item, only the one with your best price is listed, and none once that is the lowest sell or highest buy. Pick the status Best price to see those too. The ISK totals count them all. Buy orders with a higher minimum amount than yours are left out. EVE updates market prices every 5 minutes, and the app looks for newer ones once a minute, so what you see can be 5 to 6 minutes behind the game. EVE can take 20 minutes to list an order you just placed.'),
     !me.corporations.length && h('p', { class: 'quiet small' }, 'Corporation orders show here once a Director or the CEO connects the corporation, or a director approves you. ', h('a', { href: '#characters' }, 'Go to Characters')));
 }
 

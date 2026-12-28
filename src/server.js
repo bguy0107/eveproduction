@@ -17,7 +17,7 @@ import { NotAllowedError } from './accounts.js';
 import { LoginExpiredError, loginScopes } from './sso.js';
 import { JOBS, jobRows, jobWaits } from './jobs.js';
 import { contractDetails, contractRows, CONTRACTS, openContracts } from './contracts.js';
-import { comparedOrders, orderRows, ORDERS, untilNewPrices } from './orders.js';
+import { comparedOrders, orderRows, ORDERS } from './orders.js';
 import { WALLETS } from './wallets.js';
 import { dashboard, HOUR } from './totals.js';
 import { readProblems, readsVersion } from './reads.js';
@@ -221,7 +221,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
       contractsIn: schedule.msUntil(CONTRACT_JOB),
       contractsVersion: readsVersion(db, CONTRACTS, visibleOwners(req.user.id)),
       beatenOrders: compared.filter((o) => o.state === 'beaten').length,
-      ordersIn: schedule.msUntil(ORDER_JOB) === null ? null : untilNewPrices(db, visible, Date.now()),
+      ordersIn: schedule.msUntil(ORDER_JOB),
       ordersVersion,
       walletsIn: schedule.msUntil(WALLET_JOB),
       // The graphs move on every hour, also when nothing else changed.

@@ -121,8 +121,9 @@ if (!demo) {
   // EVE's own answers change at most every 5 minutes. Contracts don't need to be that fresh.
   repeat(INDUSTRY_JOB, 5 * 60_000, () => jobs.sync());
   repeat(CONTRACT_JOB, 15 * 60_000, () => contracts.sync());
-  // Looks often, but only asks EVE once it may have something newer, so someone else's lower price shows soon.
-  repeat(ORDER_JOB, 15_000, () => orders.sync());
+  // Each round only asks EVE about the items it may have something newer for. Every item runs out at its own moment, so
+  // shorter rounds would make the page change all the time.
+  repeat(ORDER_JOB, 60_000, () => orders.sync());
   repeat(WALLET_JOB, 5 * 60_000, () => wallets.sync());
   // Looks often, so a total that couldn't be noted is as soon as it can. Each is only noted once an hour.
   repeat('Dashboard history', 5 * 60_000, async () => {
