@@ -864,7 +864,8 @@ const ORDER_NOTES = {
   pending: 'The prices at this station are read within a few minutes.',
 };
 
-const orderFilter = { text: '', side: '', state: '' };
+const JITA_STATION = '60003760';
+const orderFilter = { text: '', side: '', state: '', station: JITA_STATION };
 const orderSort = { key: 'state', down: false };
 
 async function showOrders() {
@@ -899,9 +900,15 @@ async function showOrders() {
         o.owner.startsWith('corp:') ? h('small', {}, `Placed by ${o.issuer ?? 'someone unknown'}`) : o.forCorporation && h('small', {}, 'For the corporation')) },
     { key: 'ends', label: 'Expires', help: 'Point at one for the date', rising: true, value: (o) => o.expiresAt, cell: (o) => h('span', { title: time(o.expiresAt) }, jobTimeLeft(o.expiresAt - Date.now() - clock.ahead).replace(/ [1-9]?\d h$/, '')) },
   ];
-  const matches = () => rows.filter((o) => (!orderFilter.side || o.buy === (orderFilter.side === 'buy')) && (!orderFilter.state || o.state === orderFilter.state) &&
+  // Jita is always there, so the page can start on it.
+  const stations = new Map([[JITA_STATION, 'Jita IV - Moon 4 - Caldari Navy Assembly Plant'], ...rows.map((o) => [String(o.locationId), o.location ?? `Unknown location ${o.locationId}`])]);
+  if (!stations.has(orderFilter.station)) orderFilter.station = '';
+  const ordersAt = Map.groupBy(rows, (o) => String(o.locationId));
+  const stationOptions = [['', `All stations (${whole.format(rows.length)})`], ...[...stations].sort((a, b) => (b[0] === JITA_STATION) - (a[0] === JITA_STATION) || a[1].localeCompare(b[1]))
+    .map(([id, name]) => [id, `${name} (${whole.format(ordersAt.get(id)?.length ?? 0)})`])];
+  const matches = () => rows.filter((o) => (!orderFilter.station || String(o.locationId) === orderFilter.station) && (!orderFilter.side || o.buy === (orderFilter.side === 'buy')) && (!orderFilter.state || o.state === orderFilter.state) &&
     `${o.name} ${o.group ?? ''} ${o.location ?? ''} ${o.issuer ?? ''}`.toLowerCase().includes(orderFilter.text.toLowerCase()));
-  const grid = table(columns, matches(), orderSort, rows.length ? 'Nothing matches these filters.' : 'No open market orders.');
+  const grid = table(columns, matches(), orderSort, rows.length ? 'Nothing matches these filters. Orders at other stations show when you pick All stations.' : 'No open market orders.');
   const total = h('p', { class: 'total', role: 'status' });
   const drawTotal = () => {
     const shown = matches();
@@ -922,6 +929,7 @@ async function showOrders() {
       h('input', { type: 'search', placeholder: 'Search items, locations or people', 'aria-label': 'Search items, locations or people', value: orderFilter.text,
         oninput: (e) => { orderFilter.text = e.target.value; refilter(); } }),
       select('Whose orders', ownerOptions(), owner, (v) => { owner = v; assetFilter.location = ''; show(); }),
+      select('Station', stationOptions, orderFilter.station, (v) => { orderFilter.station = v; refilter(); }),
       select('Type', [['', 'Buy and sell'], ['sell', 'Sell orders'], ['buy', 'Buy orders']], orderFilter.side, (v) => { orderFilter.side = v; refilter(); }),
       select('Status', [['', 'Any status'], ...Object.entries(ORDER_STATES).filter(([key]) => !RARE_ORDER_STATES.includes(key) || key === orderFilter.state || rows.some((o) => o.state === key))],
         orderFilter.state, (v) => { orderFilter.state = v; refilter(); })),

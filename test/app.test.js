@@ -848,6 +848,7 @@ test('market orders are compared with the others at the same station', async (t)
   assert.deepEqual(byId[35].also, { orders: 1, isk: 7 * 695_000 });
   assert.deepEqual([byId[32].rival, byId[32].ahead, byId[32].unitsAhead], [4.2, 2, 14]); // not the one with a large minimum
   assert.deepEqual([byId[33].rival, byId[33].ahead], [4.9, 1]);
+  assert.deepEqual([byId[33].locationId, byId[35].locationId], [STRUCTURE, STATION]);
   assert.deepEqual([byId[34].owner, byId[34].issuer], [`corp:${HOME}`, 'Director']);
   assert.deepEqual(problems, { logins: [], waiting: [], errors: [], reading: [] });
   assert.equal((await director.get('/me')).beatenOrders, 2);

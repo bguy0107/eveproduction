@@ -14,7 +14,8 @@ each item costs to build, and compares that with current Jita 4-4 prices.
   status. Open one for its items, what they are worth in Jita, its bids and all its dates.
   The menu shows how many are open.
 - **Market Orders**: the open buy and sell orders of your characters and corporation, and whether each is the lowest sell or the
-  highest buy order at its station. The menu shows how many are undercut or outbid.
+  highest buy order at its station. The page starts on Jita 4-4, and
+  you can pick another station or all of them. The menu shows how many are undercut or outbid at any station.
 - **Ready To Sell**: the structures with items in one corporation hangar, which you pick under Settings. Open one for what is in it,
   how much room that takes and what it is worth in Jita. The menu shows how many structures have something waiting.
 - **Shipping Calculator**: paste items, fill in a pickup and a drop-off system, and get every field of a courier contract to

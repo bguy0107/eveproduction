@@ -210,7 +210,7 @@ export function orderRows(db, { types, systems }, owners, visible, now) {
   const personName = db.prepare('SELECT name FROM character_names WHERE id = ?');
   return comparedOrders(db, owners, visible, now).map(({ locationId, issuerId, ...o }) => {
     const type = types.get(o.typeId);
-    return { ...o, name: type?.name ?? `Type ${o.typeId}`, group: type?.group ?? null, hasPage: isListed(type), blueprint: type?.categoryId === 9,
+    return { ...o, locationId, name: type?.name ?? `Type ${o.typeId}`, group: type?.group ?? null, hasPage: isListed(type), blueprint: type?.categoryId === 9,
       location: placeName.get(locationId)?.name ?? systems.get(locationId)?.name ?? null, issuer: issuerId && (personName.get(issuerId)?.name ?? null) };
   });
 }
