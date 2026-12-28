@@ -593,6 +593,8 @@ const ACTIVITIES = {
   manufacturing: 'Manufacturing', reaction: 'Reaction', invention: 'Invention', copying: 'Copying',
   material: 'Material research', time: 'Time research', reverse: 'Reverse engineering', other: 'Other',
 };
+// Only offered as a filter when there are such jobs
+const RARE_ACTIVITIES = ['reverse', 'other'];
 const JOB_STATUSES = { ready: 'Ready to deliver', active: 'Running', paused: 'Paused' };
 
 const jobFilter = { text: '', activity: '', status: '' };
@@ -679,7 +681,7 @@ async function showJobs() {
       h('input', { type: 'search', placeholder: 'Search items, locations or people', 'aria-label': 'Search items, locations or people', value: jobFilter.text,
         oninput: (e) => { jobFilter.text = e.target.value; refilter(); } }),
       select('Whose jobs', ownerOptions(), owner, (v) => { owner = v; assetFilter.location = ''; show(); }),
-      select('Activity', [['', 'All activities'], ...Object.entries(ACTIVITIES).filter(([key]) => key === jobFilter.activity || rows.some((r) => r.activity === key))], jobFilter.activity,
+      select('Activity', [['', 'All activities'], ...Object.entries(ACTIVITIES).filter(([key]) => !RARE_ACTIVITIES.includes(key) || key === jobFilter.activity || rows.some((r) => r.activity === key))], jobFilter.activity,
         (v) => { jobFilter.activity = v; refilter(); }),
       select('Status', [['', 'Any status'], ...Object.entries(JOB_STATUSES)], jobFilter.status, (v) => { jobFilter.status = v; refilter(); })),
     total, grid.box,
