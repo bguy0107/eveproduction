@@ -1182,7 +1182,7 @@ function whereToBuy(typeId, { name, invent }) {
     cheapest.textContent = offers.length ? `from ${lowest(offers, 'price')}` : 'None for sale';
     const draw = (shown) => fill(list, offers.length ? intro : h('p', { class: 'quiet small' }, `No NPC is selling the ${name} in the regions the app looks in right now.`),
       offers.length > 0 && h('div', { class: 'scroll' }, h('table', {},
-        h('thead', {}, h('tr', {}, ['Location', 'Region', 'Security', 'Jumps from Jita', 'For sale', 'Price'].map((t, i) => h('th', { scope: 'col', class: i < 2 && 'text' }, t)))),
+        h('thead', {}, h('tr', {}, ['Location', 'Region', 'Security', 'Jumps from Jita', 'For sale', 'Price'].map((t, i) => h('th', { scope: 'col', class: i < 2 ? 'text' : t.startsWith('Jumps') && 'jumps' }, t)))),
         h('tbody', {}, offers.slice(0, shown).map((o) => h('tr', {},
           h('td', { class: 'where' }, placeOf(o)),
           h('td', { class: 'text' }, o.region),
@@ -1205,7 +1205,7 @@ function copyList(typeId, { readAt, offers }) {
     h('p', { class: 'quiet small' }, `${offers.length ? 'Public contracts with only copies of this blueprint' : 'No public contract sells copies of this blueprint'}, as of ${
       new Date(readAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. This updates once an hour.`),
     offers.length > 0 && h('div', { class: 'scroll' }, h('table', {},
-      h('thead', {}, h('tr', {}, ['Location', 'Jumps from Jita', 'ME / TE', 'Runs', 'Contracts', 'Price', 'Per run'].map((t, i) => h('th', { scope: 'col', class: !i && 'text' }, t)))),
+      h('thead', {}, h('tr', {}, ['Location', 'Jumps from Jita', 'ME / TE', 'Runs', 'Contracts', 'Price', 'Per run'].map((t, i) => h('th', { scope: 'col', class: ['text', 'jumps'][i] }, t)))),
       h('tbody', {}, offers.slice(0, shown).map((o) => h('tr', {},
         h('td', { class: 'where' }, placeOf(o), h('div', { class: 'quiet small' }, [o.region, o.security !== null && security(o.security)].filter(Boolean).join(' · '))),
         jumpsCell(o), h('td', {}, `${o.me} / ${o.te}`),
