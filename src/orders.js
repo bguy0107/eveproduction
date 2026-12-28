@@ -148,9 +148,10 @@ export function createOrderSync({ db, esi, accounts, names, log = console.log })
 export function compareOrder(order, book, mine, now) {
   const nothing = { rival: null, ahead: 0, unitsAhead: 0, price: order.price, left: order.left };
   if (book && !book.orders) return { ...nothing, state: 'hidden' };
+  const listed = book?.orders.find((o) => o.id === order.id);
+  // Checked before the age of the prices, because an order that left never comes back.
+  if (book && !listed && book.read_at > order.issuedAt + SETTLED_MS) return { ...nothing, state: 'gone' };
   if (!book || book.read_at < now - STALE_MS) return { ...nothing, state: 'pending' };
-  const listed = book.orders.find((o) => o.id === order.id);
-  if (!listed && book.read_at > order.issuedAt + SETTLED_MS) return { ...nothing, state: 'gone' };
   // The market is up to 15 minutes fresher than EVE's list of someone's own orders.
   const { price, left } = listed ?? order;
   // An order that only takes large amounts doesn't compete for smaller sales.
@@ -186,7 +187,7 @@ export function comparedOrders(db, owners, visible, now) {
       issuerId: o.issued_by ?? null, price: o.price, left: o.volume_remain, total: o.volume_total, min: o.min_volume ?? 1, range: o.range,
       locationId: o.location_id, issuedAt, expiresAt: issuedAt + o.duration * 86_400_000 };
     return { ...order, ...compareOrder(order, bookOf(o.location_id, o.type_id), mine, now) };
-  }).filter((o) => o.expiresAt > now);
+  }).filter((o) => o.expiresAt > now && o.state !== 'gone'); // EVE can go on listing those for 20 minutes
 }
 
 /** What the page lists, with names. */

@@ -855,14 +855,13 @@ async function showContracts() {
 // ---- Market orders ----
 
 // In the order the status column sorts them: what may need attention comes first.
-const ORDER_STATES = { beaten: 'Undercut or outbid', tied: 'Tied for best', best: 'Best price', hidden: 'Can’t compare', pending: 'Comparing', gone: 'No longer listed' };
+const ORDER_STATES = { beaten: 'Undercut or outbid', tied: 'Tied for best', best: 'Best price', hidden: 'Can’t compare', pending: 'Comparing' };
 // Only offered as a filter when there are such orders
-const RARE_ORDER_STATES = ['hidden', 'pending', 'gone'];
+const RARE_ORDER_STATES = ['hidden', 'pending'];
 const orderStateName = (o) => o.state === 'beaten' ? (o.buy ? 'Outbid' : 'Undercut') : o.state === 'best' ? (o.buy ? 'Highest buy' : 'Lowest sell') : ORDER_STATES[o.state];
 const ORDER_NOTES = {
   hidden: 'EVE only shows a structure’s market to characters who can use it.',
   pending: 'The prices at this station are read within a few minutes.',
-  gone: 'It sold out or was cancelled. EVE can keep it in your list for up to 20 minutes.',
 };
 
 const orderFilter = { text: '', side: '', state: '' };
@@ -906,7 +905,7 @@ async function showOrders() {
   const drawTotal = () => {
     const shown = matches();
     const counts = Map.groupBy(shown, (o) => o.state);
-    const sum = (buy) => shown.filter((o) => o.buy === buy && o.state !== 'gone').reduce((all, o) => all + o.left * o.price, 0);
+    const sum = (buy) => shown.filter((o) => o.buy === buy).reduce((all, o) => all + o.left * o.price, 0);
     fill(total, Object.entries(ORDER_STATES).filter(([state]) => counts.has(state))
       .flatMap(([state, label], i) => [i > 0 && ', ', h('strong', {}, whole.format(counts.get(state).length)), ` ${label.toLowerCase()}`]),
     shown.length > 0 && ['. Selling ', h('strong', {}, `${isk(sum(false))} ISK`), ', buying for ', h('strong', {}, `${isk(sum(true))} ISK`), '.']);

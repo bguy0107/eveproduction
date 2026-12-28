@@ -210,7 +210,8 @@ Each order is compared with everyone else's orders for the same item at the same
 - **Player structures** only show their market to characters who can use it, which is what `esi-markets.structure_markets.v1` is for. If EVE
   refuses, the order says "Can't compare", and the app tries again after an hour.
 - **How fresh it is:** EVE updates market prices every 5 minutes, but the list of your own orders only every 20. A new order can take that
-  long to show. One that is no longer on the market says "No longer listed" until EVE drops it from your list.
+  long to show. One that sold out or was cancelled leaves the page within minutes, even
+  while EVE still has it in your list.
 
 EVE shows a corporation's orders to characters with the Accountant, Trader or Director role, and the app asks with a director's
 login. The same people can see them who can see the corporation's assets.

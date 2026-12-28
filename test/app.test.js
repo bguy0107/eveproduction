@@ -890,10 +890,21 @@ test('a structure that refuses is not compared, and old logins are asked to sign
   assert.equal(db.prepare('SELECT count(*) AS n FROM market_books WHERE location_id = ?').get(STRUCTURE).n, 0);
 });
 
+test('an order that left the market leaves the page while EVE still lists it', async (t) => {
+  const { db, browser } = await startApp(t);
+  const pilot = browser();
+  await pilot.signIn('1-corp');
+  assert.equal((await pilot.get('/me')).beatenOrders, 2);
+  db.exec("UPDATE market_books SET orders = '[]' WHERE type_id = 34 AND location_id = 60003760");
+  assert.deepEqual((await pilot.get('/orders')).rows.map((r) => r.id), [31, 33, 34, 35]);
+  assert.equal((await pilot.get('/me')).beatenOrders, 1);
+});
+
 test('an order that left the market is not called the best, unless it is too new to be there', () => {
   const now = Date.now(), book = { read_at: now, orders: [] };
   const order = { id: 1, buy: false, price: 5, left: 1, min: 1, issuedAt: now - 3600_000 };
   assert.equal(compareOrder(order, book, new Set([1]), now).state, 'gone');
+  assert.equal(compareOrder(order, book, new Set([1]), now + 2 * 3600_000).state, 'gone'); // also when the prices are old
   const fresh = compareOrder({ ...order, issuedAt: now - 60_000 }, book, new Set([1]), now);
   assert.deepEqual([fresh.state, fresh.rival], ['best', null]);
 });
