@@ -858,6 +858,16 @@ const marginSort = { key: 'margin', down: true };
 /** A buy order of 0.01 ISK makes for a margin of billions of percent, which nobody needs every digit of. */
 const marginText = (n) => n >= 1e6 ? `+${short.format(n)}%` : n >= 1000 ? `+${whole.format(n)}%` : percent(n);
 
+/** Warns that building an item is cheaper than buying it, even with a buy order. */
+const buildSign = (r) => withCard(h('span', { class: 'sign', tabIndex: 0, role: 'img', 'aria-label': `Cheaper to build ${r.name}`, 'aria-describedby': 'hover-card' }),
+  () => h('table', {}, h('tbody', {}, [
+    ['Build cost for one', isk(r.build.cost)],
+    ['Highest buy order', isk(r.buy)],
+    ['Building saves', `${isk(r.buy - r.build.cost)} (${((1 - r.build.cost / r.buy) * 100).toFixed(1)}%)`],
+    r.build.blueprint === 'market' && ['Blueprint original', 'Not included, you’d have to buy it'],
+    r.build.blueprint === 'invention-ignored' && ['Invention', 'Not included, see Settings'],
+  ].filter(Boolean).map(([label, value]) => h('tr', {}, h('td', {}, label), h('td', {}, value))))));
+
 async function showMargins() {
   const data = await pageData(`/margins?period=${marginFilter.period}`);
   const { period, rows } = data;
@@ -866,8 +876,9 @@ async function showMargins() {
   const salesSpan = period === 1 ? 'On the latest day EVE has published, across The Forge region' : `Average over ${periodName(period)}, across The Forge region`;
   const columns = [
     { key: 'name', label: 'Item', value: (r) => r.name, cell: (r) => itemCell(r, r.group) },
-    { key: 'game', label: 'In game', text: true, cell: (r) => marketButton(r.typeId, r.name, 'Open', { class: 'small', 'aria-label': `Open ${r.name} in the in-game market`,
-      onclick: (e) => openMarket(e.currentTarget, r.typeId, r.name, showSales(r.name, perDay(r.dailyVolume), salesSpan)) }) },
+    { key: 'game', label: 'In game', text: true, cell: (r) => h('div', { class: 'with-sign' }, h('span', { class: 'sign-place' }, r.build && buildSign(r)),
+      marketButton(r.typeId, r.name, 'Open', { class: 'small', 'aria-label': `Open ${r.name} in the in-game market`,
+        onclick: (e) => openMarket(e.currentTarget, r.typeId, r.name, showSales(r.name, perDay(r.dailyVolume), salesSpan)) })) },
     { key: 'price', label: 'Unit price', help: 'What you pay for one: the highest buy order in Jita 4-4, before the broker fee. Point at a price to see what it sells for.', value: (r) => r.buy,
       cell: (r) => h('span', { title: `Lowest sell order: ${isk(r.sell)}` }, isk(r.buy)) },
     { key: 'sales', label: 'Sold per day', help: salesSpan, value: (r) => r.dailyVolume,
@@ -915,6 +926,7 @@ async function showMargins() {
       gameCharacterSelect()),
     total, grid.box, archiveNote(data.archive),
     h('p', { class: 'quiet small' }, `After a ${data.brokerFee}% broker fee on both orders and ${data.salesTax}% sales tax on the sale. Jita prices from ${time(me.pricesAt)}. `, h('a', { href: '#settings' }, 'Change fees')),
+    h('p', { class: 'quiet small' }, h('span', { class: 'sign' }), ' Building this item costs less than the highest buy order, with your build settings. Point at the sign for the numbers.'),
     h('p', { class: 'quiet small' }, 'Very high margins usually come from a buy order far below what the item is worth, such as 0.01 ISK, or from a lone sell order far above it. The maximum margin hides them. Items with an open buy order on the Market Orders page, at any station, aren’t listed. To see everything, empty both margin fields and pick Sells 1+ a day. Price and profit per day count everything sold across The Forge, so your own share will be smaller. Blueprints aren’t listed, because the app keeps no sales history for them.'));
 }
 

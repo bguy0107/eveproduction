@@ -296,15 +296,13 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
   });
 
   api.get('/margins', async (req, res) => {
-    const data = staticData();
-    const { prices } = market();
-    const settings = settingsOf(req.user, data.systems);
+    const { data, prices, settings, calculator } = context(req);
     const span = periodsFor(req, data, 30);
     const visible = visibleOwners(req.user.id);
     const buying = itemsBuying(comparedOrders(db, visible, visible, Date.now()));
     const traded = await sharedTrades.compare(data, span.period, Date.now(), { everything: true });
     await sendPacked(req, res, {
-      ...span, salesTax: settings.salesTax, brokerFee: settings.brokerFee, rows: marginRows(data, prices, traded, settings, buying),
+      ...span, salesTax: settings.salesTax, brokerFee: settings.brokerFee, rows: marginRows(data, prices.prices, traded, settings, calculator, buying),
     });
   });
 

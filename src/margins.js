@@ -12,17 +12,29 @@ export function tradeMargin({ buy, sell }, { salesTax, brokerFee }) {
 }
 
 /**
+ * What building one costs, when that is less than the highest buy order. Null when it isn't, or when it can't be told
+ * because a material or the blueprint copy has no price.
+ */
+function cheaperBuild(recipe, calculator, buy) {
+  if (!recipe) return null;
+  const { buildCost, blueprint } = calculator.evaluate(recipe);
+  if (buildCost === null || blueprint.unknown || buildCost >= buy) return null;
+  return { cost: buildCost, blueprint: blueprint.source };
+}
+
+/**
  * One row for each item with both a buy and a sell order in Jita 4-4 that is known to sell often enough.
  * traded: how each item traded, from compare(). Items that aren't in it are left out.
  * buying: the items this person already has a buy order for
  */
-export function marginRows(data, prices, traded, settings, buying = new Set()) {
+export function marginRows(data, prices, traded, settings, calculator, buying = new Set()) {
   const rows = [];
   for (const [typeId, { dailyVolume }] of traded) {
     const { buy, sell } = prices.get(typeId) ?? {};
     if (!buy || !sell || dailyVolume === null || dailyVolume < MIN_DAILY_SALES) continue;
     const { name, group } = data.types.get(typeId);
-    rows.push({ typeId, name, group, buy, sell, ...tradeMargin({ buy, sell }, settings), dailyVolume, buying: buying.has(typeId) });
+    rows.push({ typeId, name, group, buy, sell, ...tradeMargin({ buy, sell }, settings), dailyVolume, buying: buying.has(typeId),
+      build: cheaperBuild(data.recipeByProduct.get(typeId), calculator, buy) });
   }
   return rows.sort((a, b) => b.margin - a.margin);
 }

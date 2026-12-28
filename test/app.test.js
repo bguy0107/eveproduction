@@ -307,6 +307,25 @@ test('the Margin Finder lists what sells in Jita by what is left after fees', as
   assert.ok(Math.abs(free.margin - 110_000 / 610_000 * 100) < 1e-9);
 });
 
+test('the Margin Finder warns when building costs less than the highest buy order', async (t) => {
+  const { db, browser } = await startApp(t);
+  const pilot = browser();
+  await pilot.signIn('1-basic');
+  const { buildCost } = await pilot.get('/items/587');
+  let version = 0;
+  const buildAt = async (buy) => {
+    db.prepare('UPDATE prices SET buy = ? WHERE type_id = 587').run(buy);
+    db.prepare("INSERT OR REPLACE INTO meta VALUES ('prices_at', ?)").run(String(++version));
+    return (await pilot.get('/margins')).rows.find((r) => r.typeId === 587).build;
+  };
+  assert.deepEqual(await buildAt(buildCost + 1), { cost: buildCost, blueprint: 'owned' });
+  assert.equal(await buildAt(buildCost), null);
+  assert.equal((await pilot.get('/margins')).rows.find((r) => r.typeId === 20172).build, null); // can't be built
+  // Without a price for a material there is no telling
+  db.prepare('UPDATE prices SET sell = NULL WHERE type_id = 36').run();
+  assert.equal(await buildAt(buildCost * 2), null);
+});
+
 test('the Margin Finder marks what someone already has a buy order for', async (t) => {
   const { db, browser } = await startApp(t);
   const director = browser(), member = browser();
