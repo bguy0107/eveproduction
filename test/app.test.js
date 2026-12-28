@@ -285,6 +285,9 @@ test('someone without a blueprint is shown the copies in public contracts', asyn
   assert.deepEqual(copies.offers.map((o) => [o.structure, o.system, o.jumps, o.runs, o.copies, o.perRun, o.contracts]),
     [[false, 'Jita', 0, 5, 2, 10, 2], [true, null, null, 1, 1, 8, 1]]);
   assert.equal((await pilot.get('/items/587')).copies, null); // they have this blueprint
+  assert.equal((await pilot.get('/items/11371')).copies, null); // and can invent this one from it
+  db.exec('DELETE FROM blueprints');
+  assert.deepEqual((await pilot.get('/items/11371')).copies.offers, []);
 });
 
 test('an item shows where its blueprints are, only to people who can see them', async (t) => {

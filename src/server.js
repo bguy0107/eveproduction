@@ -314,9 +314,10 @@ export function createServer({ db, config, sso, accounts, sync, jobs, contracts,
       jumps: data.jitaJumps.get(systemId) ?? null, safeJumps: data.jitaSafeJumps.get(systemId) ?? null };
   }).sort((a, b) => (a.jumps ?? Infinity) === (b.jumps ?? Infinity) ? 0 : (a.jumps ?? Infinity) - (b.jumps ?? Infinity));
 
-  /** Copies of an item's blueprint in public contracts, unless this person has it. Null while they haven't been read. */
+  /** Copies of an item's blueprint in public contracts, unless this person has it or can invent it. Null while they haven't been read. */
   function blueprintCopies(data, blueprintId, have) {
-    const copies = have.has(blueprintId) ? null : copiesForSale(db, blueprintId);
+    const inventable = data.inventions.get(blueprintId)?.some((i) => have.has(i.sourceId));
+    const copies = have.has(blueprintId) || inventable ? null : copiesForSale(db, blueprintId);
     return copies && { ...copies, offers: byDistance(data, copies.offers) };
   }
 

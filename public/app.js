@@ -1134,8 +1134,8 @@ function buildBreakdown(d, whose) {
   }[d.blueprint.source];
   const count = d.blueprints.reduce((sum, b) => sum + b.count, 0);
   const copies = d.copies && copyList(d.productId, d.copies);
-  // With NPCs selling the original, nobody needs a copy. Tech II blueprints can't be bought from them, only what to invent from.
-  if (copies && d.buyBlueprint && !d.buyBlueprint.invent) copies.hidden = true;
+  // Contracts only matter when NPCs don't sell the original, or for Tech II the one to invent from.
+  if (copies && d.buyBlueprint) copies.hidden = true;
   return h('div', { class: 'breakdown' },
     fold(`materials/${d.productId}`, h('span', { title: 'Total volume of everything in the list, with ships packaged' },
       `Materials (${d.materials.length})${d.materialVolume === null ? '' : ` · ${cubic(d.materialVolume)}`}`),
