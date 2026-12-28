@@ -198,7 +198,7 @@ sold.
 ### Jita IV-4 prices and sales
 
 - **Prices** are the best sell and buy orders at the end of each day, from EVE Ref. They are what people asked and
-  offered, not sales. Over a period, the page shows the middle one of those prices. The last 90 days load in the
+  offered, not sales. Over a period, the page shows the middle one of those prices. The last 93 days load in the
   background, newest first: about 500 MB to download and 50 MB on disk, in 10 minutes or more depending on the server. After that, one day is
   added every day. With `HISTORY_DAYS=0` this is off.
 - **Units sold** are an estimate, made by comparing the Jita orders at each price refresh with the refresh before. Units that left an
@@ -216,7 +216,7 @@ Everything else catches up by itself:
 | Data | After the app was off |
 | --- | --- |
 | Jita units sold (estimate) | **Lost for good** for the time it was off |
-| Jita sell and buy prices | Filled in from EVE Ref, up to 90 days back |
+| Jita sell and buy prices | Filled in from EVE Ref, up to 93 days back |
 | The Forge's sales and prices | Filled in from EVE and EVE Ref |
 | Current prices, assets, jobs and contracts | Read again when it starts |
 

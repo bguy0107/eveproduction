@@ -21,7 +21,7 @@ const SESSION_COOKIE = 'session';
 const STATE_COOKIE = 'login_state';
 
 // The price changes shown next to an item's name, in days
-const HEADLINE_PERIODS = [3, 7, 30];
+const HEADLINE_PERIODS = [3, 7, 30, 90];
 
 // The background jobs whose next run the pages count down to
 export const PRICE_JOB = 'Jita price update';

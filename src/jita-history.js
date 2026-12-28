@@ -9,8 +9,11 @@ const DAY_MS = 24 * 3600_000;
 // EVE Ref needs a few minutes to publish the last orders of a day.
 const SETTLE_MS = 30 * 60_000;
 const FILES_PER_SAVE = 10;
-/** How far back to fill in. Each day is a download of about 6 MB, so this is kept shorter than The Forge's history. */
-export const JITA_DAYS = 90;
+/**
+ * How far back to fill in. Each day is a download of about 6 MB, so this is kept shorter than The Forge's history. The
+ * change over 90 days needs the price from before they started, and a day or two may be missing.
+ */
+export const JITA_DAYS = 93;
 
 const COLUMNS = ['is_buy_order', 'location_id', 'min_volume', 'order_id', 'price', 'type_id', 'volume_remain', 'region_id'];
 
