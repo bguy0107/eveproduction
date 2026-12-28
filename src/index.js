@@ -112,7 +112,7 @@ if (config.historyDays) {
     const load = progress.start('history');
     try {
       const count = await importArchives(db, { typeIds: tradedTypes(staticData), historyDays: config.historyDays,
-        contact: config.contact, onDay: load.step });
+        contact: config.contact, dbFile: config.dbFile, onDay: load.step });
       if (count) console.log(`Older market history is complete, ${count} days read.`);
     } finally {
       load.end();

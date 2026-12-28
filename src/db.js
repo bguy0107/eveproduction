@@ -69,10 +69,20 @@ CREATE TABLE IF NOT EXISTS locations (
   id INTEGER PRIMARY KEY, name TEXT, checked_at INTEGER NOT NULL);
 `;
 
+/**
+ * Opens a database that already has its tables. The web server and the archive worker each have a connection: reading
+ * never waits for the other one, and writing waits for its turn. With synchronous = NORMAL a power cut can lose the
+ * last moments of writing, but can't damage the file, and saving doesn't wait for the disk each time.
+ */
+export function connect(file) {
+  const db = new DatabaseSync(file);
+  db.exec('PRAGMA busy_timeout = 10000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;');
+  return db;
+}
+
 export function openDb(file) {
   if (file !== ':memory:') mkdirSync(path.dirname(file), { recursive: true });
-  const db = new DatabaseSync(file);
-  db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+  const db = connect(file);
   db.exec(SCHEMA);
   // Added after the first release, so databases from then don't have it yet.
   const added = [['characters', 'roles_checked_at', 'INTEGER'], ['history_files', 'all_items', 'INTEGER NOT NULL DEFAULT 0']];

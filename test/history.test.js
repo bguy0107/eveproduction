@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { openDb } from '../src/db.js';
-import { archiveProgress, availablePeriods, closestPeriod, compare, createHistory, historyPending, importArchives, lastPublishedDay, missingDays, overpriced, PERIODS, priceChanges, saveArchive, saveHistory, toDate, toDay,
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { connect, openDb } from '../src/db.js';
+import { archiveProgress, availablePeriods, closestPeriod, compare, createHistory, historyPending, importArchives, lastPublishedDay, missingDays, overpriced, PERIODS, priceChanges, saveArchives, saveHistory, toDate, toDay,
   typesToFollow } from '../src/history.js';
 import { parseArchive } from '../src/archive.js';
 import { EsiError } from '../src/esi.js';
@@ -9,6 +12,7 @@ import { EsiError } from '../src/esi.js';
 const NOW = Date.parse('2026-12-27T12:00:00Z');
 const END = toDay('2026-12-26');
 const daysAgo = (n, extra) => ({ date: toDate(END - n), average: 100, highest: 110, lowest: 90, volume: 30, ...extra });
+const saveArchive = (db, file, rows) => saveArchives(db, [{ ...file, rows }], 0);
 const archiveRow = (typeId, day, extra) => ({ typeId, day, average: 50, highest: 60, lowest: 40, volume: 10, ...extra });
 
 test('a day counts as published from 11:05 UTC the next day', () => {
@@ -16,7 +20,7 @@ test('a day counts as published from 11:05 UTC the next day', () => {
   assert.equal(toDate(lastPublishedDay(Date.parse('2026-12-27T11:00:00Z'))), '2026-12-25');
 });
 
-test('a day without trades is zero sales, but a day without data is not counted', () => {
+test('a day without trades is zero sales, but a day without data is not counted', async () => {
   const db = openDb(':memory:');
   saveHistory(db, 1, [daysAgo(39), daysAgo(9)], NOW, 0);
   const month = compare(db, [1], 30, NOW).get(1);
@@ -26,8 +30,8 @@ test('a day without trades is zero sales, but a day without data is not counted'
   assert.equal(quarter.days, 40);
   assert.equal(quarter.dailyVolume, 1.5);
   // Archives add the days before that, whether or not this item traded on them
-  for (let d = END - 59; d <= END - 40; d++) saveArchive(db, { day: d, total: 5 }, d === END - 59 ? [archiveRow(1, d)] : []);
-  saveArchive(db, { day: END - 5, total: 5 }, []);
+  for (let d = END - 59; d <= END - 40; d++) await saveArchive(db, { day: d, total: 5 }, d === END - 59 ? [archiveRow(1, d)] : []);
+  await saveArchive(db, { day: END - 5, total: 5 }, []);
   assert.equal(compare(db, [1], 60, NOW).get(1).days, 60);
   assert.equal(compare(db, [1], 60, NOW).get(1).dailyVolume, 70 / 60);
   assert.equal(compare(db, [2], 60, NOW).get(2).days, 21);
@@ -134,8 +138,12 @@ test('archives are read newest first, resume after a failure, and are read again
   const totals = { [toDate(END)]: 3, [toDate(END - 1)]: 3, [toDate(END - 2)]: 3, [toDate(END - 3)]: 3, [toDate(END - 4)]: 3, [toDate(END - 500)]: 3 };
   let asked = [];
   let broken = toDate(END - 3);
-  const reader = () => ({ totals: async () => totals, close: async () => {},
-    day: async (date) => { asked.push(date); if (date === broken) throw new Error('down'); return [archiveRow(1, toDay(date))]; } });
+  const reader = () => {
+    let unsaved = [];
+    return { totals: async () => totals, close: async () => {},
+      read: async ({ date, day, total }) => { asked.push(date); if (date === broken) throw new Error('down'); unsaved.push({ day, total, rows: [archiveRow(1, day)] }); },
+      save: async () => { await saveArchives(db, unsaved, 0); unsaved = []; } };
+  };
   const run = () => importArchives(db, { typeIds: [1], historyDays: 90, now: () => NOW, gapMs: 0, reader: reader(), log: () => {} });
   await assert.rejects(run(), /down/);
   broken = null;
@@ -147,6 +155,27 @@ test('archives are read newest first, resume after a failure, and are read again
   await run();
   assert.deepEqual(asked, [toDate(END - 2)]);
   assert.equal(missingDays(db, totals, 1000, NOW).length, 1);
+});
+
+test('the pages can read and write while archives are being saved', async (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'history-'));
+  const db = openDb(path.join(dir, 'app.sqlite'));
+  const importer = connect(path.join(dir, 'app.sqlite'));
+  t.after(() => { importer.close(); db.close(); rmSync(dir, { recursive: true }); });
+  const rows = Array.from({ length: 3000 }, (_, i) => archiveRow(i, END - 20));
+  let saving = true;
+  let turns = 0;
+  const saved = saveArchives(importer, [{ day: END - 20, total: 3000, rows }], 1).finally(() => { saving = false; });
+  while (saving) {
+    saveHistory(db, 9000 + turns++, [daysAgo(0)], NOW, 0);
+    // A day only counts once all of it is there
+    if (saving) assert.equal(archiveProgress(db, 90, NOW).days, 0);
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  await saved;
+  assert.ok(turns > 3);
+  assert.equal(archiveProgress(db, 90, NOW).days, 1);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM history_days WHERE day = ?').get(END - 20).n, 3000);
 });
 
 const traded = (averages) => averages.map((average, n) => daysAgo(n, { average })).filter((d) => d.average);
@@ -222,19 +251,21 @@ test('a period is on offer once half of the items have prices from back then', (
 test('the archives reach far enough back for the longest period to have a starting price', async () => {
   const db = openDb(':memory:');
   const totals = Object.fromEntries(Array.from({ length: 1300 }, (_, i) => [toDate(END - i), 1]));
-  const reader = { totals: async () => totals, close: async () => {}, day: async (date) => [archiveRow(1, toDay(date))] };
+  let unsaved = [];
+  const reader = { totals: async () => totals, close: async () => {}, read: async ({ day, total }) => { unsaved.push({ day, total, rows: [archiveRow(1, day)] }); },
+    save: async () => { await saveArchives(db, unsaved, 0); unsaved = []; } };
   await importArchives(db, { typeIds: [1], historyDays: 1095, now: () => NOW, gapMs: 0, reader, log: () => {} });
   assert.equal(changeOf(db, 1, 1095), 0);
   assert.equal(availablePeriods(db, [1], NOW).at(-1), 1095);
 });
 
-test('files read before every item was kept are read again', () => {
+test('files read before every item was kept are read again', async () => {
   const db = openDb(':memory:');
   const totals = { [toDate(END - 5)]: 3 };
   db.prepare('INSERT INTO history_files (day, total) VALUES (?, 3)').run(END - 5);
   assert.equal(missingDays(db, totals, 90, NOW).length, 1);
   assert.equal(archiveProgress(db, 90, NOW).days, 0);
-  saveArchive(db, { day: END - 5, total: 3 }, []);
+  await saveArchive(db, { day: END - 5, total: 3 }, []);
   assert.equal(missingDays(db, totals, 90, NOW).length, 0);
 });
 

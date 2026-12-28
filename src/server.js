@@ -6,7 +6,7 @@ import { loadMarket } from './market.js';
 import { createCalculator, readSettings } from './costs.js';
 import { bestBlueprints, blueprintRows, itemRows, readOwned } from './inventory.js';
 import {
-  archiveProgress, availablePeriods, closestPeriod, compare, historyPending, overpriced, PERIODS, priceChanges, typesToFollow,
+  archiveProgress, availablePeriods, closestPeriod, compare, historyPending, overpriced, PERIODS, priceChanges, tradeReader, typesToFollow,
 } from './history.js';
 import { NotAllowedError } from './accounts.js';
 import { CORPORATION_SCOPES, PERSONAL_SCOPES } from './sso.js';
@@ -194,6 +194,8 @@ export function createServer({ db, config, sso, accounts, sync, history, schedul
     const location = Number(req.query.location) || null;
     const held = holdings.assets.map((a) => a.type_id);
     const span = periodsFor(req, data, 7);
+    const now = Date.now();
+    const trades = tradeReader(db, now);
     res.json({
       facilities: calculator.facilities,
       locations: holdings.locations
@@ -202,8 +204,8 @@ export function createServer({ db, config, sso, accounts, sync, history, schedul
       ...span,
       historyPending: historyPending(db, data, held),
       rows: itemRows(data, calculator, holdings.assets,
-        { location, changes: priceChanges(db, held, span.period, Date.now(), prices.prices),
-          usualPrices: overpriced(db, held, Date.now(), prices.prices) }),
+        { location, changes: priceChanges(db, held, span.period, now, prices.prices, trades),
+          usualPrices: overpriced(db, held, now, prices.prices, trades) }),
     });
   });
 

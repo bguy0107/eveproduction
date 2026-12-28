@@ -88,10 +88,42 @@ function drawNavigation(page) {
       : 'Sample data. The pilot and assets are made up. Prices are live from Jita.'));
 }
 
+// ---- Page data ----
+
+// Opening a page again within this time shows what it had, unless the server has read new prices or assets since.
+const KEEP_MS = 5 * 60_000;
+const kept = new Map(); // path -> { version, at, data }
+let opened = 0;
+
+class LeftPage extends Error {}
+
+/** Waits for what a page shows, and stops it from being drawn when another page was opened meanwhile. */
+async function forThisPage(promise) {
+  const mine = opened;
+  const data = await promise;
+  if (mine !== opened) throw new LeftPage();
+  return data;
+}
+
+/** Loads the data of a page, or reuses what it had. */
+async function pageData(path) {
+  const version = dataVersion(me);
+  const known = kept.get(path);
+  if (known?.version === version && Date.now() - known.at < KEEP_MS) return known.data;
+  const data = await forThisPage(api(path));
+  for (const [key, k] of kept) if (k.version !== version || Date.now() - k.at >= KEEP_MS) kept.delete(key);
+  kept.set(path, { version, at: Date.now(), data });
+  return data;
+}
+
 async function show() {
   const page = PAGES[location.hash.slice(1)] ? location.hash.slice(1) : 'assets';
+  const mine = ++opened;
   try {
-    me = await api('/me');
+    if (me) drawNavigation(page); // answers the click at once, even if the data takes a moment
+    const latest = await api('/me');
+    if (mine !== opened) return;
+    me = latest;
     startTimers(me, page);
     drawNavigation(page);
     document.title = `${PAGES[page]} · EVE Production Manager`;
@@ -102,7 +134,7 @@ async function show() {
     }
     await { assets: showAssets, blueprints: showBlueprints, settings: showSettings, characters: showCharacters }[page]();
   } catch (err) {
-    if (me) fill(main, h('div', { class: 'empty', role: 'alert' }, err.message));
+    if (me && mine === opened) fill(main, h('div', { class: 'empty', role: 'alert' }, err.message));
   }
 }
 
@@ -350,7 +382,7 @@ let assetFilter = { text: '', verdict: '', location: '', period: '7' };
 const assetSort = { key: 'worth', down: true };
 
 async function showAssets() {
-  const data = await api(`/items?owner=${owner}&location=${assetFilter.location}&period=${assetFilter.period}`);
+  const data = await pageData(`/items?owner=${owner}&location=${assetFilter.location}&period=${assetFilter.period}`);
   const { period } = data;
   const names = new Map(data.locations.map((l) => [l.id, l.name]));
   const placeName = (p) => names.get(p.id) ?? 'Unknown location';
@@ -433,7 +465,7 @@ const periodSelect = (label, { periods, period }, onchange) =>
 const printSort = { key: 'profit', down: true };
 
 async function showBlueprints() {
-  const data = await api(`/blueprints?owner=${owner}&period=${printFilter.period}`);
+  const data = await pageData(`/blueprints?owner=${owner}&period=${printFilter.period}`);
   const { period } = data;
   const prints = (r) => [
     r.originals && `${r.originals} original${r.originals > 1 ? 's' : ''}`,
@@ -569,7 +601,7 @@ dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.close(
 // ---- Settings ----
 
 async function showSettings() {
-  const s = await api('/settings');
+  const s = await forThisPage(api('/settings'));
   const status = h('span', { role: 'status', class: 'small' });
   const systems = h('datalist', { id: 'systems' });
   const number = (key, label, note, step = 'any') => h('label', { class: 'field' }, label,
@@ -599,6 +631,7 @@ async function showSettings() {
     status.className = 'small';
     try {
       await api('/settings', { method: 'PUT', body: JSON.stringify(body) });
+      kept.clear(); // every cost may be different now
       status.textContent = 'Saved. All costs now use these settings.';
     } catch (err) { status.className = 'small bad'; status.textContent = err.message; }
   } },

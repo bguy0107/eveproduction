@@ -22,6 +22,7 @@ const STRAY_FACTOR = 2;
 
 // EVE Ref's newest files are still being filled in. EVE's own API covers those days.
 const ARCHIVE_SETTLE_DAYS = 2;
+const FILES_PER_SAVE = 10;
 
 /** The spans people can compare, in days. */
 export const PERIODS = [1, 3, 7, 30, 60, 90, 180, 365, 730, 1095];
@@ -115,30 +116,41 @@ const median = (numbers) => {
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 };
 
-/** Reads the days an item was traded, newest first, and the newest day we know about. */
-function tradeReader(db, now) {
+/**
+ * Reads the days an item was traded, newest first, and the newest day we know about. Remembers its answers, so make
+ * one per page and share it.
+ */
+export function tradeReader(db, now) {
   const published = lastPublishedDay(now);
   const archivedTo = db.prepare('SELECT MAX(day) AS day FROM history_files').get().day;
   const coveredTo = db.prepare('SELECT covered_to AS day FROM history_types WHERE type_id = ?');
   const trades = db.prepare(`SELECT day, average FROM history_days
     WHERE type_id = ? AND day > ? AND day <= ? AND volume > 0 ORDER BY day DESC`);
+  const known = new Map();
+  const remember = (key, read) => {
+    if (!known.has(key)) known.set(key, read());
+    return known.get(key);
+  };
   return {
     /** Null when our newest day is too old to say anything about now. */
     newestDay(typeId) {
-      const day = Math.min(published, Math.max(coveredTo.get(typeId)?.day ?? 0, archivedTo ?? 0));
-      return day < published - LAST_TRADE_DAYS ? null : day;
+      return remember(typeId, () => {
+        const day = Math.min(published, Math.max(coveredTo.get(typeId)?.day ?? 0, archivedTo ?? 0));
+        return day < published - LAST_TRADE_DAYS ? null : day;
+      });
     },
     /** The month of trades up to a day, or null when that is too few to know the usual price. */
     month(typeId, to) {
-      const rows = trades.all(typeId, to - USUAL_DAYS, to);
-      return rows.length < USUAL_MIN_TRADES ? null : rows;
+      return remember(`${typeId}/${to}`, () => {
+        const rows = trades.all(typeId, to - USUAL_DAYS, to);
+        return rows.length < USUAL_MIN_TRADES ? null : rows;
+      });
     },
   };
 }
 
 /** The usual price of items whose Jita asking price is far above anything people pay. The rest are left out. */
-export function overpriced(db, typeIds, now, jitaPrices) {
-  const read = tradeReader(db, now);
+export function overpriced(db, typeIds, now, jitaPrices, read = tradeReader(db, now)) {
   const out = new Map();
   for (const typeId of new Set(typeIds)) {
     const ask = jitaPrices.get(typeId)?.sell;
@@ -160,8 +172,7 @@ export function overpriced(db, typeIds, now, jitaPrices) {
  * then. A real crash or spike is told from a stray sale by the last three days traded all being close to today's Jita
  * price. From 3 days up, each end is the middle one of three such days.
  */
-export function priceChanges(db, typeIds, period, now, jitaPrices = new Map()) {
-  const read = tradeReader(db, now);
+export function priceChanges(db, typeIds, period, now, jitaPrices = new Map(), read = tradeReader(db, now)) {
   const between = (rows, after, upTo) => rows.filter((r) => r.day > after && r.day <= upTo);
   const near = (price, usual) => price >= usual / STRAY_FACTOR && price <= usual * STRAY_FACTOR;
   const samples = Math.min(period, 3);
@@ -319,17 +330,34 @@ export function missingDays(db, totals, historyDays, now) {
     .sort((a, b) => b.day - a.day);
 }
 
-export function saveArchive(db, { day, total }, rows) {
+// How many rows are written in one go. The web server can't write meanwhile, so this is kept short.
+const ROWS_PER_WRITE = 500;
+const WRITE_GAP_MS = 20;
+
+/**
+ * Saves archive files: [{ day, total, rows }]. Each item's days are stored together, so writing several files at once
+ * takes hardly more disk work than writing one. A day only counts as read at the very end, so if this is cut short,
+ * those files are simply read again.
+ */
+export async function saveArchives(db, files, gapMs = WRITE_GAP_MS) {
+  const rows = files.flatMap((f) => f.rows).sort((a, b) => a.typeId - b.typeId || a.day - b.day);
+  for (let i = 0; i < rows.length; i += ROWS_PER_WRITE) {
+    transaction(db, () => addRows(db, rows.slice(i, i + ROWS_PER_WRITE)));
+    await new Promise((r) => setTimeout(r, gapMs));
+  }
   transaction(db, () => {
-    addRows(db, rows);
-    db.prepare('INSERT OR REPLACE INTO history_files VALUES (?, ?, 1)').run(day, total);
+    const add = db.prepare('INSERT OR REPLACE INTO history_files VALUES (?, ?, 1)');
+    for (const { day, total } of files) add.run(day, total);
   });
 }
 
-/** Unpacking is heavy, so it happens in a worker and the web pages stay quick. */
-function createArchiveReader(contact) {
-  const worker = new Worker(new URL('./archive-worker.js', import.meta.url), { workerData: { contact } });
+/** Downloads, unpacks and saves in a worker, because each of those would hold up the web pages. */
+function createArchiveReader({ contact, dbFile }) {
+  const worker = new Worker(new URL('./archive-worker.js', import.meta.url), { workerData: { contact, dbFile } });
+  let crash = null; // a worker that crashed never answers again
+  worker.on('error', (err) => { crash = err; });
   const ask = (message) => new Promise((resolve, reject) => {
+    if (crash) return reject(crash);
     const done = (settle, value) => {
       worker.off('message', onMessage);
       worker.off('error', onError);
@@ -343,22 +371,37 @@ function createArchiveReader(contact) {
   });
   return {
     totals: () => ask({ kind: 'totals' }),
-    day: (date, typeIds) => ask({ kind: 'day', date, typeIds }),
+    read: (file, typeIds) => ask({ kind: 'read', file, typeIds }),
+    save: () => ask({ kind: 'save' }),
     close: () => worker.terminate(),
   };
 }
 
-/** Fills in the days we don't have yet, one file at a time. Safe to stop and run again. */
-export async function importArchives(db, { typeIds, historyDays, contact, now = Date.now, gapMs = 250,
-  reader = createArchiveReader(contact), log = console.log, onDay = () => {} }) {
+/**
+ * Fills in the days we don't have yet. Safe to stop and run again. The reader keeps what it has read until it is told
+ * to save, which happens every `filesPerSave` files.
+ */
+export async function importArchives(db, { typeIds, historyDays, contact, dbFile, now = Date.now, gapMs = 250,
+  filesPerSave = FILES_PER_SAVE, reader = createArchiveReader({ contact, dbFile }), log = console.log, onDay = () => {} }) {
   try {
     const files = missingDays(db, await reader.totals(), historyDays, now());
     if (files.length > 3) log(`Reading ${files.length} days of older market history. This runs in the background.`);
-    for (const [i, file] of files.entries()) {
-      saveArchive(db, file, await reader.day(file.date, typeIds));
-      onDay(files.length - i - 1);
-      if ((i + 1) % 100 === 0) log(`Older market history: ${i + 1} of ${files.length} days, back to ${file.date}.`);
-      await new Promise((r) => setTimeout(r, gapMs));
+    let unsaved = 0;
+    const save = async () => {
+      if (unsaved) await reader.save();
+      unsaved = 0;
+    };
+    try {
+      for (const [i, file] of files.entries()) {
+        await reader.read(file, typeIds);
+        unsaved++;
+        if (unsaved === filesPerSave) await save();
+        onDay(files.length - i - 1);
+        if ((i + 1) % 100 === 0) log(`Older market history: ${i + 1} of ${files.length} days, back to ${file.date}.`);
+        await new Promise((r) => setTimeout(r, gapMs));
+      }
+    } finally {
+      await save(); // a failed download doesn't undo the ones before it
     }
     return files.length;
   } finally {

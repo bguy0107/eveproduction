@@ -157,14 +157,16 @@ enough back:
   and faction modules, are affected most after updating from an early version, which didn't keep older prices for them.
 
 The 2 year figures need about 760 days loaded, which took about 75 minutes on one VM, and the 3 year ones need the full
-load. It slows down along the way: there, the first 100 days took 6 minutes and the ninth 100 took 13. Pages say how far back it has got,
+load. Those times are from a version that saved each day on its own and
+slowed down along the way. It now saves 10 days at a time, which should be quicker. Pages say how far back it has got,
 and so does the log, every 100 days:
 
 ```
 docker compose logs app | grep "Older market history"
 ```
 
-It ends with "Older market history is complete". If you restart the app, it continues where it stopped. After that, only
+It ends with "Older market history is complete". If you restart the app, it continues where it stopped, reading
+at most the last 10 days again. After that, only
 new and corrected days are read. A value change that is still blank then means the item didn't sell on enough days around
 the start or the end of the time frame.
 
