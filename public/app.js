@@ -495,23 +495,37 @@ const gameCharacter = () => me.characters.find((c) => String(c.id) === localStor
 const gameCharacterSelect = () => me.characters.length > 1 && select('Character whose game opens the market', me.characters.map((c) => [String(c.id), `In game: ${c.name}`]),
   String(gameCharacter().id), (v) => localStorage.setItem(GAME_CHARACTER, v));
 
-async function openMarket(button, typeId, name) {
+/** say: shows how it went, at the bottom of the window unless the button has a better place for it */
+async function openMarket(button, typeId, name, say = notify) {
   const character = gameCharacter();
   if (!character.opensWindows) {
-    return notify(`${character.name} has to sign in once more before the app can open windows in the game. `,
+    return say(`${character.name} has to sign in once more before the app can open windows in the game. `,
       h('a', { href: `/auth/login${character.corpLogin ? '?corp=1' : ''}` }, 'Sign in again'));
   }
   button.disabled = true;
   try {
     await api(`/items/${typeId}/open-market`, { method: 'POST', body: JSON.stringify({ characterId: character.id }) });
-    notify(`Asked EVE to open ${name} for ${character.name}. If nothing shows, check that ${character.name} is logged in to the game.`);
+    say(`Asked EVE to open ${name} for ${character.name}. If nothing shows, check that ${character.name} is logged in to the game.`);
   } catch (err) {
-    if (me) notify(err.message);
+    if (me) say(err.message);
   } finally { button.disabled = false; }
 }
 
-const marketButton = (typeId, name, label, props) => h('button', { type: 'button', title: 'Opens the market window for this item in your running game', ...props,
-  onclick: (e) => openMarket(e.currentTarget, typeId, name) }, label);
+const salesPopup = h('div', { class: 'popup', role: 'dialog', 'aria-labelledby': 'popup-title', popover: 'auto' });
+document.body.append(salesPopup);
+window.addEventListener('hashchange', () => salesPopup.hidePopover());
+
+/** Shows how many of an item are sold a day in the middle of the window. It stays until it is closed, because people switch to the game meanwhile. Returns a way to add how opening the market went. */
+function showSales(name, sold, span) {
+  const outcome = h('p', { class: 'small quiet', role: 'status' }, 'Asking EVE to open the market window…');
+  fill(salesPopup, h('h2', { id: 'popup-title' }, name), h('p', { class: 'figure' }, sold, h('small', {}, ' sold per day')), h('p', { class: 'quiet' }, span), outcome,
+    h('button', { type: 'button', autofocus: true, onclick: () => salesPopup.hidePopover() }, 'Close'));
+  salesPopup.showPopover();
+  return (...content) => fill(outcome, content);
+}
+
+const marketButton = (typeId, name, label, props) => h('button', { type: 'button', title: 'Opens the market window for this item in your running game',
+  onclick: (e) => openMarket(e.currentTarget, typeId, name), ...props }, label);
 
 /** A sortable, filterable table. columns: { key, label, cell(row), value(row) }, without value when it can't be sorted. rising: starts with the lowest value */
 function table(columns, rows, sort, emptyText) {
@@ -849,12 +863,14 @@ async function showMargins() {
   const { period, rows } = data;
   const dayPrice = (r) => r.buy * r.dailyVolume;
   const dayProfit = (r) => r.profit * r.dailyVolume;
+  const salesSpan = period === 1 ? 'On the latest day EVE has published, across The Forge region' : `Average over ${periodName(period)}, across The Forge region`;
   const columns = [
     { key: 'name', label: 'Item', value: (r) => r.name, cell: (r) => itemCell(r, r.group) },
-    { key: 'game', label: 'In game', text: true, cell: (r) => marketButton(r.typeId, r.name, 'Open', { class: 'small', 'aria-label': `Open ${r.name} in the in-game market` }) },
+    { key: 'game', label: 'In game', text: true, cell: (r) => marketButton(r.typeId, r.name, 'Open', { class: 'small', 'aria-label': `Open ${r.name} in the in-game market`,
+      onclick: (e) => openMarket(e.currentTarget, r.typeId, r.name, showSales(r.name, perDay(r.dailyVolume), salesSpan)) }) },
     { key: 'price', label: 'Unit price', help: 'What you pay for one: the highest buy order in Jita 4-4, before the broker fee. Point at a price to see what it sells for.', value: (r) => r.buy,
       cell: (r) => h('span', { title: `Lowest sell order: ${isk(r.sell)}` }, isk(r.buy)) },
-    { key: 'sales', label: 'Sold per day', help: period === 1 ? 'On the latest day EVE has published, across The Forge region' : `Average over ${periodName(period)}, across The Forge region`, value: (r) => r.dailyVolume,
+    { key: 'sales', label: 'Sold per day', help: salesSpan, value: (r) => r.dailyVolume,
       cell: (r) => perDay(r.dailyVolume) },
     { key: 'margin', label: 'Margin', help: 'What is left after broker fees and sales tax, as a share of what buying costs', value: (r) => r.margin,
       cell: (r) => h('span', { class: r.margin < 0 ? 'bad' : r.margin > 0 ? 'good' : '' }, marginText(r.margin)) },

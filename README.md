@@ -195,6 +195,7 @@ your settings.
 - **Very high margins** usually come from a 0.01 ISK buy order or a lone overpriced sell order. The maximum margin hides them.
 - **Unit price** is the highest buy order. Price and profit per day are the unit price and the profit each, times sold per day. They
   count everything sold across The Forge, so they are the most there is to make, not what one trader can expect.
+- **Open** opens the item's market window in the game, and shows how many are sold per day in the middle of the page until you close it.
 - **Blueprints** aren't listed, because the app keeps no sales history for them.
 - With `HISTORY_DAYS=0`, only items people here own or could build have a sales history, so only those are listed.
 
