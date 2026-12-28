@@ -122,7 +122,7 @@ tbody tr:hover td { background: color-mix(in srgb, var(--accent) 6%, transparent
 .order-state.best { color: var(--good); }
 .order-state.tied { color: var(--warn); }
 .order-state.beaten { color: var(--bad); }
-.order-state:is(.hidden, .pending) { color: var(--quiet); font-weight: 400; }
+.order-state:is(.opened, .hidden, .pending) { color: var(--quiet); font-weight: 400; }
 td progress { display: block; width: 8rem; height: .35rem; margin-top: .3rem; accent-color: var(--accent); }
 .more { padding: .8rem; text-align: center; border-top: 1px solid var(--line); }
 .empty { padding: 2.5rem 1.5rem; text-align: center; color: var(--quiet); }

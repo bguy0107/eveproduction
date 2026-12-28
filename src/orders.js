@@ -34,7 +34,8 @@ const TOP_ORDERS = 5;
 const marks = (list) => list.map(() => '?').join();
 
 const dropUnusedBooks = (db) => db.exec(`DELETE FROM market_books WHERE (location_id, type_id) NOT IN
-  (SELECT data ->> '$.location_id', data ->> '$.type_id' FROM market_orders)`);
+  (SELECT data ->> '$.location_id', data ->> '$.type_id' FROM market_orders);
+  DELETE FROM opened_orders WHERE order_id NOT IN (SELECT order_id FROM market_orders)`);
 
 export function dropOrders(db, owner) {
   db.prepare('DELETE FROM market_orders WHERE owner = ?').run(owner);
@@ -58,6 +59,21 @@ export function saveOrders(db, owner, orders) {
       for (const o of orders) if (old.get(o.order_id)?.price !== o.price) checkNow.run(o.location_id, o.type_id);
     }
     noteRead(db, ORDERS, owner, !same);
+  });
+}
+
+/**
+ * Someone opened the market for this order in the game, probably to change it. So what is known about it no longer counts,
+ * and its item is checked again in 5 minutes, when EVE's answer is sure to be newer than this.
+ */
+export function orderOpened(db, orderId, owners, now = Date.now()) {
+  const row = db.prepare(`SELECT data FROM market_orders WHERE order_id = ? AND owner IN (${marks(owners)})`).get(orderId, ...owners);
+  if (!row) return;
+  const { locationId, typeId } = describeOrder(JSON.parse(row.data));
+  transaction(db, () => {
+    db.prepare('INSERT OR REPLACE INTO opened_orders VALUES (?, ?)').run(orderId, now);
+    db.prepare('UPDATE market_books SET due_at = ?, status = NULL, quiet = 0 WHERE location_id = ? AND type_id = ? AND orders IS NOT NULL')
+      .run(now + USUAL_WAIT_MS, locationId, typeId);
   });
 }
 
@@ -85,6 +101,12 @@ export function saveBook(db, locationId, typeId, orders, { at = Date.now(), dueA
       const order = describeOrder(JSON.parse(r.data));
       return `${order.id} ${compareOrder(order, { read_at: at, orders: book }, new Set([order.id]), at).state}`;
     }).filter((s) => !s.endsWith('gone')).join();
+  // EVE made this answer 5 minutes before it can have a newer one. An answer from before an order was opened says nothing new about it.
+  const madeAt = dueAt - USUAL_WAIT_MS;
+  const ordersHere = `order_id IN (SELECT order_id FROM market_orders WHERE data ->> '$.location_id' = ? AND data ->> '$.type_id' = ?)`;
+  db.prepare(`DELETE FROM opened_orders WHERE opened_at <= ? AND ${ordersHere}`).run(madeAt, locationId, typeId);
+  const { openedAt } = db.prepare(`SELECT max(opened_at) AS openedAt FROM opened_orders WHERE ${ordersHere}`).get(locationId, typeId);
+  if (openedAt) dueAt = Math.max(dueAt, openedAt + USUAL_WAIT_MS);
   const before = db.prepare('SELECT status, quiet FROM market_books WHERE location_id = ? AND type_id = ?').get(locationId, typeId);
   const quiet = before?.status === status ? before.quiet + 1 : 0;
   db.prepare('INSERT OR REPLACE INTO market_books VALUES (?, ?, ?, ?, ?, ?, ?)')
@@ -191,11 +213,13 @@ export function createOrderSync({ db, esi, accounts, names, log = console.log })
     }
   }
 
-  /** Makes quiet items due again for someone who is looking. Says whether there were any. */
-  function wake(userId) {
+  /** Makes quiet items due again for someone who is looking. Says whether there were any. evenOpened: also those that wait because someone may be changing an order */
+  function wake(userId, { evenOpened = false } = {}) {
     const owners = ownersOf(userId);
     return db.prepare(`UPDATE market_books SET due_at = 0 WHERE due_at > ? AND read_at < ? AND orders IS NOT NULL AND (location_id, type_id) IN
-      (SELECT data ->> '$.location_id', data ->> '$.type_id' FROM market_orders WHERE owner IN (${marks(owners)}))`)
+      (SELECT data ->> '$.location_id', data ->> '$.type_id' FROM market_orders WHERE owner IN (${marks(owners)}))
+      ${evenOpened ? '' : `AND (location_id, type_id) NOT IN
+        (SELECT data ->> '$.location_id', data ->> '$.type_id' FROM market_orders JOIN opened_orders USING (order_id))`}`)
       .run(Date.now(), Date.now() - USUAL_WAIT_MS, ...owners).changes > 0;
   }
 
@@ -206,7 +230,7 @@ export function createOrderSync({ db, esi, accounts, names, log = console.log })
     // Someone who signs in again or asks for updates doesn't have to wait after an earlier refusal.
     if (userId !== null) for (const { id } of accounts.userCharacters(userId)) for (const key of listDue.keys()) if (key.endsWith(`/${id}`)) listDue.delete(key);
     await readLists(userId);
-    if (userId !== null) wake(userId);
+    if (userId !== null) wake(userId, { evenOpened: true });
     await compareAll(userId);
     return pausedUntil <= Date.now(); // whether EVE answered
   } };
@@ -284,8 +308,12 @@ export function openOrders(db, owners, visible, now) {
   }).filter((o) => o.expiresAt > now && o.state !== 'gone'); // EVE can go on listing those for 20 minutes
 }
 
-/** The same, without the ones that another of these orders already covers. */
-export const comparedOrders = (db, owners, visible, now) => leaveOutCovered(openOrders(db, owners, visible, now));
+/** The same, without the ones that another of these orders already covers. state can also be opened: waiting for prices from after someone opened its market */
+export function comparedOrders(db, owners, visible, now) {
+  const opened = new Set(db.prepare('SELECT order_id FROM opened_orders').all().map((r) => r.order_id));
+  return leaveOutCovered(openOrders(db, owners, visible, now))
+    .map((o) => opened.has(o.id) && o.state !== 'hidden' ? { ...o, state: 'opened', smallFront: null } : o);
+}
 
 /** The items these orders are buying, at any station. */
 export const itemsBuying = (orders) => new Set(orders.filter((o) => o.buy).map((o) => o.typeId));

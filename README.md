@@ -266,6 +266,9 @@ Each order is compared with everyone else's orders for the same item at the same
   beaten) has stayed the same for more than 2 checks, the wait doubles with every check, up to an hour. A new status, a new order, or
   another price on yours brings it back to 5 minutes. So after a quiet spell, an undercut can take up to an hour to show. Opening the
   page, or pressing "Refresh all orders", checks everything older than 5 minutes right away. EVE has nothing newer before that.
+- **Pending Refresh** shows after you press Open for an order, because you may be changing it in the game. The item is checked again 5
+  minutes later, when EVE's prices are sure to be newer, and starts over at checks every 5 minutes. "Refresh all orders" can end the wait
+  sooner, if EVE already has newer prices.
 - **Modified** is the time since you placed the order or last changed its price. Sales don't count as a change. Point at it for the
   date and for when the order expires.
 - **Your own orders:** EVE updates that list every 20 minutes, so a new order can take that long to show. One that sold out or was

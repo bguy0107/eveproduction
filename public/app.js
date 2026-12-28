@@ -502,8 +502,11 @@ const gameCharacter = () => me.characters.find((c) => String(c.id) === localStor
 const gameCharacterSelect = () => me.characters.length > 1 && select('Character whose game opens the market', me.characters.map((c) => [String(c.id), `In game: ${c.name}`]),
   String(gameCharacter().id), (v) => localStorage.setItem(GAME_CHARACTER, v));
 
-/** say: shows how it went, at the bottom of the window unless the button has a better place for it */
-async function openMarket(button, typeId, name, say = notify) {
+/**
+ * say: shows how it went, at the bottom of the window unless the button has a better place for it
+ * orderId: the order that someone may change there. Returns whether EVE was asked to open it.
+ */
+async function openMarket(button, typeId, name, say = notify, orderId) {
   const character = gameCharacter();
   if (!character.opensWindows) {
     return say(`${character.name} has to sign in once more before the app can open windows in the game. `,
@@ -511,8 +514,9 @@ async function openMarket(button, typeId, name, say = notify) {
   }
   button.disabled = true;
   try {
-    await api(`/items/${typeId}/open-market`, { method: 'POST', body: JSON.stringify({ characterId: character.id }) });
+    await api(`/items/${typeId}/open-market`, { method: 'POST', body: JSON.stringify({ characterId: character.id, orderId }) });
     say(`Asked EVE to open ${name} for ${character.name}. If nothing shows, check that ${character.name} is logged in to the game.`);
+    return true;
   } catch (err) {
     if (me) say(err.message);
   } finally { button.disabled = false; }
@@ -1183,11 +1187,12 @@ async function showContracts() {
 // ---- Market orders ----
 
 // In the order the status column sorts them: what may need attention comes first.
-const ORDER_STATES = { beaten: 'Undercut or outbid', tied: 'Tied for best', best: 'Best price', hidden: 'Can’t compare', pending: 'Comparing' };
+const ORDER_STATES = { beaten: 'Undercut or outbid', tied: 'Tied for best', opened: 'Pending Refresh', best: 'Best price', hidden: 'Can’t compare', pending: 'Comparing' };
 // Only offered as a filter when there are such orders
-const RARE_ORDER_STATES = ['hidden', 'pending'];
+const RARE_ORDER_STATES = ['opened', 'hidden', 'pending'];
 const orderStateName = (o) => o.state === 'beaten' ? (o.buy ? 'Outbid' : 'Undercut') : o.state === 'best' ? (o.buy ? 'Highest buy' : 'Lowest sell') : ORDER_STATES[o.state];
 const ORDER_NOTES = {
+  opened: 'You opened this item in the game, so its price may have changed. It is checked again about 5 minutes after that.',
   hidden: 'EVE only shows a structure’s market to characters who can use it.',
   pending: 'The prices at this station are read within a few minutes.',
 };
@@ -1242,7 +1247,11 @@ async function showOrders() {
     { key: 'name', label: 'Item', value: (o) => o.name, cell: (o) => o.hasPage ? itemCell(o, sideName(o))
       : h('div', { class: 'item' }, itemPicture(o), h('div', {}, o.name, h('small', {}, sideName(o)))) },
     { key: 'game', label: 'In game', text: true, cell: (o) => h('div', { class: 'with-sign' }, h('span', { class: 'sign-place' }, o.smallFront && smallFrontSign(o)),
-      marketButton(o.typeId, o.name, 'Open', { class: 'small', 'aria-label': `Open ${o.name} in the in-game market` })) },
+      marketButton(o.typeId, o.name, 'Open', { class: 'small', 'aria-label': `Open ${o.name} in the in-game market`, onclick: async (e) => {
+        if (!await openMarket(e.currentTarget, o.typeId, o.name, notify, o.id) || o.state === 'hidden') return;
+        Object.assign(o, { state: 'opened', smallFront: null });
+        refilter();
+      } })) },
     { key: 'state', label: 'Status', help: 'Compared with other people’s orders at the same station', text: true, rising: true, value: (o) => Object.keys(ORDER_STATES).indexOf(o.state),
       cell: (o) => h('div', { title: ORDER_NOTES[o.state] }, h('span', { class: `order-state ${o.state}` }, orderStateName(o)),
         o.state === 'beaten' && h('small', { title: `${whole.format(o.unitsAhead)} units at a better price` }, `${whole.format(o.ahead)} order${o.ahead > 1 ? 's' : ''} ahead`),
@@ -1301,7 +1310,7 @@ async function showOrders() {
       gameCharacterSelect()),
     total, grid.box,
     h('p', { class: 'quiet small' }, 'Only orders placed at the same station count, so a buy order from a nearby system that also reaches it doesn’t. Your own orders don’t compete with each other. Of several for the same item, only the one with your best price is listed, and none once that is the lowest sell or highest buy. Pick the status Best price to see those too. The ISK totals count them all. Buy orders with a higher minimum amount than yours are left out.'),
-    h('p', { class: 'quiet small' }, 'Each item is checked on its own, every 5 minutes at first. After its status has stayed the same for more than 2 checks, the wait doubles each time, up to 1 hour. It goes back to 5 minutes when the status changes, or when you place an order for the item or change your price. Opening this page, or pressing Refresh all orders, checks everything older than 5 minutes right away. EVE has nothing newer before that. EVE updates the list of your own orders every 20 minutes, so a new order can take that long to show.'),
+    h('p', { class: 'quiet small' }, 'Each item is checked on its own, every 5 minutes at first. After its status has stayed the same for more than 2 checks, the wait doubles each time, up to 1 hour. It goes back to 5 minutes when the status changes, or when you place an order for the item or change your price. Opening this page, or pressing Refresh all orders, checks everything older than 5 minutes right away. EVE has nothing newer before that. After you press Open, an item says Pending Refresh until it is checked again about 5 minutes later. EVE updates the list of your own orders every 20 minutes, so a new order can take that long to show.'),
     h('p', { class: 'quiet small' }, 'A yellow sign means that the order in front of yours is small, so it may sell out soon: it has no more units left than any other of the five best-priced orders at the station. Your own orders count among those five.'),
     !me.corporations.length && h('p', { class: 'quiet small' }, 'Corporation orders show here once a Director or the CEO connects the corporation, or a director approves you. ', h('a', { href: '#characters' }, 'Go to Characters')));
 

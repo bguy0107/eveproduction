@@ -19,7 +19,7 @@ import { LoginExpiredError, loginScopes } from './sso.js';
 import { marginRows } from './margins.js';
 import { JOBS, jobRows, jobWaits } from './jobs.js';
 import { contractDetails, contractRows, CONTRACTS, openContracts } from './contracts.js';
-import { comparedOrders, itemsBuying, orderRows, ORDERS } from './orders.js';
+import { comparedOrders, itemsBuying, orderOpened, orderRows, ORDERS } from './orders.js';
 import { WALLETS } from './wallets.js';
 import { dashboard, GRAPH_DAYS, HOUR } from './totals.js';
 import { readProblems, readsVersion } from './reads.js';
@@ -426,7 +426,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     });
   });
 
-  /** Shows an item's market window in the game, on the screen of one of this person's characters. */
+  /** Shows an item's market window in the game, on the screen of one of this person's characters. orderId: the order they may change there */
   api.post('/items/:typeId/open-market', async (req, res) => {
     const type = staticData().types.get(Number(req.params.typeId));
     if (!type?.marketGroupId) throw new HttpError(404, 'This item isn’t on the market.');
@@ -443,6 +443,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
       if (err instanceof LoginExpiredError || [401, 403].includes(err.status)) throw new HttpError(409, signInAgain);
       throw new HttpError(503, `EVE didn’t open the window. Check that ${character.name} is logged in to the game, then try again.`);
     }
+    if (Number.isInteger(req.body.orderId)) orderOpened(db, req.body.orderId, visibleOwners(req.user.id));
     res.json({ ok: true });
   });
 

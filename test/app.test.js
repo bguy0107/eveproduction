@@ -15,7 +15,7 @@ import { loadStaticData } from '../src/sde.js';
 import { seedSampleMarket } from '../src/demo.js';
 import { createJobSync } from '../src/jobs.js';
 import { createContractSync } from '../src/contracts.js';
-import { compareOrder, createOrderSync, leaveOutCovered, quietWait } from '../src/orders.js';
+import { compareOrder, createOrderSync, leaveOutCovered, orderOpened, quietWait } from '../src/orders.js';
 import { balancesAt, createWalletSync } from '../src/wallets.js';
 import { addPoints, overTime, recordTotals } from '../src/totals.js';
 import { createCourier } from '../src/courier.js';
@@ -410,6 +410,61 @@ test('the market window opens in the game of the person who asks', async (t) => 
   assert.equal(opened.length, 2);
   status = 403;
   assert.equal((await open(director, 1)).status, 409);
+});
+
+test('an order waits for newer prices after its market is opened in the game', async (t) => {
+  let status = 204, fresh = 300_000;
+  const asked = [];
+  const { db, orders, browser } = await startApp(t, {}, async (path, init) => {
+    const url = new URL(path);
+    if (url.pathname === '/ui/openwindow/marketdetails') return new Response(status === 204 ? null : '{}', { status });
+    const res = await fakeEve(path, init);
+    if (url.searchParams.get('type_id') !== '587' || !url.pathname.endsWith('/orders')) return res;
+    asked.push(url.pathname);
+    return new Response(await res.text(), { status: res.status, headers: { ...Object.fromEntries(res.headers), date: new Date().toUTCString(), expires: new Date(Date.now() + fresh).toUTCString() } });
+  });
+  t.mock.method(console, 'error', () => {});
+  const pilot = browser(), other = browser();
+  await pilot.signIn('1-basic');
+  await other.signIn('2-old');
+  const open = (who, characterId, orderId) => who.send('/api/items/587/open-market', { method: 'POST', body: JSON.stringify({ characterId, orderId }) });
+  const state = async () => (await pilot.get('/orders')).rows.find((r) => r.id === 31).state;
+  const book = () => db.prepare('SELECT due_at, quiet FROM market_books WHERE type_id = 587').get();
+  const beaten = (await pilot.get('/me')).beatenOrders;
+  assert.equal(await state(), 'beaten');
+
+  status = 502;
+  await open(pilot, 1, 31);
+  assert.equal(await state(), 'beaten'); // nothing opened
+  status = 204;
+  orderOpened(db, 31, ['char:2']); // not theirs
+  assert.equal(await state(), 'beaten');
+
+  db.exec('UPDATE market_books SET quiet = 6, due_at = due_at + 3000000');
+  const before = await pilot.get('/me');
+  await open(pilot, 1, 31);
+  assert.equal(await state(), 'opened');
+  assert.equal(book().quiet, 0);
+  assert.ok(Math.abs(book().due_at - Date.now() - 300_000) < 5000);
+  const after = await pilot.get('/me');
+  assert.equal(after.beatenOrders, beaten - 1);
+  assert.notEqual(after.ordersVersion, before.ordersVersion);
+
+  // Opening the page doesn't check too early. The button does, but EVE may still give an answer from before.
+  db.exec('UPDATE market_books SET read_at = read_at - 360000');
+  asked.length = 0;
+  await pilot.get('/orders?opened=1');
+  assert.equal(asked.length, 0);
+  fresh = 60_000;
+  await pilot.send('/api/orders/refresh', { method: 'POST' });
+  assert.deepEqual([asked.length, await state()], [1, 'opened']);
+  assert.ok(book().due_at > Date.now() + 290_000);
+
+  fresh = 300_000;
+  db.exec('UPDATE market_books SET due_at = 1 WHERE type_id = 587; UPDATE opened_orders SET opened_at = opened_at - 300000');
+  await orders.sync();
+  assert.equal(await state(), 'beaten');
+  assert.equal(db.prepare('SELECT count(*) AS n FROM opened_orders').get().n, 0);
 });
 
 test('someone without a blueprint is shown where it is sold, closest to Jita first', async (t) => {

@@ -128,6 +128,8 @@ CREATE TABLE IF NOT EXISTS market_books (
   due_at INTEGER,
   -- How people's orders there compared, and how many checks in a row found the same
   status TEXT, quiet INTEGER, PRIMARY KEY (location_id, type_id));
+-- Orders whose market someone opened in the game, probably to change them. They wait here for newer prices.
+CREATE TABLE IF NOT EXISTS opened_orders (order_id INTEGER PRIMARY KEY, opened_at INTEGER NOT NULL);
 
 -- Their wallets. A corporation has 7 divisions, a character only 1.
 CREATE TABLE IF NOT EXISTS wallets (
