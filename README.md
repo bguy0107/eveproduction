@@ -13,6 +13,8 @@ each item costs to build, and compares that with current Jita 4-4 prices.
 - **Contracts**: item exchanges, couriers and auctions your characters and corporation issued, accepted or were offered, in every
   status. Open one for its items, what they are worth in Jita, its bids and all its dates.
   The menu shows how many are open.
+- **Market Orders**: the open buy and sell orders of your characters and corporation, and whether each is the lowest sell or the
+  highest buy order at its station. The menu shows how many are undercut or outbid.
 - **Ready To Sell**: the structures with items in one corporation hangar, which you pick under Settings. Open one for what is in it,
   how much room that takes and what it is worth in Jita. The menu shows how many structures have something waiting.
 - **Shipping Calculator**: paste items, fill in a pickup and a drop-off system, and get every field of a courier contract to
@@ -50,11 +52,14 @@ reached; the bar at the top says which. Nothing is kept after you stop it.
   - `esi-universe.read_structures.v1`
   - `esi-industry.read_character_jobs.v1`
   - `esi-contracts.read_character_contracts.v1`
+  - `esi-markets.read_character_orders.v1`
+  - `esi-markets.structure_markets.v1`
   - `esi-assets.read_corporation_assets.v1`
   - `esi-corporations.read_blueprints.v1`
   - `esi-characters.read_corporation_roles.v1`
   - `esi-industry.read_corporation_jobs.v1`
   - `esi-contracts.read_corporation_contracts.v1`
+  - `esi-markets.read_corporation_orders.v1`
 
 **3. Fill in the settings.** Run `cp .env.example .env`, then set `BASE_URL` to the address from step 1, the client ID
 and secret from step 2, and an `APP_SECRET` made with `openssl rand -hex 32`. Keep `.env` private.
@@ -81,9 +86,9 @@ the background for [about 2 hours](#the-first-load-takes-a-while), and 2 and 3 y
 Keep the app running from then on. The estimate of what sells in Jita needs that, and its first figures take
 [a day or two](#why-the-server-has-to-keep-running).
 
-**5. Connect corporation assets.** On the Characters page, choose "Connect corporation assets, jobs and contracts" and sign in with a
+**5. Connect corporation assets.** On the Characters page, choose "Connect corporation assets, jobs, contracts and orders" and sign in with a
 character that is the CEO or has the **Director** role. EVE doesn't share these assets with any lesser role. Nobody else sees
-the assets, jobs or contracts until you tick their name on that page.
+the assets, jobs, contracts or orders until you tick their name on that page.
 
 If EVE refuses a callback URL with a local address, use `http://localhost:3000` in both places, and open a tunnel from
 your own computer with `ssh -L 3000:localhost:3000 you@your-vm`.
@@ -122,14 +127,15 @@ To avoid typing both files each time, add `COMPOSE_FILE=docker-compose.yml:docke
 
 ## Update and back up
 
-**From a version without the Jobs or Contracts page:** add the scopes that page needs to your application at
+**From a version without the Jobs, Contracts or Market Orders page:** add the scopes that page needs to your application at
 https://developers.eveonline.com *before* you update:
 
 - Jobs: `esi-industry.read_character_jobs.v1` and `esi-industry.read_corporation_jobs.v1`
 - Contracts: `esi-contracts.read_character_contracts.v1` and `esi-contracts.read_corporation_contracts.v1`
+- Market Orders: `esi-markets.read_character_orders.v1`, `esi-markets.read_corporation_orders.v1` and `esi-markets.structure_markets.v1`
 
 The app asks for them at every sign-in, and EVE refuses a sign-in that asks for scopes the application doesn't have. After
-the update, each character has to sign in once more, just once for both. The new pages say which. Until then everything else keeps working.
+the update, each character has to sign in once more, just once for all of them. The new pages say which. Until then everything else keeps working.
 
 Update with `git pull`, then the same `docker compose` command with `up -d --build`. Your data is in a Docker volume
 and stays. New settings have defaults, so your `.env` keeps working.
@@ -194,6 +200,21 @@ can see corporation contracts who can see its assets.
   and are left out.
 - **Expired** contracts are ones nobody accepted in time. EVE lists them until the issuer deletes them.
 
+## Market Orders
+
+Each order is compared with everyone else's orders for the same item at the same station, every 5 minutes.
+
+- **Your own orders** don't compete with each other. That covers every character and corporation you can see in the app.
+- **Buy orders placed elsewhere** don't count, even when their range reaches the station.
+- **Buy orders with a minimum amount** higher than yours don't count, because they don't take smaller sales.
+- **Player structures** only show their market to characters who can use it, which is what `esi-markets.structure_markets.v1` is for. If EVE
+  refuses, the order says "Can't compare", and the app tries again after an hour.
+- **How fresh it is:** EVE updates market prices every 5 minutes, but the list of your own orders only every 20. A new order can take that
+  long to show. One that is no longer on the market says "No longer listed" until EVE drops it from your list.
+
+EVE shows a corporation's orders to characters with the Accountant, Trader or Director role, and the app asks with a director's
+login. The same people can see them who can see the corporation's assets.
+
 ## Ready To Sell
 
 The hangar in Settings is one of the corporation's seven, counted from the top as the game lists them. EVE only tells their names with
@@ -252,7 +273,7 @@ Everything else catches up by itself:
 | Jita units sold (estimate) | **Lost for good** for the time it was off |
 | Jita sell and buy prices | Filled in from EVE Ref, up to 93 days back |
 | The Forge's sales and prices | Filled in from EVE and EVE Ref |
-| Current prices, assets, jobs and contracts | Read again when it starts |
+| Current prices, assets, jobs, contracts and market orders | Read again when it starts |
 
 So run it on a machine that stays on, such as a VPS, rather than a computer that sleeps. Nobody has to have the page open.
 
@@ -334,9 +355,10 @@ With [Node.js](https://nodejs.org) 22.13 or newer you can also run it without Do
 | `src/jita-history.js`, `src/jita-sales.js` | Daily Jita prices from EVE Ref, and the sales estimate |
 | `src/progress.js` | How long running loads will still take, for the warning at the top |
 | `src/sync.js`, `src/jobs.js`, `src/contracts.js` | Reads assets and blueprints, industry jobs, and contracts |
+| `src/orders.js` | Reads market orders and compares them with the others at the same station |
 | `src/shipping.js` | What is waiting in the hangar for the market |
 | `src/courier.js` | Values cargo with Janice and gets PushX's price for moving it |
-| `src/reads.js` | What jobs and contracts share: who to read them for, and what stands in the way |
+| `src/reads.js` | What jobs, contracts and market orders share: who to read them for, and what stands in the way |
 | `src/names.js` | Names of places and characters |
 | `src/schedule.js` | Runs the background jobs and knows when each is next |
 | `src/accounts.js`, `src/sso.js` | EVE login, and who can see what |

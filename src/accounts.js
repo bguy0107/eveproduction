@@ -1,5 +1,6 @@
 import { transaction } from './db.js';
 import { dropContracts } from './contracts.js';
+import { dropOrders } from './orders.js';
 import { atMost } from './patience.js';
 import { randomToken, sha256 } from './secrets.js';
 import { CORPORATION_SCOPES, LoginExpiredError } from './sso.js';
@@ -58,6 +59,7 @@ export function createAccounts({ db, vault, sso, esi, allowedCorporations = [],
     db.prepare('DELETE FROM jobs WHERE owner = ?').run(`char:${id}`);
     db.prepare('DELETE FROM job_reads WHERE owner = ?').run(`char:${id}`);
     dropContracts(db, `char:${id}`);
+    dropOrders(db, `char:${id}`);
   }
 
   /** Leaving a corporation ends the approval, so rejoining needs a new one. */

@@ -7,8 +7,9 @@ import { createAccounts } from './accounts.js';
 import { createSync } from './sync.js';
 import { createJobSync } from './jobs.js';
 import { createContractSync } from './contracts.js';
+import { createOrderSync } from './orders.js';
 import { createNames } from './names.js';
-import { ASSET_JOB, CONTRACT_JOB, createServer, INDUSTRY_JOB, PRICE_JOB } from './server.js';
+import { ASSET_JOB, CONTRACT_JOB, createServer, INDUSTRY_JOB, ORDER_JOB, PRICE_JOB } from './server.js';
 import { createCourier } from './courier.js';
 import { createSchedule } from './schedule.js';
 import { createProgress } from './progress.js';
@@ -42,6 +43,7 @@ const names = createNames({ db, esi });
 const sync = createSync({ db, esi, accounts, names, progress, minIntervalMs: config.assetRefreshMs });
 const jobs = createJobSync({ db, esi, accounts, names });
 const contracts = createContractSync({ db, esi, accounts, names });
+const orders = createOrderSync({ db, esi, accounts, names });
 const history = createHistory({ db, esi });
 const blueprintOffers = createBlueprintOffers({ db, esi, names });
 const courier = createCourier(config);
@@ -95,7 +97,7 @@ if (demo) {
   seedDemoAccount(db);
 }
 
-const server = createServer({ db, config, sso, accounts, sync, jobs, contracts, history, blueprintOffers, courier, schedule, progress, getStaticData: () => staticData })
+const server = createServer({ db, config, sso, accounts, sync, jobs, contracts, orders, history, blueprintOffers, courier, schedule, progress, getStaticData: () => staticData })
   .listen(config.port, () => console.log(`Open ${config.baseUrl}${demo ? ' (sample data)' : ''}`));
 
 // Docker sends SIGTERM to stop a container.
@@ -116,6 +118,8 @@ if (!demo) {
   // EVE's own answers change at most every 5 minutes. Contracts don't need to be that fresh.
   repeat(INDUSTRY_JOB, 5 * 60_000, () => jobs.sync());
   repeat(CONTRACT_JOB, 15 * 60_000, () => contracts.sync());
+  // Someone else's lower price should show soon.
+  repeat(ORDER_JOB, 5 * 60_000, () => orders.sync());
 }
 if (!getMeta(db, 'sample_market')) {
   repeat('Blueprint sales check', 3600_000, async () => {

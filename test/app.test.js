@@ -15,6 +15,7 @@ import { loadStaticData } from '../src/sde.js';
 import { seedSampleMarket } from '../src/demo.js';
 import { createJobSync } from '../src/jobs.js';
 import { createContractSync } from '../src/contracts.js';
+import { compareOrder, createOrderSync } from '../src/orders.js';
 import { createCourier } from '../src/courier.js';
 import { createNames } from '../src/names.js';
 import { createBlueprintOffers } from '../src/blueprint-sales.js';
@@ -97,6 +98,28 @@ function fakeEve(path, init) {
     return json(own ? [{ ...c, contract_id: 21, type: 'item_exchange' }, { ...c, contract_id: 22, type: 'auction', availability: 'public', assignee_id: 0 }]
       : [{ ...c, contract_id: 21, type: 'item_exchange' }, { ...c, contract_id: 23, type: 'courier', status: 'in_progress', acceptor_id: 3, days_to_complete: 3, date_accepted: at(-1), end_location_id: STRUCTURE }]);
   }
+  if ((m = /^\/(characters|corporations)\/(\d+)\/orders$/.exec(route))) {
+    const own = m[1] === 'characters';
+    if (!own && PEOPLE[token.split('-')[1]].refused) return json({ error: 'Forbidden' }, {}, 403);
+    if (own && m[2] !== '1') return json([]);
+    const o = { region_id: 10000002, location_id: STATION, range: 'region', duration: 90, issued: new Date(JOBS_FROM - 86_400_000).toISOString(),
+      volume_remain: 5, volume_total: 10, is_corporation: false };
+    const shared = { ...o, order_id: 34, type_id: 11545, price: 40_000 };
+    return json(own ? [{ ...o, order_id: 31, type_id: 587, price: 700_000 }, { ...o, order_id: 32, type_id: 34, price: 4, is_buy_order: true, min_volume: 1 },
+      { ...o, order_id: 33, type_id: 34, price: 5, location_id: STRUCTURE }, { ...shared, is_corporation: true }]
+      : [{ ...shared, issued_by: 1 }, { ...o, order_id: 35, type_id: 587, price: 690_000, issued_by: 2 }]);
+  }
+  if (route === '/markets/10000002/orders') {
+    const sell = (order_id, price, location_id = STATION) => ({ order_id, price, location_id, is_buy_order: false, volume_remain: 7, min_volume: 1 });
+    const buy = (order_id, price, min_volume = 1) => ({ ...sell(order_id, price), is_buy_order: true, min_volume });
+    return json({ 587: [sell(31, 695_000), sell(35, 690_000), sell(90, 698_000), sell(91, 1, STATION + 1)],
+      34: [buy(32, 4), buy(92, 9, 1000), buy(93, 4.1), buy(94, 4.2), sell(95, 5)], 11545: [sell(34, 40_000), sell(96, 40_000)] }[url.searchParams.get('type_id')]);
+  }
+  if (route === `/markets/structures/${STRUCTURE}`) {
+    if (PEOPLE[token.split('-')[1]].noDocking) return json({ error: 'Forbidden' }, {}, 403);
+    return json(page === 1 ? [{ order_id: 33, type_id: 34, price: 5, is_buy_order: false, volume_remain: 5 }]
+      : [{ order_id: 97, type_id: 34, price: 4.9, is_buy_order: false, volume_remain: 8 }, { order_id: 98, type_id: 35, price: 1, is_buy_order: false, volume_remain: 8 }], { 'x-pages': '2' });
+  }
   if (route === '/universe/names') return json(body.map((id) => ({ id, name: PEOPLE[id]?.name ?? 'Jita 4-4' })));
   if (route.startsWith('/universe/structures/')) return json({ error: 'Forbidden' }, {}, 403);
   return json({ error: `no fake for ${route}` }, {}, 404);
@@ -122,10 +145,11 @@ async function startApp(t, overrides = {}, eve = fakeEve, courier = createCourie
   const names = createNames({ db, esi });
   const jobs = createJobSync({ db, esi, accounts, names, log: () => {} });
   const contracts = createContractSync({ db, esi, accounts, names, log: () => {} });
+  const orders = createOrderSync({ db, esi, accounts, names, log: () => {} });
   const sync = createSync({ db, esi, accounts, names, progress, minIntervalMs: 3600_000, log: () => {} });
   const data = loadStaticData(db);
   const schedule = createSchedule();
-  const server = createServer({ db, config: { baseUrl: 'http://localhost', demo: false }, sso, accounts, sync, jobs, contracts, blueprintOffers: createBlueprintOffers({ db, esi, names }), courier, schedule, progress, getStaticData: () => data })
+  const server = createServer({ db, config: { baseUrl: 'http://localhost', demo: false }, sso, accounts, sync, jobs, contracts, orders, blueprintOffers: createBlueprintOffers({ db, esi, names }), courier, schedule, progress, getStaticData: () => data })
     .listen(0);
   await new Promise((resolve) => server.once('listening', resolve));
   t.after(() => server.close());
@@ -153,11 +177,12 @@ async function startApp(t, overrides = {}, eve = fakeEve, courier = createCourie
         await sync.syncDue();
         await jobs.sync();
         await contracts.sync();
+        await orders.sync();
         return res.headers.get('location');
       },
     };
   }
-  return { db, sync, jobs, contracts, accounts, schedule, progress, browser };
+  return { db, sync, jobs, contracts, orders, accounts, schedule, progress, browser };
 }
 
 test('signing in reads all pages of assets and finds the build costs', async (t) => {
@@ -807,6 +832,70 @@ test('contents are read once, within what EVE allows, and go when the character 
   await pilot.signIn('2-basic');
   await pilot.send('/api/characters/1', { method: 'DELETE' });
   assert.equal(db.prepare('SELECT count(*) AS n FROM contract_items WHERE contract_id >= 1000').get().n, 0);
+});
+
+const states = (rows) => Object.fromEntries(rows.map((r) => [r.id, r.state]));
+
+test('market orders are compared with the others at the same station', async (t) => {
+  const { browser } = await startApp(t);
+  const director = browser();
+  await director.signIn('1-corp');
+  const { rows, problems } = await director.get('/orders');
+  const byId = Object.fromEntries(rows.map((r) => [r.id, r]));
+  // 31: the corporation's own lower price, and a lower one at another station, don't count. 34 is in both lists.
+  assert.deepEqual(states(rows), { 31: 'best', 32: 'beaten', 33: 'beaten', 34: 'tied', 35: 'best' });
+  assert.deepEqual([byId[31].price, byId[31].left, byId[31].rival, byId[31].location], [695_000, 7, 698_000, 'Jita 4-4']); // fresher than the own list
+  assert.deepEqual([byId[32].rival, byId[32].ahead, byId[32].unitsAhead], [4.2, 2, 14]); // not the one with a large minimum
+  assert.deepEqual([byId[33].rival, byId[33].ahead], [4.9, 1]);
+  assert.deepEqual([byId[34].owner, byId[34].issuer], [`corp:${HOME}`, 'Director']);
+  assert.deepEqual(problems, { logins: [], waiting: [], errors: [], reading: [] });
+  assert.equal((await director.get('/me')).beatenOrders, 2);
+  assert.deepEqual((await director.get('/orders?owner=char:1')).rows.map((r) => r.id), [31, 32, 33, 34]);
+});
+
+test('corporation orders are only for directors and people they approve', async (t) => {
+  const { browser } = await startApp(t);
+  const director = browser(), member = browser();
+  await director.signIn('1-corp');
+  await member.signIn('2-basic');
+  assert.equal((await member.send(`/api/orders?owner=corp:${HOME}`)).status, 403);
+  assert.deepEqual((await member.get('/orders')).rows, []);
+  await director.send(`/api/corporations/${HOME}/viewers/2`, { method: 'PUT', body: '{"approved":true}' });
+  assert.deepEqual((await member.get('/orders')).rows.map((r) => r.id), [34, 35]);
+});
+
+test('a structure that refuses is not compared, and old logins are asked to sign in again', async (t) => {
+  const { db, orders, browser } = await startApp(t);
+  const pilot = browser();
+  await pilot.signIn('1-oldcorp');
+  const before = await pilot.get('/orders');
+  assert.deepEqual([before.rows, before.problems.logins.length], [[], 1]);
+  PEOPLE[1].noDocking = true;
+  t.after(() => { delete PEOPLE[1].noDocking; });
+  await pilot.signIn('1-corp');
+  assert.equal(states((await pilot.get('/orders')).rows)[33], 'hidden');
+  const version = async () => (await pilot.get('/me')).ordersVersion;
+  const known = await version();
+  await orders.sync();
+  assert.equal(await version(), known);
+  delete PEOPLE[1].noDocking;
+  db.exec('UPDATE market_books SET read_at = 1');
+  assert.equal(states((await pilot.get('/orders')).rows)[31], 'pending'); // too old to say anything
+  await orders.sync();
+  assert.equal(states((await pilot.get('/orders')).rows)[33], 'beaten');
+  assert.notEqual(await version(), known);
+  await pilot.signIn('2-basic');
+  await pilot.send('/api/characters/1', { method: 'DELETE' });
+  assert.equal(db.prepare("SELECT count(*) AS n FROM market_orders WHERE owner = 'char:1'").get().n, 0);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM market_books WHERE location_id = ?').get(STRUCTURE).n, 0);
+});
+
+test('an order that left the market is not called the best, unless it is too new to be there', () => {
+  const now = Date.now(), book = { read_at: now, orders: [] };
+  const order = { id: 1, buy: false, price: 5, left: 1, min: 1, issuedAt: now - 3600_000 };
+  assert.equal(compareOrder(order, book, new Set([1]), now).state, 'gone');
+  const fresh = compareOrder({ ...order, issuedAt: now - 60_000 }, book, new Set([1]), now);
+  assert.deepEqual([fresh.state, fresh.rival], ['best', null]);
 });
 
 test('Ready To Sell lists the structures with items in the chosen corporation hangar', async (t) => {

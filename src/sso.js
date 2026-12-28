@@ -15,15 +15,20 @@ export const CORPORATION_SCOPES = [
   'esi-characters.read_corporation_roles.v1',
 ];
 
-// Kept apart from the scopes above, because logins from before the app read jobs or contracts don't have them.
+// Kept apart from the scopes above, because logins from before the app read jobs, contracts or market orders don't have them.
 export const CHARACTER_JOBS_SCOPE = 'esi-industry.read_character_jobs.v1';
 export const CORPORATION_JOBS_SCOPE = 'esi-industry.read_corporation_jobs.v1';
 export const CHARACTER_CONTRACTS_SCOPE = 'esi-contracts.read_character_contracts.v1';
 export const CORPORATION_CONTRACTS_SCOPE = 'esi-contracts.read_corporation_contracts.v1';
+export const CHARACTER_ORDERS_SCOPE = 'esi-markets.read_character_orders.v1';
+export const CORPORATION_ORDERS_SCOPE = 'esi-markets.read_corporation_orders.v1';
+// Everything on the market of a player structure, which EVE only shows to characters who can use it
+export const STRUCTURE_MARKETS_SCOPE = 'esi-markets.structure_markets.v1';
 
 /** What to ask for when someone signs in. */
 export const loginScopes = (corporation) => [...PERSONAL_SCOPES, CHARACTER_JOBS_SCOPE, CHARACTER_CONTRACTS_SCOPE,
-  ...(corporation ? [...CORPORATION_SCOPES, CORPORATION_JOBS_SCOPE, CORPORATION_CONTRACTS_SCOPE] : [])];
+  CHARACTER_ORDERS_SCOPE, STRUCTURE_MARKETS_SCOPE,
+  ...(corporation ? [...CORPORATION_SCOPES, CORPORATION_JOBS_SCOPE, CORPORATION_CONTRACTS_SCOPE, CORPORATION_ORDERS_SCOPE] : [])];
 
 /** EVE no longer accepts this login, so the person has to sign in again. */
 export class LoginExpiredError extends Error {}

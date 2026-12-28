@@ -114,6 +114,11 @@ tbody tr:hover td { background: color-mix(in srgb, var(--accent) 6%, transparent
 .contract-state.open, .contract-state.progress { color: var(--accent); }
 .contract-state.ended { color: var(--warn); }
 .contract-state.overdue, .contract-state.failed { color: var(--bad); }
+.order-state { font-weight: 600; }
+.order-state.best { color: var(--good); }
+.order-state.tied { color: var(--warn); }
+.order-state.beaten { color: var(--bad); }
+.order-state:is(.hidden, .pending, .gone) { color: var(--quiet); font-weight: 400; }
 td progress { display: block; width: 8rem; height: .35rem; margin-top: .3rem; accent-color: var(--accent); }
 .more { padding: .8rem; text-align: center; border-top: 1px solid var(--line); }
 .empty { padding: 2.5rem 1.5rem; text-align: center; color: var(--quiet); }

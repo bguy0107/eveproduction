@@ -17,7 +17,9 @@ import { NotAllowedError } from './accounts.js';
 import { loginScopes } from './sso.js';
 import { JOBS, jobRows, jobWaits } from './jobs.js';
 import { contractDetails, contractRows, CONTRACTS, openContracts } from './contracts.js';
+import { comparedOrders, orderRows, ORDERS } from './orders.js';
 import { readProblems, readsVersion } from './reads.js';
+import { sha256 } from './secrets.js';
 import { CourierError } from './courier.js';
 import { hangarCounts, hangarsUnread, structuresToShip } from './shipping.js';
 
@@ -32,6 +34,7 @@ export const PRICE_JOB = 'Jita price update';
 export const ASSET_JOB = 'Asset sync';
 export const INDUSTRY_JOB = 'Industry job sync';
 export const CONTRACT_JOB = 'Contract sync';
+export const ORDER_JOB = 'Market order sync';
 
 const cookie = (req, name) => {
   for (const part of (req.headers.cookie ?? '').split(';')) {
@@ -45,7 +48,7 @@ class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
-export function createServer({ db, config, sso, accounts, sync, jobs, contracts, history, blueprintOffers, courier, schedule, progress, getStaticData }) {
+export function createServer({ db, config, sso, accounts, sync, jobs, contracts, orders, history, blueprintOffers, courier, schedule, progress, getStaticData }) {
   const app = express();
   app.disable('x-powered-by');
   const cookieOptions = {
@@ -70,6 +73,7 @@ export function createServer({ db, config, sso, accounts, sync, jobs, contracts,
     await sync.syncDue(userId);
     await jobs.sync(userId);
     await contracts.sync(userId);
+    await orders.sync(userId);
   }
 
   app.get('/healthz', (req, res) => res.send('ok'));
@@ -196,6 +200,8 @@ export function createServer({ db, config, sso, accounts, sync, jobs, contracts,
 
   api.get('/me', (req, res) => {
     const corporations = accounts.visibleCorporations(req.user.id);
+    const visible = visibleOwners(req.user.id);
+    const compared = comparedOrders(db, visible, visible, Date.now());
     res.json({
       now: Date.now(),
       demo: config.demo,
@@ -208,6 +214,10 @@ export function createServer({ db, config, sso, accounts, sync, jobs, contracts,
       openContracts: openContracts(db, visibleOwners(req.user.id), Date.now()),
       contractsIn: schedule.msUntil(CONTRACT_JOB),
       contractsVersion: readsVersion(db, CONTRACTS, visibleOwners(req.user.id)),
+      beatenOrders: compared.filter((o) => o.state === 'beaten').length,
+      ordersIn: schedule.msUntil(ORDER_JOB),
+      // Not every change in a market matters, only those in how these orders compare.
+      ordersVersion: sha256(JSON.stringify(compared.map((o) => [o.id, o.state, o.price, o.left, o.rival, o.ahead]))),
       structuresToShip: hangarCounts(db, corporationOwners(req.user.id)).get(settingsOf(req.user, null).shipHangar) ?? 0,
       loads: progress.current(),
       ready: Boolean(getStaticData()?.types.size && getMeta(db, 'prices_at') && getMeta(db, 'industry_at')),
@@ -279,6 +289,13 @@ export function createServer({ db, config, sso, accounts, sync, jobs, contracts,
     res.json({
       rows: contractRows(db, data, ownersFor(req), calculator.jitaPrice),
       problems: config.demo ? null : readProblems(db, CONTRACTS, accounts, req.user.id),
+    });
+  });
+
+  api.get('/orders', (req, res) => {
+    res.json({
+      rows: orderRows(db, staticData(), ownersFor(req), visibleOwners(req.user.id), Date.now()),
+      problems: config.demo ? null : readProblems(db, ORDERS, accounts, req.user.id),
     });
   });
 

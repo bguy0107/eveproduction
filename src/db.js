@@ -116,6 +116,14 @@ CREATE TABLE IF NOT EXISTS contract_bids (
   contract_id INTEGER NOT NULL, bid_id INTEGER NOT NULL, bidder_id INTEGER NOT NULL, amount REAL NOT NULL,
   placed_at INTEGER NOT NULL, PRIMARY KEY (contract_id, bid_id));
 CREATE TABLE IF NOT EXISTS contract_reads (owner TEXT PRIMARY KEY, read_at INTEGER, changed_at INTEGER, error TEXT);
+
+-- Their open market orders, as EVE describes them
+CREATE TABLE IF NOT EXISTS market_orders (
+  owner TEXT NOT NULL, order_id INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY (owner, order_id));
+CREATE TABLE IF NOT EXISTS order_reads (owner TEXT PRIMARY KEY, read_at INTEGER, changed_at INTEGER, error TEXT);
+-- Everyone's orders for the same items at the same places, to compare with. orders is empty when EVE won't show that market.
+CREATE TABLE IF NOT EXISTS market_books (
+  location_id INTEGER NOT NULL, type_id INTEGER NOT NULL, read_at INTEGER NOT NULL, orders TEXT, PRIMARY KEY (location_id, type_id));
 `;
 
 /**

@@ -4,7 +4,7 @@ const main = document.querySelector('#main');
 const header = document.querySelector('#header');
 const menu = document.querySelector('#menu');
 
-const MENU_PAGES = { assets: 'Assets', blueprints: 'What To Build', jobs: 'Jobs', contracts: 'Contracts', shipping: 'Ready To Sell', courier: 'Shipping Calculator' };
+const MENU_PAGES = { assets: 'Assets', blueprints: 'What To Build', jobs: 'Jobs', contracts: 'Contracts', orders: 'Market Orders', shipping: 'Ready To Sell', courier: 'Shipping Calculator' };
 const BANNER_PAGES = { settings: 'Settings', characters: 'Characters' };
 const PAGES = { ...MENU_PAGES, ...BANNER_PAGES };
 const ITEM_TAB = 'Item Details';
@@ -70,11 +70,11 @@ function showSignIn() {
     h('p', {}, 'See what your assets cost to build, what they sell for in Jita, and what you could build from the materials you already have.'),
     error && h('p', { class: 'bad', role: 'alert' }, error),
     h('a', { class: 'button primary', href: '/auth/login' }, 'Sign in with EVE Online'),
-    h('p', { class: 'quiet small' }, 'You sign in on EVE’s own site. The app can read your assets, blueprints, industry jobs and contracts. It can’t change anything in game.')));
+    h('p', { class: 'quiet small' }, 'You sign in on EVE’s own site. The app can read your assets, blueprints, industry jobs, contracts and market orders. It can’t change anything in game.')));
 }
 
-/** How many jobs are ready to deliver, contracts are open and structures have items to ship, in the menu on every page. */
-const bubbles = Object.fromEntries(['jobs', 'contracts', 'shipping'].map((key) => [key, h('span', { class: 'bubble', hidden: true })]));
+/** How many jobs are ready to deliver, contracts are open, orders are beaten and structures have items to ship, in the menu on every page. */
+const bubbles = Object.fromEntries(['jobs', 'contracts', 'orders', 'shipping'].map((key) => [key, h('span', { class: 'bubble', hidden: true })]));
 
 function drawNavigation(page) {
   const links = (pages) => Object.entries(pages).map(([key, label]) =>
@@ -143,7 +143,7 @@ async function show() {
       setTimeout(() => { if (me && !me.ready) show(); }, 10_000);
       return;
     }
-    await { assets: showAssets, blueprints: showBlueprints, settings: showSettings, characters: showCharacters, jobs: showJobs, contracts: showContracts, shipping: showShipping, courier: showCourier, contract: () => showContract(id), item: () => showItem(id, whose) }[page]();
+    await { assets: showAssets, blueprints: showBlueprints, settings: showSettings, characters: showCharacters, jobs: showJobs, contracts: showContracts, orders: showOrders, shipping: showShipping, courier: showCourier, contract: () => showContract(id), item: () => showItem(id, whose) }[page]();
     returnToPlace();
   } catch (err) {
     if (me && mine === opened) fill(main, h('div', { class: 'empty', role: 'alert' }, err.message));
@@ -200,7 +200,7 @@ let clock = null; // { page, shown, latest, ahead, prices, assets, loads, askedA
 
 /** Tells whether the server has read anything since that the page shows. */
 /** Pages whose data has a timer of its own */
-const READ_FOR = { jobs: 'jobs', contracts: 'contracts', contract: 'contracts' };
+const READ_FOR = { jobs: 'jobs', contracts: 'contracts', contract: 'contracts', orders: 'orders' };
 const dataVersion = (m, page) => READ_FOR[page] ? m[`${READ_FOR[page]}Version`] : JSON.stringify([m.pricesAt, [...m.characters, ...m.corporations].map((x) => [x.id, x.syncedAt])]);
 
 /** Turns the waiting times from the server into moments on this computer's clock, which may run ahead or behind. */
@@ -210,9 +210,10 @@ function setClock(m) {
   clock.prices = at(m.pricesIn);
   clock.assets = [...m.characters, ...m.corporations].map((x) => ({ name: x.name, at: at(x.refreshIn) }));
   clock.loads = m.loads.map((l) => ({ kind: l.kind, at: at(l.msLeft) }));
-  clock.reads = { jobs: at(m.jobsIn), contracts: at(m.contractsIn) };
+  clock.reads = { jobs: at(m.jobsIn), contracts: at(m.contractsIn), orders: at(m.ordersIn) };
   clock.jobsReady = m.jobWaits.map(at);
   clock.contractsEnd = m.openContracts.map(at);
+  clock.beaten = m.beatenOrders;
   clock.toShip = m.structuresToShip;
   clock.latest = dataVersion(m, clock.page);
   clock.askedAt = Date.now();
@@ -246,7 +247,7 @@ const priceTimer = timer('Prices refresh');
 const assetTimer = timer('Assets refresh');
 assetTimer.el.tabIndex = 0;
 assetTimer.el.setAttribute('aria-describedby', 'hover-card');
-const readTimers = { jobs: timer('Jobs refresh'), contracts: timer('Contracts refresh') };
+const readTimers = { jobs: timer('Jobs refresh'), contracts: timer('Contracts refresh'), orders: timer('Market orders refresh') };
 const eveTimer = timer('EVE time');
 const newData = h('button', { class: 'small', onclick: () => show() }, 'Show new data');
 
@@ -297,6 +298,7 @@ function drawBubbles() {
   const now = Date.now();
   drawBubble(bubbles.jobs, clock.jobsReady.filter((t) => t <= now).length, 'ready to deliver');
   drawBubble(bubbles.contracts, clock.contractsEnd.filter((t) => t > now).length, 'open');
+  drawBubble(bubbles.orders, clock.beaten, 'undercut or outbid');
   drawBubble(bubbles.shipping, clock.toShip, clock.toShip === 1 ? 'structure with items' : 'structures with items');
 }
 
@@ -649,7 +651,7 @@ function jobTimeLeft(ms) {
   return hours ? `${hours} h ${minutes % 60} min` : `${minutes} min`;
 }
 
-/** Says which logins or refusals keep jobs or contracts from showing, and what to do about each. */
+/** Says which logins or refusals keep jobs, contracts or market orders from showing, and what to do about each. */
 function readProblems({ logins, waiting, errors, reading }, noun) {
   const and = (list) => list.filter(Boolean).join(' and ');
   return [
@@ -848,6 +850,84 @@ async function showContracts() {
         (v) => { contractFilter.state = v; refilter(); })),
     total, grid.box,
     !me.corporations.length && h('p', { class: 'quiet small' }, 'Corporation contracts show here once a Director or the CEO connects the corporation, or a director approves you. ', h('a', { href: '#characters' }, 'Go to Characters')));
+}
+
+// ---- Market orders ----
+
+// In the order the status column sorts them: what may need attention comes first.
+const ORDER_STATES = { beaten: 'Undercut or outbid', tied: 'Tied for best', best: 'Best price', hidden: 'Can’t compare', pending: 'Comparing', gone: 'No longer listed' };
+// Only offered as a filter when there are such orders
+const RARE_ORDER_STATES = ['hidden', 'pending', 'gone'];
+const orderStateName = (o) => o.state === 'beaten' ? (o.buy ? 'Outbid' : 'Undercut') : o.state === 'best' ? (o.buy ? 'Highest buy' : 'Lowest sell') : ORDER_STATES[o.state];
+const ORDER_NOTES = {
+  hidden: 'EVE only shows a structure’s market to characters who can use it.',
+  pending: 'The prices at this station are read within a few minutes.',
+  gone: 'It sold out or was cancelled. EVE can keep it in your list for up to 20 minutes.',
+};
+
+const orderFilter = { text: '', side: '', state: '' };
+const orderSort = { key: 'state', down: false };
+
+async function showOrders() {
+  const { rows, problems } = await forThisPage(api(`/orders?owner=${owner}`));
+  const owners = new Map(ownerOptions());
+  const compared = (o) => !RARE_ORDER_STATES.includes(o.state);
+  const gap = (o) => o.rival === null ? null : Math.abs(o.rival - o.price) / o.price * 100;
+  const gapNote = (o) => {
+    if (o.rival === null) return null;
+    if (o.rival === o.price) return 'same as yours';
+    return `${gap(o) < 0.01 ? 'under 0.01' : gap(o).toFixed(gap(o) < 1 ? 2 : 1)}% ${o.rival > o.price ? 'above' : 'below'} yours`;
+  };
+  const sideName = (o) => o.buy ? 'Buy order' : 'Sell order';
+  // Every digit counts when prices are this close.
+  const exact = (n) => (n >= 1000 && Number.isInteger(n) ? whole : cents).format(n);
+  const columns = [
+    { key: 'name', label: 'Item', value: (o) => o.name, cell: (o) => o.hasPage ? itemCell(o, sideName(o))
+      : h('div', { class: 'item' }, itemPicture(o), h('div', {}, o.name, h('small', {}, sideName(o)))) },
+    { key: 'state', label: 'Status', help: 'Compared with other people’s orders at the same station', text: true, rising: true, value: (o) => Object.keys(ORDER_STATES).indexOf(o.state),
+      cell: (o) => h('div', { title: ORDER_NOTES[o.state] }, h('span', { class: `order-state ${o.state}` }, orderStateName(o)),
+        o.state === 'beaten' && h('small', { title: `${whole.format(o.unitsAhead)} units at a better price` }, `${whole.format(o.ahead)} order${o.ahead > 1 ? 's' : ''} ahead`)) },
+    { key: 'price', label: 'Your price', help: 'For one unit', value: (o) => o.price, cell: (o) => exact(o.price) },
+    { key: 'rival', label: 'Best other price', help: 'The lowest sell or highest buy order of someone else at the same station', value: (o) => o.rival,
+      cell: (o) => o.rival === null ? h('span', { class: 'quiet' }, compared(o) ? 'No other orders' : '–') : h('div', {}, exact(o.rival), h('small', {}, gapNote(o))) },
+    { key: 'left', label: 'Left', help: 'Units still to be sold or bought', value: (o) => o.left, cell: (o) => h('div', {}, whole.format(o.left), h('small', {}, `of ${whole.format(o.total)}`)) },
+    { key: 'worth', label: 'ISK left', help: 'What is left, at your price', value: (o) => o.left * o.price, cell: (o) => isk(o.left * o.price) },
+    { key: 'location', label: 'Location', text: true, rising: true, value: (o) => o.location,
+      cell: (o) => h('div', { class: 'place', title: o.location }, o.location ?? 'Unknown location') },
+    { key: 'owner', label: 'For', help: 'The character or corporation the order belongs to', text: true, rising: true, value: (o) => owners.get(o.owner),
+      cell: (o) => h('div', {}, owners.get(o.owner)?.replace(' (corporation)', ''),
+        o.owner.startsWith('corp:') ? h('small', {}, `Placed by ${o.issuer ?? 'someone unknown'}`) : o.forCorporation && h('small', {}, 'For the corporation')) },
+    { key: 'ends', label: 'Expires', help: 'Point at one for the date', rising: true, value: (o) => o.expiresAt, cell: (o) => h('span', { title: time(o.expiresAt) }, jobTimeLeft(o.expiresAt - Date.now() - clock.ahead).replace(/ [1-9]?\d h$/, '')) },
+  ];
+  const matches = () => rows.filter((o) => (!orderFilter.side || o.buy === (orderFilter.side === 'buy')) && (!orderFilter.state || o.state === orderFilter.state) &&
+    `${o.name} ${o.group ?? ''} ${o.location ?? ''} ${o.issuer ?? ''}`.toLowerCase().includes(orderFilter.text.toLowerCase()));
+  const grid = table(columns, matches(), orderSort, rows.length ? 'Nothing matches these filters.' : 'No open market orders.');
+  const total = h('p', { class: 'total', role: 'status' });
+  const drawTotal = () => {
+    const shown = matches();
+    const counts = Map.groupBy(shown, (o) => o.state);
+    const sum = (buy) => shown.filter((o) => o.buy === buy && o.state !== 'gone').reduce((all, o) => all + o.left * o.price, 0);
+    fill(total, Object.entries(ORDER_STATES).filter(([state]) => counts.has(state))
+      .flatMap(([state, label], i) => [i > 0 && ', ', h('strong', {}, whole.format(counts.get(state).length)), ` ${label.toLowerCase()}`]),
+    shown.length > 0 && ['. Selling ', h('strong', {}, `${isk(sum(false))} ISK`), ', buying for ', h('strong', {}, `${isk(sum(true))} ISK`), '.']);
+  };
+  const refilter = () => { grid.filter(matches()); drawTotal(); };
+  drawTotal();
+
+  fill(main,
+    h('h1', {}, 'Market Orders'),
+    h('p', { class: 'quiet' }, 'Your open orders, and whether each one is the lowest sell or the highest buy order at its station.'),
+    problems && readProblems(problems, 'market orders'),
+    h('div', { class: 'filters' },
+      h('input', { type: 'search', placeholder: 'Search items, locations or people', 'aria-label': 'Search items, locations or people', value: orderFilter.text,
+        oninput: (e) => { orderFilter.text = e.target.value; refilter(); } }),
+      select('Whose orders', ownerOptions(), owner, (v) => { owner = v; assetFilter.location = ''; show(); }),
+      select('Type', [['', 'Buy and sell'], ['sell', 'Sell orders'], ['buy', 'Buy orders']], orderFilter.side, (v) => { orderFilter.side = v; refilter(); }),
+      select('Status', [['', 'Any status'], ...Object.entries(ORDER_STATES).filter(([key]) => !RARE_ORDER_STATES.includes(key) || key === orderFilter.state || rows.some((o) => o.state === key))],
+        orderFilter.state, (v) => { orderFilter.state = v; refilter(); })),
+    total, grid.box,
+    h('p', { class: 'quiet small' }, 'Only orders placed at the same station count, so a buy order from a nearby system that also reaches it doesn’t. Orders you can see here don’t compete with each other. Buy orders with a higher minimum amount than yours are left out. EVE can take 20 minutes to list an order you just placed.'),
+    !me.corporations.length && h('p', { class: 'quiet small' }, 'Corporation orders show here once a Director or the CEO connects the corporation, or a director approves you. ', h('a', { href: '#characters' }, 'Go to Characters')));
 }
 
 /** A plain table of items with what they are worth. withVolume: also how much room they take */
@@ -1350,7 +1430,7 @@ async function showCharacters() {
 
   fill(main, 
     h('h1', {}, 'Characters'),
-    h('p', { class: 'quiet' }, 'Assets are read about once an hour, which is as often as EVE updates them. Industry jobs are read every 5 minutes, and contracts every 15.'),
+    h('p', { class: 'quiet' }, 'Assets are read about once an hour, which is as often as EVE updates them. Industry jobs and market orders are read every 5 minutes, and contracts every 15.'),
     h('section', { class: 'panel' }, h('h2', {}, 'Your characters'),
       me.characters.map((c) => h('div', { class: 'person' },
         !me.demo && h('img', { src: `https://images.evetech.net/characters/${c.id}/portrait?size=64`, alt: '' }),
@@ -1367,11 +1447,11 @@ async function showCharacters() {
         }) }, 'Remove'))),
       !me.demo && h('div', { class: 'actions' },
         h('a', { class: 'button', href: '/auth/login' }, 'Add a character'),
-        h('a', { class: 'button', href: '/auth/login?corp=1' }, 'Connect corporation assets, jobs and contracts'),
+        h('a', { class: 'button', href: '/auth/login?corp=1' }, 'Connect corporation assets, jobs, contracts and orders'),
         h('button', { onclick: act(() => api('/sync', { method: 'POST' })) }, 'Check for updates'))),
     me.corporations.map((corp) => h('section', { class: 'panel' }, h('h2', {}, corp.name), state(corp),
       corp.members ? [
-        h('p', {}, 'Choose who can see this corporation’s assets, blueprints, jobs and contracts. Directors who connect it always can. A corpmate shows up here after signing in once.'),
+        h('p', {}, 'Choose who can see this corporation’s assets, blueprints, jobs, contracts and market orders. Directors who connect it always can. A corpmate shows up here after signing in once.'),
         corp.members.map((m) => h('div', { class: 'person' }, h('label', { class: 'check' },
           h('input', { type: 'checkbox', checked: Boolean(m.director || m.approved), disabled: Boolean(m.director),
             onchange: act(() => api(`/corporations/${corp.id}/viewers/${m.id}`, { method: 'PUT', body: JSON.stringify({ approved: !m.approved }) })) }),
