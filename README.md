@@ -209,12 +209,13 @@ Each order is compared with everyone else's orders for the same item at the same
 
 - **Your own orders** don't compete with each other. That covers every character and corporation you can see in the app.
 - **Several orders for one item** at the same station: only your lowest sell order is listed, and only your highest buy order, whether
-  or not someone else beats it. It says how many more there are, and the ISK totals still count them.
+  or not someone else beats it. It says how many more there are. Once that one has the best price at the station, the item leaves the
+  list, unless you pick the status "Best price". The ISK totals count all of them.
 - **Buy orders placed elsewhere** don't count, even when their range reaches the station.
 - **Buy orders with a minimum amount** higher than yours don't count, because they don't take smaller sales.
 - **Player structures** only show their market to characters who can use it, which is what `esi-markets.structure_markets.v1` is for. If EVE
   refuses, the order says "Can't compare", and the app tries again after an hour.
-- **How fresh it is:** EVE updates market prices every 5 minutes, but the list of your own orders only every 20. A new order can take that
+- **How fresh it is:** EVE updates market prices every 5 minutes and the app reads them every 5, so they can be about 10 minutes behind the game. EVE updates the list of your own orders only every 20 minutes. A new order can take that
   long to show. One that sold out or was cancelled leaves the page within minutes, even
   while EVE still has it in your list.
 

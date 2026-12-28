@@ -907,6 +907,8 @@ const ORDER_NOTES = {
 
 const JITA_STATION = '60003760';
 const orderFilter = { text: '', side: '', state: '', station: JITA_STATION };
+/** Several orders for one item, one of which has the best price: nothing to do there, so it is only listed when asked for. */
+const isSettled = (o) => o.state === 'best' && o.also.orders > 0;
 const orderSort = { key: 'state', down: false };
 
 async function showOrders() {
@@ -945,20 +947,25 @@ async function showOrders() {
   // Jita is always there, so the page can start on it.
   const stations = new Map([[JITA_STATION, 'Jita IV - Moon 4 - Caldari Navy Assembly Plant'], ...rows.map((o) => [String(o.locationId), o.location ?? `Unknown location ${o.locationId}`])]);
   if (!stations.has(orderFilter.station)) orderFilter.station = '';
-  const ordersAt = Map.groupBy(rows, (o) => String(o.locationId));
-  const stationOptions = [['', `All stations (${whole.format(rows.length)})`], ...[...stations].sort((a, b) => (b[0] === JITA_STATION) - (a[0] === JITA_STATION) || a[1].localeCompare(b[1]))
+  const usual = rows.filter((o) => !isSettled(o));
+  const ordersAt = Map.groupBy(usual, (o) => String(o.locationId));
+  const stationOptions = [['', `All stations (${whole.format(usual.length)})`], ...[...stations].sort((a, b) => (b[0] === JITA_STATION) - (a[0] === JITA_STATION) || a[1].localeCompare(b[1]))
     .map(([id, name]) => [id, `${name} (${whole.format(ordersAt.get(id)?.length ?? 0)})`])];
-  const matches = () => rows.filter((o) => (!orderFilter.station || String(o.locationId) === orderFilter.station) && (!orderFilter.side || o.buy === (orderFilter.side === 'buy')) && (!orderFilter.state || o.state === orderFilter.state) &&
+  const chosen = () => rows.filter((o) => (!orderFilter.station || String(o.locationId) === orderFilter.station) && (!orderFilter.side || o.buy === (orderFilter.side === 'buy')) && (!orderFilter.state || o.state === orderFilter.state) &&
     `${o.name} ${o.group ?? ''} ${o.location ?? ''} ${o.issuer ?? ''}`.toLowerCase().includes(orderFilter.text.toLowerCase()));
+  const matches = () => orderFilter.state === 'best' ? chosen() : chosen().filter((o) => !isSettled(o));
   const grid = table(columns, matches(), orderSort, rows.length ? 'Nothing matches these filters. Orders at other stations show when you pick All stations.' : 'No open market orders.');
   const total = h('p', { class: 'total', role: 'status' });
   const drawTotal = () => {
-    const shown = matches();
+    const shown = matches(), all = chosen();
     const counts = Map.groupBy(shown, (o) => o.state);
-    const sum = (buy) => shown.filter((o) => o.buy === buy).reduce((all, o) => all + o.left * o.price + (o.also?.isk ?? 0), 0);
+    const left = all.length - shown.length;
+    const sum = (buy) => all.filter((o) => o.buy === buy).reduce((isks, o) => isks + o.left * o.price + (o.also?.isk ?? 0), 0);
     fill(total, Object.entries(ORDER_STATES).filter(([state]) => counts.has(state))
       .flatMap(([state, label], i) => [i > 0 && ', ', h('strong', {}, whole.format(counts.get(state).length)), ` ${label.toLowerCase()}`]),
-    shown.length > 0 && ['. Selling ', h('strong', {}, `${isk(sum(false))} ISK`), ', buying for ', h('strong', {}, `${isk(sum(true))} ISK`), '.']);
+    left > 0 && [counts.size > 0 && ', ', h('span', { title: 'You have several orders for each of these, and one of them has the best price. Pick the status Best price to see them.' },
+      h('strong', {}, whole.format(left)), ` item${left > 1 ? 's' : ''} left out at the best price`)],
+    all.length > 0 && ['. Selling ', h('strong', {}, `${isk(sum(false))} ISK`), ', buying for ', h('strong', {}, `${isk(sum(true))} ISK`), '.']);
   };
   const refilter = () => { grid.filter(matches()); drawTotal(); };
   drawTotal();
@@ -977,7 +984,7 @@ async function showOrders() {
         orderFilter.state, (v) => { orderFilter.state = v; refilter(); }),
       gameCharacterSelect()),
     total, grid.box,
-    h('p', { class: 'quiet small' }, 'Only orders placed at the same station count, so a buy order from a nearby system that also reaches it doesn’t. Your own orders don’t compete with each other. Of several for the same item, only the one with your best price is listed, and the ISK totals still count the others. Buy orders with a higher minimum amount than yours are left out. EVE can take 20 minutes to list an order you just placed.'),
+    h('p', { class: 'quiet small' }, 'Only orders placed at the same station count, so a buy order from a nearby system that also reaches it doesn’t. Your own orders don’t compete with each other. Of several for the same item, only the one with your best price is listed, and none once that is the lowest sell or highest buy. Pick the status Best price to see those too. The ISK totals count them all. Buy orders with a higher minimum amount than yours are left out. Prices can be about 10 minutes behind the game. EVE can take 20 minutes to list an order you just placed.'),
     !me.corporations.length && h('p', { class: 'quiet small' }, 'Corporation orders show here once a Director or the CEO connects the corporation, or a director approves you. ', h('a', { href: '#characters' }, 'Go to Characters')));
 }
 
