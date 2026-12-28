@@ -102,9 +102,10 @@ class LeftPage extends Error {}
 
 /** Waits for what a page shows, and stops it from being drawn when another page was opened meanwhile. */
 async function forThisPage(promise) {
-  const mine = opened;
+  const mine = opened, update = updating;
   const data = await promise;
   if (mine !== opened) throw new LeftPage();
+  if (update) await readyToRedraw(update);
   return data;
 }
 
@@ -112,11 +113,33 @@ async function forThisPage(promise) {
 async function pageData(path) {
   const version = `${dataVersion(me)}/${me.contractsVersion}`;
   const known = kept.get(path);
-  if (known?.version === version && Date.now() - known.at < KEEP_MS) return known.data;
+  if (!updating && known?.version === version && Date.now() - known.at < KEEP_MS) return known.data;
   const data = await forThisPage(api(path));
   for (const [key, k] of kept) if (k.version !== version || Date.now() - k.at >= KEEP_MS) kept.delete(key);
   kept.set(path, { version, at: Date.now(), data });
   return data;
+}
+
+/** What the parts of the open page that load on their own got last, so an update doesn't take them away while it asks again. */
+const lateAnswers = new Map(); // path -> data
+
+/** Loads such a part and draws it, at once with what it had when the page is only being updated. */
+async function latePart(path, draw) {
+  const before = lateAnswers.get(path);
+  if (before) draw(before);
+  const mine = opened;
+  let data;
+  try { data = await api(path); } catch (err) {
+    if (before) return; // still right enough to keep
+    throw err;
+  }
+  if (mine === opened) lateAnswers.set(path, data);
+  if (!before) return draw(data);
+  if (mine !== opened || JSON.stringify(data) === JSON.stringify(before)) return;
+  const late = {};
+  await readyToRedraw(late);
+  draw(data);
+  restorePlace(late.place);
 }
 
 /** Which page the address asks for. Items have #item/<type>, plus whose assets to count when that isn't everyone's, and contracts #contract/<id>. */
@@ -126,10 +149,15 @@ function route() {
   return { page: Object.hasOwn(PAGES, page) ? page : 'assets' };
 }
 
+const drawPage = ({ page, id, whose }) => ({ assets: showAssets, blueprints: showBlueprints, settings: showSettings, characters: showCharacters, jobs: showJobs, contracts: showContracts, orders: showOrders, shipping: showShipping, courier: showCourier, contract: () => showContract(id), item: () => showItem(id, whose) }[page]());
+
 async function show() {
-  const { page, id, whose } = route();
+  const asked = route();
+  const { page } = asked;
   const mine = ++opened;
+  updating = null;
   tickJobs = null;
+  lateAnswers.clear();
   try {
     if (me) drawNavigation(page); // answers the click at once, even if the data takes a moment
     const latest = await api('/me');
@@ -143,10 +171,89 @@ async function show() {
       setTimeout(() => { if (me && !me.ready) show(); }, 10_000);
       return;
     }
-    await { assets: showAssets, blueprints: showBlueprints, settings: showSettings, characters: showCharacters, jobs: showJobs, contracts: showContracts, orders: showOrders, shipping: showShipping, courier: showCourier, contract: () => showContract(id), item: () => showItem(id, whose) }[page]();
+    await drawPage(asked);
     returnToPlace();
   } catch (err) {
     if (me && mine === opened) fill(main, h('div', { class: 'empty', role: 'alert' }, err.message));
+  }
+}
+
+// ---- Showing new data ----
+
+let updating = null; // { place } while the open page is being brought up to date
+/** Pages where people fill something in. They show nothing that goes out of date. */
+const FORMS = ['settings', 'courier'];
+
+const IDLE_MS = 3000;
+const SELECTED_MS = 60_000;
+let usedAt = 0;
+for (const event of ['pointerdown', 'pointerup', 'keydown', 'input', 'wheel', 'touchmove', 'scroll']) {
+  window.addEventListener(event, () => { usedAt = Date.now(); }, { capture: true, passive: true });
+}
+
+/** Whether redrawing now would get in someone's way: they are scrolling or typing, have a list open, or selected text to copy. */
+function inUse() {
+  if (CSS.supports('selector(select:open)') && main.querySelector('select:open')) return true;
+  const selection = getSelection();
+  const selected = !selection.isCollapsed && main.contains(selection.anchorNode);
+  return Date.now() - usedAt < (selected ? SELECTED_MS : IDLE_MS);
+}
+
+/** Waits for a quiet moment, and notes where everything is right before the page is redrawn. */
+async function readyToRedraw(update) {
+  const mine = opened;
+  while (inUse()) {
+    await new Promise((done) => { setTimeout(done, 500); });
+    if (mine !== opened) throw new LeftPage();
+  }
+  update.place = notePlace();
+}
+
+const scrollers = () => [...main.querySelectorAll('.scroll')];
+/** The elements that can't be told apart from this one by what they are for */
+const alike = (el) => {
+  const purpose = (e) => e.getAttribute('aria-label') ?? e.getAttribute('href') ?? e.textContent;
+  return [...main.querySelectorAll(el.localName)].filter((e) => purpose(e) === purpose(el));
+};
+
+/** How far the page and the tables in it are scrolled, and what has the focus. */
+function notePlace() {
+  const el = main.contains(document.activeElement) ? document.activeElement : null;
+  return {
+    y: window.scrollY,
+    scrolled: scrollers().map((s) => [s.scrollLeft, s.scrollTop]),
+    card: hoverCard.matches(':popover-open'),
+    focus: el && { el, nth: alike(el).indexOf(el), cursor: el.type === 'search' && [el.selectionStart, el.selectionEnd] },
+  };
+}
+
+function restorePlace({ y, scrolled: inside, card, focus }) {
+  if (cardFor && !cardFor.isConnected) hideCard();
+  if (focus && !focus.el.isConnected) {
+    const el = alike(focus.el)[focus.nth];
+    el?.focus({ preventScroll: true });
+    if (el && focus.cursor) el.setSelectionRange(...focus.cursor);
+    if (!card) hideCard(); // focus opens it
+  }
+  const now = scrollers();
+  if (now.length === inside.length) now.forEach((s, i) => { [s.scrollLeft, s.scrollTop] = inside[i]; });
+  window.scrollTo(0, y);
+}
+
+/** Redraws the open page with what the server has read since, and leaves everything where it was. */
+async function update(latest) {
+  const { page } = clock;
+  if (updating || FORMS.includes(page) || (!latest.ready && page !== 'characters')) return;
+  const mine = updating = { place: null };
+  const asked = clock;
+  try {
+    await readyToRedraw(mine);
+    me = latest;
+    await drawPage(route());
+    restorePlace(mine.place);
+    asked.shown = dataVersion(latest, page);
+  } catch { /* The page keeps what it had. The next round of the timers tries again. */ } finally {
+    if (updating === mine) updating = null;
   }
 }
 
@@ -249,7 +356,6 @@ assetTimer.el.tabIndex = 0;
 assetTimer.el.setAttribute('aria-describedby', 'hover-card');
 const readTimers = { jobs: timer('Jobs refresh'), contracts: timer('Contracts refresh'), orders: timer('Market orders refresh') };
 const eveTimer = timer('EVE time');
-const newData = h('button', { class: 'small', onclick: () => show() }, 'Show new data');
 
 const LOADS = {
   history: 'Loading older market history',
@@ -316,8 +422,6 @@ function drawTimers() {
   const readTimer = readTimers[READ_FOR[clock.page]];
   if (readAt !== null) readTimer.value.textContent = countdown(readAt);
   const parts = visible([
-    // Reloading by itself would lose someone's place in a long table.
-    clock.latest !== clock.shown && !['settings', 'courier'].includes(clock.page) && newData,
     readAt !== null && readTimer.el,
     next && assetTimer.el,
     clock.prices !== null && priceTimer.el,
@@ -341,6 +445,7 @@ setInterval(async () => {
     if (clock !== asked) return; // another page was opened meanwhile
     setClock(latest);
     drawTimers();
+    if (clock.latest !== clock.shown) update(latest);
   } catch { /* The server may be restarting. The next round asks again. */ }
 }, 1000);
 
@@ -498,12 +603,14 @@ const saving = (row) => Math.abs(row.difference) / Math.max(row.jita, row.buildC
 /** Shows a list next to an element while it is pointed at or focused. Used where a title would be too slow and plain. */
 const hoverCard = h('div', { class: 'hover-card', id: 'hover-card', role: 'tooltip', popover: 'manual' });
 document.body.append(hoverCard);
+let cardFor = null; // the element it belongs to
 const hideCard = () => hoverCard.hidePopover();
 // Leaving the page or scrolling would strand the card. Moving the pointer brings it back.
 for (const event of ['scroll', 'hashchange', 'resize']) window.addEventListener(event, hideCard, true);
 function withCard(el, content) {
   const open = () => {
     if (hoverCard.matches(':popover-open')) return;
+    cardFor = el;
     fill(hoverCard, content());
     hoverCard.showPopover();
     const at = el.getBoundingClientRect(), card = hoverCard.getBoundingClientRect();
@@ -1159,6 +1266,8 @@ async function showCourier() {
 
 // ---- Item page ----
 
+const chartPeriod = new Map(); // item -> the period someone picked for its chart
+
 /**
  * Price and sales history for the open item. Loads on its own, so the costs show at once.
  * units: what one job makes, for items that can be built
@@ -1172,7 +1281,7 @@ function historySection(typeId, units) {
     h('thead', {}, cells('th', heads)), h('tbody', {}, rows.map((r) => cells('td', r)))));
   const onRecord = (p) => p.days < p.period * 0.95 && h('div', { class: 'quiet small' }, `Only ${p.days} days on record`);
 
-  api(`/history/${typeId}`).then(({ days, periods, lastDay, jita }) => {
+  latePart(`/history/${typeId}`, ({ days, periods, lastDay, jita }) => {
     if (!days.length && !jita.days.length) {
       return fill(section, title(), h('p', { class: 'quiet small' }, jita.loading
         ? 'No trades on record in The Forge. Jita prices are still loading.' : 'No trades on record in The Forge, and no orders in Jita IV-4.'));
@@ -1180,7 +1289,8 @@ function historySection(typeId, units) {
     const chart = h('div');
     const full = PERIODS.filter(([d]) => [...periods, ...jita.periods].some((p) => p.period === Number(d) && p.days >= d * 0.95));
     const charted = full.length ? full : PERIODS.slice(0, 1);
-    const [first] = charted.findLast(([d]) => d <= 7) ?? charted[0];
+    const [usual] = charted.findLast(([d]) => d <= 7) ?? charted[0];
+    const first = charted.some(([d]) => d === chartPeriod.get(typeId)) ? chartPeriod.get(typeId) : usual;
     const drawChart = (range) => fill(chart, historyChart(days, jita.days, lastDay, Number(range), isk, count));
     const month = periods.find((p) => p.period === 30);
     const week = periods.find((p) => p.period === 7);
@@ -1199,10 +1309,10 @@ function historySection(typeId, units) {
     const jitaPeriods = reached.length ? reached : jita.periods.slice(0, 1);
 
     fill(section,
-      h('div', { class: 'top' }, h('h2', {}, 'Price and sales over time'), select('Period to chart', charted, first, drawChart)),
+      h('div', { class: 'top' }, h('h2', {}, 'Price and sales over time'), select('Period to chart', charted, first, (v) => { chartPeriod.set(typeId, v); drawChart(v); })),
       h('p', { class: 'quiet small' }, 'Jita lines are what orders asked and offered in Jita IV-4 at the end of each day. The Forge figures are real sales across the whole region.'),
       chart,
-      h('details', {}, h('summary', {}, 'Show every day as a table'), grid(
+      fold(`days/${typeId}`, 'Show every day as a table', null, grid(
         ['Day', 'Jita sell price', 'Jita buy price', 'Jita sold (estimate)', 'Forge average', 'Forge lowest', 'Forge highest', 'Forge sold'],
         dates.map((date) => {
           const f = byDate.get(date), j = jitaByDate.get(date);
@@ -1247,7 +1357,7 @@ const unfolded = new Set();
 /** A line of the breakdown that unfolds into a list. */
 const fold = (key, label, value, list) => h('details', { open: unfolded.has(key),
   ontoggle: (e) => unfolded[e.target.open ? 'add' : 'delete'](key) },
-h('summary', {}, label, h('span', {}, value)), list);
+h('summary', {}, label, value !== null && h('span', {}, value)), list);
 
 /** What building it costs, line by line. The materials and blueprints are folded into their lines. */
 function buildBreakdown(d, whose) {
@@ -1311,7 +1421,7 @@ const jumpsCell = ({ mapped, jumps, safeJumps }) => h('td', {}, !mapped ? h('spa
 function whereToBuy(typeId, { name, invent }, onNone) {
   const cheapest = h('span', { class: 'quiet' }, 'Loading…');
   const list = h('div', { class: 'offers' }, h('p', { class: 'quiet small' }, 'Loading…'));
-  api(`/items/${typeId}/blueprint-offers`).then((offers) => {
+  latePart(`/items/${typeId}/blueprint-offers`, (offers) => {
     if (!offers.length) onNone();
     cheapest.className = '';
     cheapest.textContent = offers.length ? `from ${lowest(offers, 'price')}` : 'None for sale';
@@ -1375,6 +1485,7 @@ async function showItem(typeId, asked) {
   const whose = ownerOptions().some(([value]) => value === asked) ? asked : 'all';
   let d;
   try { d = await pageData(`/items/${typeId}?owner=${whose}`); } catch (err) {
+    if (updating) throw err; // what the page shows is still better than the message
     if (me && !(err instanceof LeftPage)) {
       setTitle('Item', ITEM_TAB);
       fill(main, backLink(), h('div', { class: 'empty', role: 'alert' }, err.message));
