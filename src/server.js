@@ -233,9 +233,11 @@ export function createServer({ db, config, sso, accounts, sync, history, schedul
     if (!result || result.blueprint.source === 'none') {
       return res.json({ kind: null, name: name(typeId), held: stock.get(typeId) ?? 0, ...calculator.jitaPrice(typeId) });
     }
+    const volumes = result.materials.map((m) => data.types.get(m.typeId)?.volume ?? null);
     res.json({
       ...result, name: name(typeId), held: stock.get(typeId) ?? 0,
       facility: calculator.facilities[result.kind],
+      materialVolume: volumes.includes(null) ? null : result.materials.reduce((sum, m, i) => sum + m.quantity * volumes[i], 0),
       materials: result.materials.map((m) => ({ ...m, name: name(m.typeId), held: stock.get(m.typeId) ?? 0 })),
     });
   });

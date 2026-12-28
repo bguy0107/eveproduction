@@ -164,6 +164,8 @@ test('every item has a page, with a cost breakdown when it can be built', async 
   assert.equal(rifter.name, 'Rifter');
   assert.equal(rifter.kind, 'manufacturing');
   assert.equal(rifter.materials.find((m) => m.typeId === 34).held, 500);
+  const units = rifter.materials.reduce((sum, m) => sum + m.quantity, 0);
+  assert.ok(Math.abs(rifter.materialVolume - units * 0.01) < 1e-6);
   assert.deepEqual(await pilot.get('/items/34'),
     { kind: null, name: 'Tritanium', held: 500, sell: 4.2, buy: 3.9, estimate: false, jita: 4.2 });
   // Blueprints and items that don't exist have none

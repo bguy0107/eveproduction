@@ -8,7 +8,7 @@ CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 -- Static game data
 CREATE TABLE IF NOT EXISTS types (
   id INTEGER PRIMARY KEY, name TEXT NOT NULL, group_name TEXT, category_id INTEGER,
-  market_group_id INTEGER);
+  market_group_id INTEGER, volume REAL);
 CREATE TABLE IF NOT EXISTS systems (id INTEGER PRIMARY KEY, name TEXT NOT NULL, security REAL);
 CREATE TABLE IF NOT EXISTS blueprint_defs (id INTEGER PRIMARY KEY, data TEXT NOT NULL);
 
@@ -85,7 +85,8 @@ export function openDb(file) {
   const db = connect(file);
   db.exec(SCHEMA);
   // Added after the first release, so databases from then don't have it yet.
-  const added = [['characters', 'roles_checked_at', 'INTEGER'], ['history_files', 'all_items', 'INTEGER NOT NULL DEFAULT 0']];
+  const added = [['characters', 'roles_checked_at', 'INTEGER'], ['history_files', 'all_items', 'INTEGER NOT NULL DEFAULT 0'],
+    ['types', 'volume', 'REAL']];
   for (const [table, column, type] of added) {
     const columns = db.prepare('SELECT name FROM pragma_table_info(?)').all(table).map((c) => c.name);
     if (!columns.includes(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);

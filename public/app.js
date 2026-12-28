@@ -47,6 +47,7 @@ const whole = new Intl.NumberFormat('en', { maximumFractionDigits: 0 });
 const cents = new Intl.NumberFormat('en', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const short = new Intl.NumberFormat('en', { notation: 'compact', minimumFractionDigits: 1, maximumFractionDigits: 2 });
 const isk = (n) => n === null || n === undefined ? '–' : Math.abs(n) >= 1e6 ? short.format(n) : Math.abs(n) >= 1000 ? whole.format(n) : cents.format(n);
+const cubic = (n) => `${new Intl.NumberFormat('en', { maximumFractionDigits: n < 100 ? 2 : 0 }).format(n)} m³`;
 const signed = (n) => n === null || n === undefined ? '–' : (n > 0 ? '+' : '') + isk(n);
 const percent = (n) => n === null || n === undefined ? '–' : `${n > 0 ? '+' : ''}${n.toFixed(1)}%`;
 // Every time in the app is EVE time, which is UTC on a 24-hour clock.
@@ -625,7 +626,8 @@ function buildBreakdown(d, whose) {
   return h('div', { class: 'breakdown' },
     h('details', { open: unfolded.has(d.productId),
       ontoggle: (e) => unfolded[e.target.open ? 'add' : 'delete'](d.productId) },
-    h('summary', {}, h('span', {}, `Materials (${d.materials.length})`),
+    h('summary', {}, h('span', { title: 'Total volume of everything in the list, with ships packaged' },
+      `Materials (${d.materials.length})${d.materialVolume === null ? '' : ` · ${cubic(d.materialVolume)}`}`),
       h('span', {}, isk(d.materialTotal) + (d.missing.length ? ', without the ones that have no price' : ''))),
     h('div', { class: 'scroll' }, h('table', {},
       h('thead', {}, h('tr', {}, ['Material', 'Needed', 'You have', 'Each', 'Total'].map((t) => h('th', { scope: 'col' }, t)))),

@@ -4,6 +4,8 @@ import { getMeta, setMeta, transaction } from './db.js';
 import { userAgent } from './esi.js';
 
 const LATEST_URL = 'https://sde.evetech.net/tranquility/latest/';
+// Raise this when more of the data is kept, so databases that lack it download it again.
+const FORMAT = 2;
 const TABLES = ['types', 'groups', 'blueprints', 'mapSolarSystems'];
 
 const get = async (url, contact, timeout) => {
@@ -31,7 +33,7 @@ export async function updateStaticData(db, { contact, log = console.log }) {
     if (!index.tables?.[name]) throw new Error(`Static data has no "${name}" table any more`);
     return [name, index.tables[name]];
   }));
-  const version = TABLES.map((name) => `${name}=${tables[name].version}`).join(';');
+  const version = [`format=${FORMAT}`, ...TABLES.map((name) => `${name}=${tables[name].version}`)].join(';');
   if (getMeta(db, 'sde_version') === version) return false;
 
   log(`Downloading EVE static data, release ${index.release}…`);
@@ -48,11 +50,11 @@ export function storeStaticData(db, { types, groups, blueprints, systems }) {
   const groupById = new Map(groups.map((g) => [g.groupID, g]));
   transaction(db, () => {
     db.exec('DELETE FROM types; DELETE FROM systems; DELETE FROM blueprint_defs;');
-    const addType = db.prepare('INSERT INTO types VALUES (?, ?, ?, ?, ?)');
+    const addType = db.prepare('INSERT INTO types VALUES (?, ?, ?, ?, ?, ?)');
     for (const t of types) {
       const group = groupById.get(t.groupID);
       addType.run(t.typeID, t.name?.en ?? `Type ${t.typeID}`, group?.name?.en ?? null,
-        group?.categoryID ?? null, t.marketGroupID ?? null);
+        group?.categoryID ?? null, t.marketGroupID ?? null, t.packagedVolume ?? t.volume ?? 0);
     }
     const addSystem = db.prepare('INSERT INTO systems VALUES (?, ?, ?)');
     for (const s of systems) addSystem.run(s.solarSystemID, s.name?.en ?? String(s.name), s.securityStatus ?? 0);
@@ -73,6 +75,7 @@ export function storeStaticData(db, { types, groups, blueprints, systems }) {
 export function loadStaticData(db) {
   const types = new Map(db.prepare('SELECT * FROM types').all().map((t) => [t.id, {
     id: t.id, name: t.name, group: t.group_name, categoryId: t.category_id, marketGroupId: t.market_group_id,
+    volume: t.volume, // m³ when packaged. Null until static data that includes it is downloaded.
   }]));
   const systems = new Map(db.prepare('SELECT * FROM systems').all().map((s) => [s.id, s]));
   const recipes = new Map();         // blueprint type -> recipe

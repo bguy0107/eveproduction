@@ -9,7 +9,7 @@ const CORPMATE = 2;
 const CORPORATION = 3;
 const AMARR = 60008494;
 
-const mineral = (typeID, name) => ({ typeID, name: { en: name }, groupID: 18, published: true, marketGroupID: 1 });
+const mineral = (typeID, name) => ({ typeID, name: { en: name }, groupID: 18, published: true, marketGroupID: 1, packagedVolume: 0.01 });
 const m = (typeID, quantity) => ({ typeID, quantity });
 
 /** A tiny, made-up slice of EVE for running the app with no internet. */
@@ -25,16 +25,16 @@ export const SAMPLE = {
   ],
   types: [
     mineral(34, 'Tritanium'), mineral(35, 'Pyerite'), mineral(36, 'Mexallon'), mineral(37, 'Isogen'),
-    { typeID: 587, name: { en: 'Rifter' }, groupID: 25, published: true, marketGroupID: 1 },
+    { typeID: 587, name: { en: 'Rifter' }, groupID: 25, published: true, marketGroupID: 1, packagedVolume: 2500 },
     { typeID: 691, name: { en: 'Rifter Blueprint' }, groupID: 105, published: true, marketGroupID: 1 },
-    { typeID: 11371, name: { en: 'Wolf' }, groupID: 324, published: true, marketGroupID: 1 },
+    { typeID: 11371, name: { en: 'Wolf' }, groupID: 324, published: true, marketGroupID: 1, packagedVolume: 2500 },
     { typeID: 11372, name: { en: 'Wolf Blueprint' }, groupID: 105, published: true },
-    { typeID: 11545, name: { en: 'Sample Armor Plate' }, groupID: 334, published: true, marketGroupID: 1 },
+    { typeID: 11545, name: { en: 'Sample Armor Plate' }, groupID: 334, published: true, marketGroupID: 1, packagedVolume: 1 },
     { typeID: 17322, name: { en: 'Sample Armor Plate Blueprint' }, groupID: 105, published: true, marketGroupID: 1 },
-    { typeID: 16670, name: { en: 'Sample Composite' }, groupID: 429, published: true, marketGroupID: 1 },
+    { typeID: 16670, name: { en: 'Sample Composite' }, groupID: 429, published: true, marketGroupID: 1, packagedVolume: 0.01 },
     { typeID: 46166, name: { en: 'Sample Composite Formula' }, groupID: 105, published: true, marketGroupID: 1 },
-    { typeID: 20172, name: { en: 'Sample Datacore A' }, groupID: 333, published: true, marketGroupID: 1 },
-    { typeID: 20410, name: { en: 'Sample Datacore B' }, groupID: 333, published: true, marketGroupID: 1 },
+    { typeID: 20172, name: { en: 'Sample Datacore A' }, groupID: 333, published: true, marketGroupID: 1, packagedVolume: 0.1 },
+    { typeID: 20410, name: { en: 'Sample Datacore B' }, groupID: 333, published: true, marketGroupID: 1, packagedVolume: 0.1 },
   ],
   blueprints: [
     { blueprintTypeID: 691, maxProductionLimit: 30, activities: {
