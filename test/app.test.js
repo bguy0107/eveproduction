@@ -307,6 +307,21 @@ test('the Margin Finder lists what sells in Jita by what is left after fees', as
   assert.ok(Math.abs(free.margin - 110_000 / 610_000 * 100) < 1e-9);
 });
 
+test('the Margin Finder marks what someone already has a buy order for', async (t) => {
+  const { db, browser } = await startApp(t);
+  const director = browser(), member = browser();
+  await director.signIn('1-basic');
+  await member.signIn('2-basic');
+  const buying = async (who) => (await who.get('/margins')).rows.filter((r) => r.buying).map((r) => r.typeId);
+  assert.deepEqual(await buying(director), [34]); // not the Rifter, which they only sell
+  assert.deepEqual(await buying(member), []); // someone else's personal order
+  const version = async () => (await director.get('/me')).marginsVersion;
+  const before = await version();
+  db.prepare("DELETE FROM market_orders WHERE data ->> '$.is_buy_order' = 1").run();
+  assert.deepEqual(await buying(director), []);
+  assert.notEqual(await version(), before); // so an open page shows it again
+});
+
 test('the market window opens in the game of the person who asks', async (t) => {
   const opened = [];
   let status = 204;

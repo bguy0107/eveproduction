@@ -269,6 +269,9 @@ export function openOrders(db, owners, visible, now) {
 /** The same, without the ones that another of these orders already covers. */
 export const comparedOrders = (db, owners, visible, now) => leaveOutCovered(openOrders(db, owners, visible, now));
 
+/** The items these orders are buying, at any station. */
+export const itemsBuying = (orders) => new Set(orders.filter((o) => o.buy).map((o) => o.typeId));
+
 /** What the page lists, with names. */
 export function orderRows(db, { types, systems }, owners, visible, now) {
   const placeName = db.prepare('SELECT name FROM locations WHERE id = ?');

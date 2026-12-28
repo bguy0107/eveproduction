@@ -111,7 +111,7 @@ async function forThisPage(promise) {
 
 /** Loads the data of a page, or reuses what it had. */
 async function pageData(path) {
-  const version = `${dataVersion(me)}/${me.contractsVersion}`;
+  const version = `${dataVersion(me)}/${me.contractsVersion}/${me.marginsVersion}`;
   const known = kept.get(path);
   if (!updating && known?.version === version && Date.now() - known.at < KEEP_MS) return known.data;
   const data = await forThisPage(api(path));
@@ -307,7 +307,7 @@ let clock = null; // { page, shown, latest, ahead, prices, assets, loads, askedA
 
 /** Tells whether the server has read anything since that the page shows. */
 /** Pages whose data has a timer of its own */
-const READ_FOR = { jobs: 'jobs', contracts: 'contracts', contract: 'contracts', orders: 'orders', dashboard: 'dashboard' };
+const READ_FOR = { jobs: 'jobs', contracts: 'contracts', contract: 'contracts', orders: 'orders', dashboard: 'dashboard', margins: 'margins' };
 const dataVersion = (m, page) => READ_FOR[page] ? m[`${READ_FOR[page]}Version`] : JSON.stringify([m.pricesAt, [...m.characters, ...m.corporations].map((x) => [x.id, x.syncedAt])]);
 
 /** Turns the waiting times from the server into moments on this computer's clock, which may run ahead or behind. */
@@ -880,20 +880,23 @@ async function showMargins() {
     { key: 'dayProfit', label: 'Profit per day', help: 'Profit each times sold per day: the most there is to make in a day, if every sale were yours', value: dayProfit,
       cell: (r) => h('span', { class: r.profit < 0 ? 'bad' : '' }, signed(dayProfit(r))) },
   ];
-  const matches = () => {
+  const chosen = () => {
     const text = marginFilter.text.toLowerCase();
     const min = marginFilter.min === '' ? -Infinity : Number(marginFilter.min);
     const max = marginFilter.max === '' ? Infinity : Number(marginFilter.max);
     return rows.filter((r) => r.margin >= min && r.margin <= max && r.dailyVolume >= Number(marginFilter.sales) &&
       `${r.name} ${r.group}`.toLowerCase().includes(text));
   };
+  // An item someone is already buying is no find.
+  const matches = () => chosen().filter((r) => !r.buying);
   const loading = data.archive && data.archive.days < data.archive.wanted * 0.95;
   const grid = table(columns, matches(), marginSort, rows.length ? 'Nothing matches these filters.'
     : loading ? 'Sales history is still loading. Items show here once the app knows how many are sold a day.' : 'The app has no sales history for the items in Jita.');
   const total = h('p', { class: 'total', role: 'status' });
   const drawTotal = () => {
-    const n = matches().length;
-    fill(total, h('strong', {}, whole.format(n)), n === 1 ? ' item' : ' items');
+    const n = matches().length, buying = chosen().length - n;
+    fill(total, h('strong', {}, whole.format(n)), n === 1 ? ' item' : ' items',
+      buying > 0 && h('span', { class: 'quiet' }, `, leaving out ${whole.format(buying)} you already have a buy order for`));
   };
   const refilter = () => { grid.filter(matches()); drawTotal(); };
   const limit = (key, label) => h('input', { type: 'number', step: 'any', class: 'percent', placeholder: 'Any', 'aria-label': `${label} margin in percent`, value: marginFilter[key],
@@ -912,7 +915,7 @@ async function showMargins() {
       gameCharacterSelect()),
     total, grid.box, archiveNote(data.archive),
     h('p', { class: 'quiet small' }, `After a ${data.brokerFee}% broker fee on both orders and ${data.salesTax}% sales tax on the sale. Jita prices from ${time(me.pricesAt)}. `, h('a', { href: '#settings' }, 'Change fees')),
-    h('p', { class: 'quiet small' }, 'Very high margins usually come from a buy order far below what the item is worth, such as 0.01 ISK, or from a lone sell order far above it. The maximum margin hides them. To see everything, empty both margin fields and pick Sells 1+ a day. Price and profit per day count everything sold across The Forge, so your own share will be smaller. Blueprints aren’t listed, because the app keeps no sales history for them.'));
+    h('p', { class: 'quiet small' }, 'Very high margins usually come from a buy order far below what the item is worth, such as 0.01 ISK, or from a lone sell order far above it. The maximum margin hides them. Items with an open buy order on the Market Orders page, at any station, aren’t listed. To see everything, empty both margin fields and pick Sells 1+ a day. Price and profit per day count everything sold across The Forge, so your own share will be smaller. Blueprints aren’t listed, because the app keeps no sales history for them.'));
 }
 
 // ---- Jobs ----

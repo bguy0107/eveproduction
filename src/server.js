@@ -18,7 +18,7 @@ import { LoginExpiredError, loginScopes } from './sso.js';
 import { marginRows } from './margins.js';
 import { JOBS, jobRows, jobWaits } from './jobs.js';
 import { contractDetails, contractRows, CONTRACTS, openContracts } from './contracts.js';
-import { comparedOrders, orderRows, ORDERS } from './orders.js';
+import { comparedOrders, itemsBuying, orderRows, ORDERS } from './orders.js';
 import { WALLETS } from './wallets.js';
 import { dashboard, GRAPH_DAYS, HOUR } from './totals.js';
 import { readProblems, readsVersion } from './reads.js';
@@ -228,6 +228,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
       beatenOrders: compared.filter((o) => o.state === 'beaten').length,
       ordersIn: schedule.msUntil(ORDER_JOB),
       ordersVersion,
+      marginsVersion: [getMeta(db, 'prices_at'), ...[...itemsBuying(compared)].sort((a, b) => a - b)].join('/'),
       walletsIn: schedule.msUntil(WALLET_JOB),
       // The graphs move on every hour, also when nothing else changed.
       dashboardVersion: [getMeta(db, 'prices_at'), ...accounts.userCharacters(req.user.id).map((c) => c.synced_at), ...corporations.map((c) => c.synced_at),
@@ -299,9 +300,11 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     const { prices } = market();
     const settings = settingsOf(req.user, data.systems);
     const span = periodsFor(req, data, 30);
+    const visible = visibleOwners(req.user.id);
+    const buying = itemsBuying(comparedOrders(db, visible, visible, Date.now()));
     const traded = await sharedTrades.compare(data, span.period, Date.now(), { everything: true });
     await sendPacked(req, res, {
-      ...span, salesTax: settings.salesTax, brokerFee: settings.brokerFee, rows: marginRows(data, prices, traded, settings),
+      ...span, salesTax: settings.salesTax, brokerFee: settings.brokerFee, rows: marginRows(data, prices, traded, settings, buying),
     });
   });
 
