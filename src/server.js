@@ -243,7 +243,9 @@ export function createServer({ db, config, sso, accounts, sync, history, schedul
       facility: calculator.facilities[result.kind],
       materialVolume: volumes.includes(null) ? null : result.materials.reduce((sum, m, i) => sum + m.quantity * volumes[i], 0),
       blueprints: blueprintPlaces(data, holdings.blueprints, typeId)
-        .map((b) => ({ ...b, place: placeName(data, b.location, locationName.get(b.location)?.name) })),
+        .map(({ containerTypeId, containerName, ...b }) => ({ ...b,
+          container: containerTypeId && { name: containerName, type: data.types.get(containerTypeId)?.name ?? 'Container' },
+          place: placeName(data, b.location, locationName.get(b.location)?.name) })),
       materials: result.materials.map((m) => ({ ...m, name: name(m.typeId), held: stock.get(m.typeId) ?? 0 })),
     });
   });

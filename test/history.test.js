@@ -271,7 +271,7 @@ test('files read before every item was kept are read again', async () => {
 
 test('follows blueprint products first, then buildable items, then everything else people hold', () => {
   const db = openDb(':memory:');
-  db.exec(`INSERT INTO blueprints VALUES ('char:1', 1, 50, -1, -1, 0, 0, NULL);
+  db.exec(`INSERT INTO blueprints VALUES ('char:1', 1, 50, -1, -1, 0, 0, NULL, NULL, NULL, NULL);
     INSERT INTO assets VALUES ('char:1', 2, 10, 1, 1), ('char:1', 3, 11, 1, 1), ('char:1', 4, 12, 1, 1),
     ('char:1', 5, 9, 1, 1), ('char:1', 6, 50, 1, 1);`);
   const type = { marketGroupId: 1 };

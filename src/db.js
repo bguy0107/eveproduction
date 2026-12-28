@@ -74,7 +74,9 @@ CREATE TABLE IF NOT EXISTS assets (
 CREATE TABLE IF NOT EXISTS blueprints (
   owner TEXT NOT NULL, item_id INTEGER NOT NULL, type_id INTEGER NOT NULL, quantity INTEGER NOT NULL,
   runs INTEGER NOT NULL, me INTEGER NOT NULL, te INTEGER NOT NULL,
-  root_location_id INTEGER, PRIMARY KEY (owner, item_id));
+  root_location_id INTEGER,
+  -- The container or ship it is in, if any. container_name is empty when nobody named it.
+  container_id INTEGER, container_type_id INTEGER, container_name TEXT, PRIMARY KEY (owner, item_id));
 CREATE TABLE IF NOT EXISTS locations (
   id INTEGER PRIMARY KEY, name TEXT, checked_at INTEGER NOT NULL);
 `;
@@ -96,10 +98,14 @@ export function openDb(file) {
   db.exec(SCHEMA);
   // Added after the first release, so databases from then don't have it yet.
   const added = [['characters', 'roles_checked_at', 'INTEGER'], ['history_files', 'all_items', 'INTEGER NOT NULL DEFAULT 0'],
-    ['types', 'volume', 'REAL'], ['blueprints', 'root_location_id', 'INTEGER']];
+    ['types', 'volume', 'REAL'], ['blueprints', 'root_location_id', 'INTEGER'],
+    ['blueprints', 'container_id', 'INTEGER'], ['blueprints', 'container_type_id', 'INTEGER'], ['blueprints', 'container_name', 'TEXT']];
   for (const [table, column, type] of added) {
     const columns = db.prepare('SELECT name FROM pragma_table_info(?)').all(table).map((c) => c.name);
-    if (!columns.includes(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+    if (columns.includes(column)) continue;
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+    // Reads everything again soon, instead of leaving containers out until it is due.
+    if (column === 'container_id') db.exec('UPDATE characters SET sync_after = 0; UPDATE corporations SET sync_after = 0');
   }
   return db;
 }

@@ -3,6 +3,8 @@ import { transaction } from './db.js';
 // Player structures have ids from here up; stations and systems are far below.
 const FIRST_STRUCTURE_ID = 1_000_000_000_000;
 const ROLE_RECHECK_MS = 3600_000;
+const OFFICE = 27; // what a corporation's hangars are in
+const NAMES_PER_REQUEST = 1000;
 const LOCATION_RECHECK_MS = 7 * 24 * 3600_000;
 
 /** Follows containers and ships up to the station or structure they are in. */
@@ -16,7 +18,14 @@ export function rootLocation(asset, byItemId) {
   return current.location_id;
 }
 
-export function saveAssets(db, owner, assets, blueprints) {
+/** The container or ship something is in, if any. */
+const containerOf = (item, byItemId) => {
+  const parent = byItemId.get(item.location_id);
+  return parent && parent.type_id !== OFFICE ? parent : null;
+};
+
+/** containerNames: Map(item -> the name its owner gave it) */
+export function saveAssets(db, owner, assets, blueprints, containerNames = new Map()) {
   const byItemId = new Map(assets.map((a) => [a.item_id, a]));
   transaction(db, () => {
     db.prepare('DELETE FROM assets WHERE owner = ?').run(owner);
@@ -25,10 +34,12 @@ export function saveAssets(db, owner, assets, blueprints) {
     for (const a of assets) {
       addAsset.run(owner, a.item_id, a.type_id, a.quantity, rootLocation(a, byItemId));
     }
-    const addBlueprint = db.prepare('INSERT OR REPLACE INTO blueprints VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+    const addBlueprint = db.prepare('INSERT OR REPLACE INTO blueprints VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
     for (const b of blueprints) {
+      const container = containerOf(b, byItemId);
       addBlueprint.run(owner, b.item_id, b.type_id, b.quantity, b.runs,
-        b.material_efficiency, b.time_efficiency, rootLocation(b, byItemId) ?? null);
+        b.material_efficiency, b.time_efficiency, rootLocation(b, byItemId) ?? null,
+        container?.item_id ?? null, container?.type_id ?? null, containerNames.get(container?.item_id) ?? null);
     }
   });
 }
@@ -80,13 +91,52 @@ export function createSync({ db, esi, accounts, progress, minIntervalMs, log = c
     }
   }
 
+  /** The names people gave the containers and ships that hold blueprints. */
+  async function nameContainers(owner, base, token, assets, blueprints) {
+    const byItemId = new Map(assets.map((a) => [a.item_id, a]));
+    const ids = [...new Set(blueprints.map((b) => containerOf(b, byItemId)?.item_id).filter(Boolean))];
+    const names = new Map();
+    const ask = async (body) => {
+      const { data } = await esi.request(`${base}/assets/names`, { token, method: 'POST', body });
+      // EVE says "None" for something without a name of its own.
+      for (const n of data) if (n.name && n.name !== 'None') names.set(n.item_id, n.name);
+    };
+    try {
+      for (let i = 0; i < ids.length; i += NAMES_PER_REQUEST) {
+        const some = ids.slice(i, i + NAMES_PER_REQUEST);
+        try {
+          await ask(some);
+        } catch (err) {
+          // One item that can't have a name makes EVE refuse the whole list, so halve it to find the others.
+          if (err.status !== 404) throw err;
+          const split = async (list) => {
+            if (list.length < 2) return;
+            const half = list.length >> 1;
+            for (const part of [list.slice(0, half), list.slice(half)]) {
+              await ask(part).catch((e) => { if (e.status !== 404) throw e; return split(part); });
+            }
+          };
+          await split(some);
+        }
+      }
+    } catch (err) {
+      // The assets matter more than these names, so keep the ones from last time.
+      log(`Container names failed for ${owner}: ${err.message}`);
+      for (const r of db.prepare('SELECT container_id AS id, container_name AS name FROM blueprints WHERE owner = ? AND container_name IS NOT NULL').all(owner)) {
+        if (!names.has(r.id)) names.set(r.id, r.name);
+      }
+    }
+    return names;
+  }
+
   async function pull(owner, base, token) {
     const startedAt = Date.now();
     const [assets, blueprints] = await Promise.all([
       esi.all(`${base}/assets`, { token, concurrency: 5 }),
       esi.all(`${base}/blueprints`, { token, concurrency: 5 }),
     ]);
-    saveAssets(db, owner, assets.data, blueprints.data);
+    saveAssets(db, owner, assets.data, blueprints.data,
+      await nameContainers(owner, base, token, assets.data, blueprints.data));
     await nameLocations(owner, token);
     progress.took(owner, Date.now() - startedAt);
     return Math.max(assets.expires, blueprints.expires);

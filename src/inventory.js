@@ -97,8 +97,9 @@ export function blueprintPlaces(data, blueprints, productId) {
   for (const b of blueprints) {
     if (data.recipes.get(b.type_id)?.productId !== productId) continue;
     const original = b.runs === -1;
-    const key = [b.owner, b.location, original, b.me, b.te].join('/');
-    const row = rows.get(key) ?? { owner: b.owner, location: b.location, original, me: b.me, te: b.te, count: 0, runs: 0 };
+    const key = [b.owner, b.location, b.container_id, original, b.me, b.te].join('/');
+    const row = rows.get(key) ?? { owner: b.owner, location: b.location, containerTypeId: b.container_type_id,
+      containerName: b.container_name, original, me: b.me, te: b.te, count: 0, runs: 0 };
     row.count += original ? Math.max(1, b.quantity) : 1;
     if (!original) row.runs += b.runs;
     rows.set(key, row);

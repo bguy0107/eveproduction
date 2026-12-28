@@ -692,7 +692,8 @@ function blueprintSection(prints) {
       h('thead', {}, h('tr', {}, ['Location', 'Owner', 'Blueprint', 'ME', 'TE'].map((t, i) =>
         h('th', { scope: 'col', class: i < 3 && 'text' }, t)))),
       h('tbody', {}, prints.map((b) => h('tr', {},
-        h('td', { class: 'where' }, b.place),
+        h('td', { class: 'where' }, b.place, b.container &&
+          h('small', { title: b.container.type }, `in ${b.container.name ?? b.container.type}`)),
         h('td', { class: 'text' }, owners.get(b.owner) ?? ''),
         h('td', { class: 'text' }, b.original
           ? b.count > 1 ? `${whole.format(b.count)} originals` : 'Original'

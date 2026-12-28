@@ -47,6 +47,9 @@ function fakeEve(path, init) {
     if (PEOPLE[token.split('-')[1]].refused) return json({ error: 'Character does not have required role(s)' }, {}, 403);
     return json([{ item_id: 9001, type_id: 34, quantity: 1_000_000, location_id: STATION }]);
   }
+  if ((m = /^\/characters\/(\d+)\/assets\/names$/.exec(route))) {
+    return json(body.map((item_id) => ({ item_id, name: m[1] === '1' ? 'BPO box' : 'None' })));
+  }
   if (/\/blueprints$/.test(route)) {
     if (route.startsWith('/corporations/')) {
       return json([{ item_id: 7002, type_id: 691, quantity: -2, runs: 20, material_efficiency: 5, time_efficiency: 10, location_id: STATION }]);
@@ -187,14 +190,14 @@ test('an item shows where its blueprints are, only to people who can see them', 
   await member.signIn('2-basic');
   const prints = async (who, query = '') => (await who.get(`/items/587${query}`)).blueprints;
   const own = { owner: 'char:1', location: STRUCTURE, original: true, me: 9, te: 18, count: 1, runs: 0,
-    place: `Unknown location ${STRUCTURE}` };
-  const corporations = { owner: `corp:${HOME}`, location: STATION, original: false, me: 5, te: 10, count: 1, runs: 20, place: 'Jita 4-4' };
+    container: { name: 'BPO box', type: 'Container' }, place: `Unknown location ${STRUCTURE}` };
+  const corporations = { owner: `corp:${HOME}`, location: STATION, original: false, me: 5, te: 10, count: 1, runs: 20, container: null, place: 'Jita 4-4' };
   assert.deepEqual(await prints(director), [own, corporations]);
   assert.deepEqual(await prints(director, `?owner=corp:${HOME}`), [corporations]);
-  assert.deepEqual((await prints(member)).map((b) => b.owner), ['char:2']);
+  assert.deepEqual((await prints(member)).map((b) => [b.owner, b.container.name]), [['char:2', null]]); // nobody named it
 
   // Two more copies in the same place count as one row, and rows from before locations were kept use the assets
-  db.exec(`INSERT INTO blueprints SELECT owner, item_id + 1, type_id, quantity, runs, me, te, root_location_id FROM blueprints WHERE item_id = 7002`);
+  db.exec(`INSERT INTO blueprints SELECT owner, item_id + 1, type_id, quantity, runs, me, te, root_location_id, NULL, NULL, NULL FROM blueprints WHERE item_id = 7002`);
   db.exec('UPDATE blueprints SET root_location_id = NULL WHERE item_id = 7001');
   let rows = await prints(director);
   assert.equal(rows[0].place, 'Unknown location');
@@ -202,6 +205,36 @@ test('an item shows where its blueprints are, only to people who can see them', 
   db.prepare("INSERT INTO assets VALUES ('char:1', 7001, 691, 1, ?)").run(STATION);
   rows = await prints(director);
   assert.equal(rows[0].place, 'Jita 4-4');
+});
+
+test('container names survive an item EVE has no name for, and an outage', async (t) => {
+  let down = false;
+  const boxes = [1101, 1102, 1103, 1104, 1105];
+  const { db, sync, browser } = await startApp(t, {}, (path, init) => {
+    const route = new URL(path).pathname;
+    const json = (data, status = 200) => new Response(JSON.stringify(data), { status });
+    if (route === '/characters/1/assets/names') {
+      const ids = JSON.parse(init.body);
+      if (down) return json({ error: 'no' }, 403);
+      return ids.includes(1103) ? json({ error: 'Invalid IDs in the request' }, 404)
+        : json(ids.map((item_id) => ({ item_id, name: `Box ${item_id}` })));
+    }
+    if (route === '/characters/1/assets') return json(boxes.map((item_id) => ({ item_id, type_id: 17366, quantity: 1, location_id: STATION })));
+    if (route === '/characters/1/blueprints') {
+      return json(boxes.map((location_id, i) => ({ item_id: 7100 + i, type_id: 691, quantity: -1, runs: -1,
+        material_efficiency: 10, time_efficiency: 20, location_id })));
+    }
+    return fakeEve(path, init);
+  });
+  await browser().signIn('1-basic');
+  const names = () => db.prepare('SELECT container_name AS name FROM blueprints ORDER BY container_id').all().map((r) => r.name);
+  const expected = ['Box 1101', 'Box 1102', null, 'Box 1104', 'Box 1105'];
+  assert.deepEqual(names(), expected);
+  down = true;
+  db.exec('UPDATE characters SET sync_after = 0');
+  await sync.syncDue();
+  assert.deepEqual(names(), expected);
+  assert.equal(db.prepare('SELECT sync_error AS e FROM characters').get().e, null);
 });
 
 test('people outside the first corporation are refused', async (t) => {
