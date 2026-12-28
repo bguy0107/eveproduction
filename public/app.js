@@ -649,7 +649,7 @@ async function showItem(typeId, asked) {
     }
     return;
   }
-  setTitle(d.name, ITEM_TAB);
+  setTitle(d.name, `${d.name} · ${ITEM_TAB}`);
   const job = d.kind && `${d.kind === 'reaction' ? 'Reaction' : `ME ${d.me}`}, ${d.runs} run${d.runs > 1 ? 's' : ''}, makes ${whole.format(d.units)}`;
   fill(main, backLink(),
     h('div', { class: 'heading' }, icon(typeId),
