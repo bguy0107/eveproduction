@@ -62,6 +62,8 @@ export const SAMPLE = {
     { solarSystemID: 30000144, name: { en: 'Perimeter' }, securityStatus: 0.9531 },
     { solarSystemID: 30002813, name: { en: 'Tama' }, securityStatus: 0.3095 },
   ],
+  stargates: [[30000142, 30000144], [30000144, 30000142]]
+    .map(([solarSystemID, to]) => ({ solarSystemID, destination: { solarSystemID: to } })),
   prices: [
     [34, 4.2, 3.9], [35, 18, 16], [36, 75, 70], [37, 210, 195], [587, 720_000, 610_000],
     [11371, 34_000_000, 31_000_000], [11545, 42_000, 38_000], [16670, 480, 430],

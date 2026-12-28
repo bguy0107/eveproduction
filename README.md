@@ -315,7 +315,7 @@ With [Node.js](https://nodejs.org) 22.13 or newer you can also run it without Do
 | File | What it does |
 | --- | --- |
 | `src/costs.js` | Build cost rules |
-| `src/market.js`, `src/sde.js` | Jita prices, cost indices and EVE's static data |
+| `src/market.js`, `src/sde.js`, `src/jumps.js` | Jita prices, cost indices, EVE's static data, and jumps from Jita |
 | `src/blueprint-sales.js` | Which blueprints are really for sale, and where |
 | `src/blueprint-copies.js` | Blueprint copies in public contracts, from EVE Ref |
 | `src/history.js`, `src/archive*.js` | Market history from EVE and EVE Ref |

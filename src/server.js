@@ -303,16 +303,21 @@ export function createServer({ db, config, sso, accounts, sync, jobs, contracts,
   /** The blueprints this person can use, no matter whose assets the page shows. */
   const usableBlueprints = (req) => new Set(readOwned(db, visibleOwners(req.user.id)).blueprints.map((b) => b.type_id));
 
-  /** Adds the system's name and security to an offer. EVE Ref doesn't know the systems of player structures. */
-  const withSystem = (data) => ({ systemId, ...offer }) => {
+  /**
+   * Adds the system and its distance from Jita to offers, and puts the closest first. Offers at the same distance keep
+   * their order. EVE Ref doesn't know the systems of player structures, so those come last.
+   * jumps is the shortest way, safeJumps the shortest through high security space only.
+   */
+  const byDistance = (data, offers) => offers.map(({ systemId, ...offer }) => {
     const system = data.systems.get(systemId);
-    return { ...offer, system: system?.name ?? null, security: system?.security ?? null };
-  };
+    return { ...offer, system: system?.name ?? null, security: system?.security ?? null,
+      jumps: data.jitaJumps.get(systemId) ?? null, safeJumps: data.jitaSafeJumps.get(systemId) ?? null };
+  }).sort((a, b) => (a.jumps ?? Infinity) === (b.jumps ?? Infinity) ? 0 : (a.jumps ?? Infinity) - (b.jumps ?? Infinity));
 
   /** Copies of an item's blueprint in public contracts, unless this person has it. Null while they haven't been read. */
   function blueprintCopies(data, blueprintId, have) {
     const copies = have.has(blueprintId) ? null : copiesForSale(db, blueprintId);
-    return copies && { ...copies, offers: copies.offers.map(withSystem(data)) };
+    return copies && { ...copies, offers: byDistance(data, copies.offers) };
   }
 
   api.get('/items/:typeId', (req, res) => {
@@ -351,8 +356,7 @@ export function createServer({ db, config, sso, accounts, sync, jobs, contracts,
     const toBuy = blueprintToBuy(data, Number(req.params.typeId), usableBlueprints(req), market().unsold);
     if (!toBuy) throw new HttpError(404, 'There is no blueprint to buy for this item.');
     try {
-      res.json((await blueprintOffers(toBuy.typeId)).map(withSystem(data))
-        .sort((a, b) => a.price - b.price || b.security - a.security)); // NPCs ask the same price everywhere
+      res.json(byDistance(data, await blueprintOffers(toBuy.typeId)));
     } catch (err) {
       console.error(`Blueprint offers failed for type ${toBuy.typeId}: ${err.message}`);
       throw new HttpError(503, 'EVE’s market isn’t available right now. Try again in a few minutes.');

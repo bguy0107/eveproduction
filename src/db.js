@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS types (
   id INTEGER PRIMARY KEY, name TEXT NOT NULL, group_name TEXT, category_id INTEGER,
   market_group_id INTEGER, volume REAL);
 CREATE TABLE IF NOT EXISTS systems (id INTEGER PRIMARY KEY, name TEXT NOT NULL, security REAL);
+CREATE TABLE IF NOT EXISTS stargates (from_id INTEGER, to_id INTEGER, PRIMARY KEY (from_id, to_id)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS blueprint_defs (id INTEGER PRIMARY KEY, data TEXT NOT NULL);
 
 -- Market data

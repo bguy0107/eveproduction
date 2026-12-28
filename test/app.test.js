@@ -232,7 +232,7 @@ test('every item has a page, with a cost breakdown when it can be built', async 
   }
 });
 
-test('someone without a blueprint is shown where it is sold, cheapest place first', async (t) => {
+test('someone without a blueprint is shown where it is sold, closest to Jita first', async (t) => {
   let asked = 0;
   let down = false;
   const { db, browser } = await startApp(t, {}, (path, init) => {
@@ -250,8 +250,8 @@ test('someone without a blueprint is shown where it is sold, cheapest place firs
   await pilot.signIn('1-basic');
   assert.deepEqual((await pilot.get('/items/11545')).buyBlueprint, { name: 'Sample Armor Plate Blueprint', invent: false });
   const offers = await pilot.get('/items/11545/blueprint-offers');
-  assert.deepEqual(offers.map((o) => [o.place, o.structure, o.system, o.region, o.price, o.quantity]),
-    [[null, true, 'Perimeter', 'Domain', 500, 4], ['Jita 4-4', false, 'Jita', 'The Forge', 700, 3]]);
+  assert.deepEqual(offers.map((o) => [o.place, o.structure, o.system, o.region, o.price, o.quantity, o.jumps, o.safeJumps]),
+    [['Jita 4-4', false, 'Jita', 'The Forge', 700, 3, 0, 0], [null, true, 'Perimeter', 'Domain', 500, 4, 1, 1]]);
   const before = asked;
   await pilot.get('/items/11545/blueprint-offers');
   assert.equal(asked, before); // remembered
@@ -281,8 +281,9 @@ test('someone without a blueprint is shown the copies in public contracts', asyn
   const { copies } = await pilot.get('/items/11545');
   assert.equal(copies.readAt, 5);
   assert.deepEqual(loadMarket(db).copies.get(17322), { perRun: 8, me: 3 });
-  assert.deepEqual(copies.offers.map((o) => [o.structure, o.system, o.runs, o.copies, o.perRun, o.contracts]),
-    [[true, null, 1, 1, 8, 1], [false, 'Jita', 5, 2, 10, 2]]);
+  // Where the structure is isn't known, so it comes last although it is cheaper
+  assert.deepEqual(copies.offers.map((o) => [o.structure, o.system, o.jumps, o.runs, o.copies, o.perRun, o.contracts]),
+    [[false, 'Jita', 0, 5, 2, 10, 2], [true, null, null, 1, 1, 8, 1]]);
   assert.equal((await pilot.get('/items/587')).copies, null); // they have this blueprint
 });
 

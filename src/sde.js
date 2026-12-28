@@ -2,11 +2,14 @@ import { createInterface } from 'node:readline';
 import { Readable } from 'node:stream';
 import { getMeta, setMeta, transaction } from './db.js';
 import { userAgent } from './esi.js';
+import { jumpsFrom } from './jumps.js';
 
 const LATEST_URL = 'https://sde.evetech.net/tranquility/latest/';
 // Raise this when more of the data is kept, so databases that lack it download it again.
-const FORMAT = 2;
-const TABLES = ['types', 'groups', 'blueprints', 'mapSolarSystems'];
+const FORMAT = 3;
+const TABLES = ['types', 'groups', 'blueprints', 'mapSolarSystems', 'mapStargates'];
+const JITA = 30000142;
+const HIGH_SECURITY = 0.45; // shown as 0.5 in the game
 
 const get = async (url, contact, timeout) => {
   const res = await fetch(url, {
@@ -37,19 +40,19 @@ export async function updateStaticData(db, { contact, log = console.log }) {
   if (getMeta(db, 'sde_version') === version) return false;
 
   log(`Downloading EVE static data, release ${index.release}…`);
-  const [types, groups, blueprints, systems] = await Promise.all(
+  const [types, groups, blueprints, systems, stargates] = await Promise.all(
     TABLES.map((name) => readTable(new URL(tables[name].jsonl.url, LATEST_URL), contact)),
   );
-  storeStaticData(db, { types, groups, blueprints, systems });
+  storeStaticData(db, { types, groups, blueprints, systems, stargates });
   setMeta(db, 'sde_version', version);
   log(`Static data ready: ${types.length} types, ${blueprints.length} blueprints.`);
   return true;
 }
 
-export function storeStaticData(db, { types, groups, blueprints, systems }) {
+export function storeStaticData(db, { types, groups, blueprints, systems, stargates }) {
   const groupById = new Map(groups.map((g) => [g.groupID, g]));
   transaction(db, () => {
-    db.exec('DELETE FROM types; DELETE FROM systems; DELETE FROM blueprint_defs;');
+    db.exec('DELETE FROM types; DELETE FROM systems; DELETE FROM stargates; DELETE FROM blueprint_defs;');
     const addType = db.prepare('INSERT INTO types VALUES (?, ?, ?, ?, ?, ?)');
     for (const t of types) {
       const group = groupById.get(t.groupID);
@@ -58,6 +61,8 @@ export function storeStaticData(db, { types, groups, blueprints, systems }) {
     }
     const addSystem = db.prepare('INSERT INTO systems VALUES (?, ?, ?)');
     for (const s of systems) addSystem.run(s.solarSystemID, s.name?.en ?? String(s.name), s.securityStatus ?? 0);
+    const addGate = db.prepare('INSERT OR IGNORE INTO stargates VALUES (?, ?)');
+    for (const g of stargates) addGate.run(g.solarSystemID, g.destination.solarSystemID);
 
     // Test and retired blueprints are left out, so they can't stand in for the real one.
     const published = new Set(types.filter((t) => t.published).map((t) => t.typeID));
@@ -78,6 +83,14 @@ export function loadStaticData(db) {
     volume: t.volume, // m³ when packaged. Null until static data that includes it is downloaded.
   }]));
   const systems = new Map(db.prepare('SELECT * FROM systems').all().map((s) => [s.id, s]));
+  const gates = new Map();
+  for (const { from_id: from, to_id: to } of db.prepare('SELECT * FROM stargates').all()) {
+    if (!gates.has(from)) gates.set(from, []);
+    gates.get(from).push(to);
+  }
+  // Missing where no stargates lead, such as in wormholes. The second only passes through high security systems.
+  const jitaJumps = jumpsFrom(gates, JITA);
+  const jitaSafeJumps = jumpsFrom(gates, JITA, (id) => systems.get(id)?.security >= HIGH_SECURITY);
   const recipes = new Map();         // blueprint type -> recipe
   const recipeByProduct = new Map(); // product type -> recipe
   const inventions = new Map();      // invented blueprint type -> ways to invent it
@@ -107,5 +120,5 @@ export function loadStaticData(db) {
       inventions.set(product.typeID, options);
     }
   }
-  return { types, systems, recipes, recipeByProduct, inventions };
+  return { types, systems, jitaJumps, jitaSafeJumps, recipes, recipeByProduct, inventions };
 }

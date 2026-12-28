@@ -1165,7 +1165,12 @@ const OFFERS_SHOWN = 10;
 
 const placeOf = (o) => o.place ?? `${o.structure ? 'Player structure' : 'Station'}${o.system ? ` in ${o.system}` : ''}`;
 
-/** Where the missing blueprint is for sale, cheapest first. Loads on its own, so the costs show at once. */
+const lowest = (offers, key) => isk(Math.min(...offers.map((o) => o[key])));
+/** The jumps from Jita, with the way around when the shortest one leaves high security space. */
+const jumpsCell = ({ jumps, safeJumps }) => h('td', {}, jumps === null ? '–' : whole.format(jumps),
+  safeJumps !== null && safeJumps > jumps && h('small', { title: 'The shortest way that stays in high security space' }, `${safeJumps} in high sec`));
+
+/** Where the missing blueprint is for sale, closest to Jita first. Loads on its own, so the costs show at once. */
 function whereToBuy(typeId, { name, invent }) {
   const cheapest = h('span', { class: 'quiet' }, 'Loading…');
   const list = h('div', { class: 'offers' }, h('p', { class: 'quiet small' }, 'Loading…'));
@@ -1174,15 +1179,15 @@ function whereToBuy(typeId, { name, invent }) {
     : `NPCs sell the original ${name} here, at a fixed price.`);
   api(`/items/${typeId}/blueprint-offers`).then((offers) => {
     cheapest.className = '';
-    cheapest.textContent = offers.length ? `from ${isk(offers[0].price)}` : 'None for sale';
+    cheapest.textContent = offers.length ? `from ${lowest(offers, 'price')}` : 'None for sale';
     const draw = (shown) => fill(list, offers.length ? intro : h('p', { class: 'quiet small' }, `No NPC is selling the ${name} in the regions the app looks in right now.`),
       offers.length > 0 && h('div', { class: 'scroll' }, h('table', {},
-        h('thead', {}, h('tr', {}, ['Location', 'Region', 'Security', 'For sale', 'Price'].map((t, i) => h('th', { scope: 'col', class: i < 2 && 'text' }, t)))),
+        h('thead', {}, h('tr', {}, ['Location', 'Region', 'Security', 'Jumps from Jita', 'For sale', 'Price'].map((t, i) => h('th', { scope: 'col', class: i < 2 && 'text' }, t)))),
         h('tbody', {}, offers.slice(0, shown).map((o) => h('tr', {},
           h('td', { class: 'where' }, placeOf(o)),
           h('td', { class: 'text' }, o.region),
           h('td', {}, o.security === null ? '–' : security(o.security)),
-          h('td', {}, whole.format(o.quantity)), h('td', {}, isk(o.price)))))),
+          jumpsCell(o), h('td', {}, whole.format(o.quantity)), h('td', {}, isk(o.price)))))),
       offers.length > shown && h('div', { class: 'more' }, h('button', { onclick: () => draw(offers.length) }, `Show all ${offers.length} places`))));
     draw(OFFERS_SHOWN);
   }).catch((err) => {
@@ -1193,23 +1198,23 @@ function whereToBuy(typeId, { name, invent }) {
   return fold(`offers/${typeId}`, h('span', {}, `Where to buy the ${invent ? name : 'blueprint'}`), cheapest, list);
 }
 
-/** Public contracts that sell copies of the missing blueprint, cheapest per run first. */
+/** Public contracts that sell copies of the missing blueprint, closest to Jita first. */
 function copyList(typeId, { readAt, offers }) {
   const list = h('div', { class: 'offers' });
   const draw = (shown) => fill(list,
     h('p', { class: 'quiet small' }, `${offers.length ? 'Public contracts with only copies of this blueprint' : 'No public contract sells copies of this blueprint'}, as of ${
       new Date(readAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. This updates once an hour.`),
     offers.length > 0 && h('div', { class: 'scroll' }, h('table', {},
-      h('thead', {}, h('tr', {}, ['Location', 'ME / TE', 'Runs', 'Contracts', 'Price', 'Per run'].map((t, i) => h('th', { scope: 'col', class: !i && 'text' }, t)))),
+      h('thead', {}, h('tr', {}, ['Location', 'Jumps from Jita', 'ME / TE', 'Runs', 'Contracts', 'Price', 'Per run'].map((t, i) => h('th', { scope: 'col', class: !i && 'text' }, t)))),
       h('tbody', {}, offers.slice(0, shown).map((o) => h('tr', {},
         h('td', { class: 'where' }, placeOf(o), h('div', { class: 'quiet small' }, [o.region, o.security !== null && security(o.security)].filter(Boolean).join(' · '))),
-        h('td', {}, `${o.me} / ${o.te}`),
+        jumpsCell(o), h('td', {}, `${o.me} / ${o.te}`),
         h('td', {}, o.copies > 1 ? `${o.copies} × ${whole.format(o.runs)}` : whole.format(o.runs)),
         h('td', {}, whole.format(o.contracts)), h('td', {}, isk(o.price)), h('td', {}, isk(o.perRun))))))),
     offers.length > shown && h('div', { class: 'more' }, h('button', { onclick: () => draw(offers.length) }, `Show all ${offers.length} offers`)));
   draw(OFFERS_SHOWN);
   return fold(`copies/${typeId}`, h('span', {}, 'Blueprint copies on contracts'),
-    offers.length ? `from ${isk(offers[0].perRun)} per run` : 'None for sale', list);
+    offers.length ? `from ${lowest(offers, 'perRun')} per run` : 'None for sale', list);
 }
 
 /** Where the blueprints for this item are, for the ones this person can see. */

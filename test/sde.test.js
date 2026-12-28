@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { openDb, setMeta } from '../src/db.js';
+import { jumpsFrom } from '../src/jumps.js';
 import { loadStaticData, updateStaticData } from '../src/sde.js';
 
 test('static data stored before volumes were kept is downloaded again, once', async (t) => {
@@ -9,6 +10,7 @@ test('static data stored before volumes were kept is downloaded again, once', as
     groups: [{ groupID: 1, name: { en: 'Things' }, categoryID: 6 }],
     blueprints: [{ blueprintTypeID: 3, activities: {} }],
     mapSolarSystems: [{ solarSystemID: 4, name: { en: 'Jita' } }],
+    mapStargates: [{ solarSystemID: 4, destination: { solarSystemID: 5 } }],
   };
   const names = Object.keys(files);
   let downloads = 0;
@@ -25,5 +27,13 @@ test('static data stored before volumes were kept is downloaded again, once', as
   assert.equal(types.get(1).volume, 2500);
   assert.equal(types.get(2).volume, 0);
   assert.equal(await updateStaticData(db, { contact: '', log: () => {} }), false);
-  assert.equal(downloads, 4);
+  assert.equal(downloads, 5);
+});
+
+test('jumps follow the shortest way, or the shortest one through allowed systems', () => {
+  //  1 – 2 – 3   and the long way around: 1 – 4 – 5 – 3. Nothing leads to 9.
+  const gates = new Map([[1, [2, 4]], [2, [1, 3]], [3, [2, 5]], [4, [1, 5]], [5, [4, 3]], [9, [9]]]);
+  assert.deepEqual([...jumpsFrom(gates, 1)], [[1, 0], [2, 1], [4, 1], [3, 2], [5, 2]]);
+  assert.deepEqual([...jumpsFrom(gates, 1, (id) => id !== 2)], [[1, 0], [4, 1], [5, 2], [3, 3]]);
+  assert.deepEqual([...jumpsFrom(new Map(), 1)], [[1, 0]]);
 });
