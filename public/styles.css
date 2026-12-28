@@ -94,6 +94,10 @@ tbody tr:hover td { background: color-mix(in srgb, var(--accent) 6%, transparent
 .build { color: var(--build); }
 .buy { color: var(--buy); }
 .verdict { font-weight: 600; }
+.job-status { font-weight: 600; }
+.job-status.ready { color: var(--accent); }
+.job-status.paused { color: var(--warn); }
+td progress { display: block; width: 8rem; height: .35rem; margin-top: .3rem; accent-color: var(--accent); }
 .more { padding: .8rem; text-align: center; border-top: 1px solid var(--line); }
 .empty { padding: 2.5rem 1.5rem; text-align: center; color: var(--quiet); }
 

@@ -8,6 +8,7 @@ each item costs to build, and compares that with current Jita 4-4 prices.
 - **What to build**: profit on every blueprint you own, how many runs your materials already cover, and whether
   it sells enough to be worth building. Compare prices and sales over 1 day
   to 3 years. Only time frames this server has the data for are listed, so longer ones turn up as its history grows.
+- **Active Jobs**: the industry jobs of your characters and corporation that are running, paused or ready to deliver.
 - **Settings**: each person picks their own price basis, build system, structure, rigs and taxes.
 - **Characters**: add alts, connect corporation assets, and choose which corpmates can see them.
 
@@ -37,9 +38,11 @@ reached; the bar at the top says which. Nothing is kept after you stop it.
   - `esi-assets.read_assets.v1`
   - `esi-characters.read_blueprints.v1`
   - `esi-universe.read_structures.v1`
+  - `esi-industry.read_character_jobs.v1`
   - `esi-assets.read_corporation_assets.v1`
   - `esi-corporations.read_blueprints.v1`
   - `esi-characters.read_corporation_roles.v1`
+  - `esi-industry.read_corporation_jobs.v1`
 
 **3. Fill in the settings.** Run `cp .env.example .env`, then set `BASE_URL` to the address from step 1, the client ID
 and secret from step 2, and an `APP_SECRET` made with `openssl rand -hex 32`. Keep `.env` private.
@@ -60,9 +63,9 @@ The first start downloads EVE's item data and Jita prices, which takes a few min
 the background for [about 2 hours](#the-first-load-takes-a-while), and 2 and 3 year figures are missing until then. Sign in first yourself: unless you set
 `ALLOWED_CORPORATION_IDS`, the first person to sign in decides which corporation can use the app.
 
-**5. Connect corporation assets.** On the Characters page, choose "Connect corporation assets" and sign in with a
+**5. Connect corporation assets.** On the Characters page, choose "Connect corporation assets and jobs" and sign in with a
 character that is the CEO or has the **Director** role. EVE doesn't share these assets with any lesser role. Nobody else sees
-them until you tick their name on that page.
+the assets or jobs until you tick their name on that page.
 
 If EVE refuses a callback URL with a local address, use `http://localhost:3000` in both places, and open a tunnel from
 your own computer with `ssh -L 3000:localhost:3000 you@your-vm`.
@@ -84,6 +87,11 @@ Caddy gets the certificate and renews it. The app itself is only reachable throu
 To avoid typing both files each time, add `COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml` to the server's `.env`.
 
 ## Update and back up
+
+**From a version without Active Jobs:** add the scopes `esi-industry.read_character_jobs.v1` and
+`esi-industry.read_corporation_jobs.v1` to your application at https://developers.eveonline.com *before* you update. The
+app asks for them at every sign-in, and EVE refuses a sign-in that asks for scopes the application doesn't have. After
+the update, each character has to sign in once more. The Active Jobs page says which. Until then everything else keeps working.
 
 Update with `git pull`, then the same `docker compose` command with `up -d --build`. Your data is in a Docker volume
 and stays. New settings have defaults, so your `.env` keeps working.
@@ -119,6 +127,12 @@ Items nobody is selling in Jita, such as capital ships, use the average price ac
 
 Every time and date in the app is EVE time (UTC). The banner shows it, next to how long until prices and assets are read
 again. With several characters or corporations, it counts down to the first one. Point at it to see them all.
+
+## Active jobs
+
+Jobs are read every 5 minutes, which is as often as EVE updates them. A job counts as ready to deliver as soon as its time
+is up. It leaves the list once it is delivered in game and the app has read the jobs again. Corporation jobs are those started
+for the corporation, by anyone in it. The same people can see them who can see its assets.
 
 ## Market history
 
@@ -215,7 +229,8 @@ With [Node.js](https://nodejs.org) 22.13 or newer you can also run it without Do
 | `src/history.js`, `src/archive*.js` | Market history from EVE and EVE Ref |
 | `src/jita-history.js`, `src/jita-sales.js` | Daily Jita prices from EVE Ref, and the sales estimate |
 | `src/progress.js` | How long running loads will still take, for the warning at the top |
-| `src/sync.js` | Reads assets and blueprints |
+| `src/sync.js`, `src/jobs.js` | Reads assets and blueprints, and industry jobs |
+| `src/names.js` | Names of places and characters |
 | `src/schedule.js` | Runs the background jobs and knows when each is next |
 | `src/accounts.js`, `src/sso.js` | EVE login, and who can see what |
 | `src/server.js`, `public/` | Web API and pages |

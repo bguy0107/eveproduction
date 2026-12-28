@@ -10,10 +10,13 @@ import { createSchedule } from '../src/schedule.js';
 import { createProgress } from '../src/progress.js';
 import { loadStaticData } from '../src/sde.js';
 import { seedSampleMarket } from '../src/demo.js';
-import { CORPORATION_SCOPES, LoginExpiredError, PERSONAL_SCOPES } from '../src/sso.js';
+import { createJobSync } from '../src/jobs.js';
+import { createNames } from '../src/names.js';
+import { CORPORATION_SCOPES, LoginExpiredError, loginScopes, PERSONAL_SCOPES } from '../src/sso.js';
 
 const HOME = 98_000_001, OTHER = 98_000_002, STATION = 60003760, STRUCTURE = 1_030_000_000_001;
 const CEO = 4;
+const JOBS_FROM = Date.now();
 const PEOPLE = {
   4: { name: 'Boss', corp: HOME, roles: [] },
   1: { name: 'Director', corp: HOME, roles: ['Director'] },
@@ -58,7 +61,19 @@ function fakeEve(path, init) {
     return json([{ item_id: 7001, type_id: 691, quantity: -1, runs: -1, material_efficiency: 9, time_efficiency: 18,
       location_id: Number(route.split('/')[2]) * 1000 + 2 }]);
   }
-  if (route === '/universe/names') return json(body.map((id) => ({ id, name: 'Jita 4-4' })));
+  if ((m = /^\/(characters|corporations)\/(\d+)\/industry\/jobs$/.exec(route))) {
+    const own = m[1] === 'characters';
+    if (!own && PEOPLE[token.split('-')[1]].refused) return json({ error: 'Character does not have required role(s)' }, {}, 403);
+    const hour = 3600_000, at = (ms) => new Date(JOBS_FROM + ms).toISOString();
+    const job = { status: 'active', facility_id: STATION, installer_id: 2, start_date: at(-hour), end_date: at(hour) };
+    return json(own ? [
+      { ...job, job_id: 1, activity_id: 1, blueprint_type_id: 691, product_type_id: 587, runs: 3, installer_id: Number(m[2]) },
+      { ...job, job_id: 2, activity_id: 5, blueprint_type_id: 691, product_type_id: 691, runs: 2, licensed_runs: 10, end_date: at(-1000) },
+      { ...job, job_id: 3, activity_id: 1, blueprint_type_id: 691, runs: 1, status: 'delivered' },
+    ] : page === 1 ? [{ ...job, job_id: 11, activity_id: 11, blueprint_type_id: 46166, product_type_id: 16670, runs: 5, facility_id: STRUCTURE }]
+      : [{ ...job, job_id: 12, activity_id: 4, blueprint_type_id: 691, runs: 1, status: 'paused' }], { 'x-pages': own ? '1' : '2' });
+  }
+  if (route === '/universe/names') return json(body.map((id) => ({ id, name: PEOPLE[id]?.name ?? 'Jita 4-4' })));
   if (route.startsWith('/universe/structures/')) return json({ error: 'Forbidden' }, {}, 403);
   return json({ error: `no fake for ${route}` }, {}, 404);
 }
@@ -72,7 +87,7 @@ async function startApp(t, overrides = {}, eve = fakeEve) {
     exchange: async (code) => {
       const [id, kind, ownerHash = 'same'] = code.split('-');
       return { characterId: Number(id), name: PEOPLE[id].name, ownerHash,
-        scopes: kind === 'corp' ? [...PERSONAL_SCOPES, ...CORPORATION_SCOPES] : PERSONAL_SCOPES,
+        scopes: kind === 'oldcorp' ? [...PERSONAL_SCOPES, ...CORPORATION_SCOPES] : kind === 'old' ? PERSONAL_SCOPES : loginScopes(kind === 'corp'),
         accessToken: `access-${id}`, refreshToken: `refresh-${id}`, expiresAt: Date.now() + 1e6 };
     },
     refresh: async () => { throw new LoginExpiredError('EVE login expired. Sign in again.'); },
@@ -80,10 +95,12 @@ async function startApp(t, overrides = {}, eve = fakeEve) {
   };
   const accounts = createAccounts({ db, sso, esi, vault: createVault('x'.repeat(32)), patienceMs: 100 });
   const progress = createProgress({ db });
-  const sync = createSync({ db, esi, accounts, progress, minIntervalMs: 3600_000, log: () => {} });
+  const names = createNames({ db, esi });
+  const jobs = createJobSync({ db, esi, accounts, names, log: () => {} });
+  const sync = createSync({ db, esi, accounts, names, progress, minIntervalMs: 3600_000, log: () => {} });
   const data = loadStaticData(db);
   const schedule = createSchedule();
-  const server = createServer({ db, config: { baseUrl: 'http://localhost', demo: false }, sso, accounts, sync, schedule, progress, getStaticData: () => data })
+  const server = createServer({ db, config: { baseUrl: 'http://localhost', demo: false }, sso, accounts, sync, jobs, schedule, progress, getStaticData: () => data })
     .listen(0);
   await new Promise((resolve) => server.once('listening', resolve));
   t.after(() => server.close());
@@ -109,11 +126,12 @@ async function startApp(t, overrides = {}, eve = fakeEve) {
         const state = new URL(start.headers.get('location')).searchParams.get('state');
         const res = await send(`/auth/callback?code=${code}&state=${state}`);
         await sync.syncDue();
+        await jobs.sync();
         return res.headers.get('location');
       },
     };
   }
-  return { db, sync, accounts, schedule, progress, browser };
+  return { db, sync, jobs, accounts, schedule, progress, browser };
 }
 
 test('signing in reads all pages of assets and finds the build costs', async (t) => {
@@ -527,4 +545,84 @@ test('pages are told about a slow asset refresh while it runs, with an estimate 
   release();
   await running;
   assert.deepEqual((await pilot.get('/me')).loads, []);
+});
+
+test('active jobs list personal and corporation jobs with their status', async (t) => {
+  const { browser } = await startApp(t);
+  const director = browser();
+  await director.signIn('1-corp');
+  const { rows, problems } = await director.get('/jobs');
+  const byId = Object.fromEntries(rows.map((r) => [r.id, r]));
+  assert.deepEqual(Object.keys(byId), ['1', '2', '11', '12']); // not the delivered one
+  assert.deepEqual([byId[1].name, byId[1].activity, byId[1].status, byId[1].units, byId[1].location],
+    ['Rifter', 'manufacturing', 'active', 3, 'Jita 4-4']);
+  // Its time is up, though EVE still calls it active
+  assert.deepEqual([byId[2].status, byId[2].name, byId[2].hasPage, byId[2].runsPerCopy], ['ready', 'Rifter Blueprint', false, 10]);
+  assert.deepEqual([byId[11].owner, byId[11].activity, byId[11].units, byId[11].installer, byId[11].location],
+    [`corp:${HOME}`, 'reaction', 50_000, 'Member', null]);
+  assert.deepEqual([byId[12].status, byId[12].activity, byId[12].name], ['paused', 'material', 'Rifter Blueprint']);
+  assert.deepEqual(problems, { logins: [], waiting: [], errors: [], reading: [] });
+  assert.deepEqual((await director.get('/jobs?owner=char:1')).rows.map((r) => r.id), [1, 2]);
+});
+
+test('corporation jobs are only for directors and people they approve', async (t) => {
+  const { browser } = await startApp(t);
+  const director = browser(), member = browser();
+  await director.signIn('1-corp');
+  await member.signIn('2-basic');
+  const corp = `/api/jobs?owner=corp:${HOME}`;
+  assert.equal((await member.send(corp)).status, 403);
+  assert.ok((await member.get('/jobs')).rows.every((r) => r.owner === 'char:2'));
+  assert.ok(!(await member.get('/me')).jobsVersion.includes('corp:'));
+  await director.send(`/api/corporations/${HOME}/viewers/2`, { method: 'PUT', body: '{"approved":true}' });
+  assert.equal((await (await member.send(corp)).json()).rows.length, 2);
+});
+
+test('logins from before the app read jobs keep working, and are asked to sign in again', async (t) => {
+  const { browser } = await startApp(t);
+  const director = browser(), member = browser();
+  await director.signIn('1-oldcorp');
+  await member.signIn('2-basic');
+  await director.send(`/api/corporations/${HOME}/viewers/2`, { method: 'PUT', body: '{"approved":true}' });
+  const me = await director.get('/me');
+  assert.ok(me.corporations[0].syncedAt);
+  assert.equal(me.corporations[0].error, null);
+  const { rows, problems } = await director.get('/jobs');
+  assert.deepEqual(rows, []);
+  assert.deepEqual(problems.logins, [{ name: 'Director', expired: false, own: true, corporation: `Corp ${HOME}`, corp: true }]);
+  assert.deepEqual((await member.get('/jobs')).problems.waiting, [`Corp ${HOME}`]);
+
+  await director.signIn('1-corp');
+  assert.equal((await director.get('/jobs')).rows.length, 4);
+  assert.deepEqual((await member.get('/jobs')).problems.waiting, []);
+});
+
+test('a refused job list is explained and the last known jobs stay', async (t) => {
+  const { jobs, browser } = await startApp(t);
+  const director = browser();
+  await director.signIn('1-corp');
+  PEOPLE[1].refused = true;
+  t.after(() => { delete PEOPLE[1].refused; });
+  await jobs.sync();
+  const { rows, problems } = await director.get('/jobs');
+  assert.equal(rows.length, 4);
+  assert.match(problems.errors[0].error, /Factory Manager or Director/);
+  assert.ok(problems.errors[0].readAt);
+});
+
+test('pages only hear about new jobs when something changed, and removing a character removes its jobs', async (t) => {
+  const { db, jobs, browser } = await startApp(t);
+  const pilot = browser();
+  await pilot.signIn('1-basic');
+  await pilot.signIn('2-basic');
+  const version = async () => (await pilot.get('/me')).jobsVersion;
+  const before = await version();
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  await jobs.sync();
+  assert.equal(await version(), before);
+  db.prepare('DELETE FROM jobs WHERE job_id = 1').run();
+  await jobs.sync();
+  assert.notEqual(await version(), before);
+  await pilot.send('/api/characters/2', { method: 'DELETE' });
+  assert.equal(db.prepare("SELECT count(*) AS n FROM jobs WHERE owner = 'char:2'").get().n, 0);
 });

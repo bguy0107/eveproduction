@@ -15,6 +15,14 @@ export const CORPORATION_SCOPES = [
   'esi-characters.read_corporation_roles.v1',
 ];
 
+// Kept apart from the scopes above, because logins from before the app read jobs don't have them.
+export const CHARACTER_JOBS_SCOPE = 'esi-industry.read_character_jobs.v1';
+export const CORPORATION_JOBS_SCOPE = 'esi-industry.read_corporation_jobs.v1';
+
+/** What to ask for when someone signs in. */
+export const loginScopes = (corporation) => [...PERSONAL_SCOPES, CHARACTER_JOBS_SCOPE,
+  ...(corporation ? [...CORPORATION_SCOPES, CORPORATION_JOBS_SCOPE] : [])];
+
 /** EVE no longer accepts this login, so the person has to sign in again. */
 export class LoginExpiredError extends Error {}
 

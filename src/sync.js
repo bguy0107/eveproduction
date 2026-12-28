@@ -1,11 +1,9 @@
 import { transaction } from './db.js';
+import { sharedRuns } from './patience.js';
 
-// Player structures have ids from here up; stations and systems are far below.
-const FIRST_STRUCTURE_ID = 1_000_000_000_000;
 const ROLE_RECHECK_MS = 3600_000;
 const OFFICE = 27; // what a corporation's hangars are in
 const NAMES_PER_REQUEST = 1000;
-const LOCATION_RECHECK_MS = 7 * 24 * 3600_000;
 
 /** Follows containers and ships up to the station or structure they are in. */
 export function rootLocation(asset, byItemId) {
@@ -44,52 +42,14 @@ export function saveAssets(db, owner, assets, blueprints, containerNames = new M
   });
 }
 
-export function createSync({ db, esi, accounts, progress, minIntervalMs, log = console.log }) {
-  const running = new Map();
-  /** Two requests to sync the same thing share one run. */
-  const once = (key, fn) => {
-    if (!running.has(key)) running.set(key, fn().finally(() => running.delete(key)));
-    return running.get(key);
-  };
+export function createSync({ db, esi, accounts, names, progress, minIntervalMs, log = console.log }) {
+  const once = sharedRuns();
   const nextSync = (expires) => Math.max(expires, Date.now() + minIntervalMs);
 
-  async function nameLocations(owner, token) {
-    const ids = db.prepare(`SELECT held.id FROM (
-        SELECT root_location_id AS id FROM assets WHERE owner = ?
-        UNION SELECT root_location_id FROM blueprints WHERE owner = ?) AS held
-      LEFT JOIN locations ON locations.id = held.id
-      WHERE held.id IS NOT NULL AND (locations.id IS NULL OR (locations.name IS NULL AND checked_at < ?))`)
-      .all(owner, owner, Date.now() - LOCATION_RECHECK_MS).map((r) => r.id);
-    const save = db.prepare(`INSERT INTO locations VALUES (?, ?, ?) ON CONFLICT (id) DO UPDATE SET
-      name = excluded.name, checked_at = excluded.checked_at`);
-
-    const fixed = ids.filter((id) => id < FIRST_STRUCTURE_ID);
-    const byId = new Map();
-    if (fixed.length) {
-      try {
-        // One unknown id makes EVE refuse the whole list, so fall back to asking one by one.
-        const { data } = await esi.request('/universe/names', { method: 'POST', body: fixed });
-        for (const n of data) byId.set(n.id, n.name);
-      } catch (err) {
-        if (err.status !== 404) throw err;
-        for (const id of fixed) {
-          await esi.request('/universe/names', { method: 'POST', body: [id] })
-            .then(({ data }) => byId.set(id, data[0]?.name), () => {});
-        }
-      }
-      for (const id of fixed) save.run(id, byId.get(id) ?? null, Date.now());
-    }
-    for (const id of ids.filter((i) => i >= FIRST_STRUCTURE_ID)) {
-      try {
-        const { data } = await esi.request(`/universe/structures/${id}`, { token });
-        save.run(id, data.name, Date.now());
-      } catch (err) {
-        // 403: the character can't dock there. The assets still count, without a name.
-        if (![401, 403, 404].includes(err.status)) throw err;
-        save.run(id, null, Date.now());
-      }
-    }
-  }
+  const nameLocations = (owner, token) => names.locations(
+    db.prepare(`SELECT root_location_id AS id FROM assets WHERE owner = ? AND root_location_id IS NOT NULL
+      UNION SELECT root_location_id FROM blueprints WHERE owner = ? AND root_location_id IS NOT NULL`)
+      .all(owner, owner).map((r) => r.id), token);
 
   /** The names people gave the containers and ships that hold blueprints. */
   async function nameContainers(owner, base, token, assets, blueprints) {

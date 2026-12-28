@@ -79,6 +79,17 @@ CREATE TABLE IF NOT EXISTS blueprints (
   container_id INTEGER, container_type_id INTEGER, container_name TEXT, PRIMARY KEY (owner, item_id));
 CREATE TABLE IF NOT EXISTS locations (
   id INTEGER PRIMARY KEY, name TEXT, checked_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS character_names (
+  id INTEGER PRIMARY KEY, name TEXT, checked_at INTEGER NOT NULL);
+
+-- Their industry jobs that aren't delivered yet
+CREATE TABLE IF NOT EXISTS jobs (
+  owner TEXT NOT NULL, job_id INTEGER NOT NULL, activity_id INTEGER NOT NULL, blueprint_type_id INTEGER NOT NULL,
+  product_type_id INTEGER, runs INTEGER NOT NULL, licensed_runs INTEGER, probability REAL, status TEXT NOT NULL,
+  starts_at INTEGER NOT NULL, ends_at INTEGER NOT NULL, location_id INTEGER NOT NULL, installer_id INTEGER NOT NULL,
+  PRIMARY KEY (owner, job_id));
+-- When each owner's jobs were last read, and last differed from the time before
+CREATE TABLE IF NOT EXISTS job_reads (owner TEXT PRIMARY KEY, read_at INTEGER, changed_at INTEGER, error TEXT);
 `;
 
 /**

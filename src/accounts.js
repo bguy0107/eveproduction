@@ -54,6 +54,8 @@ export function createAccounts({ db, vault, sso, esi, allowedCorporations = [],
   function dropCharacterData(id) {
     db.prepare('DELETE FROM assets WHERE owner = ?').run(`char:${id}`);
     db.prepare('DELETE FROM blueprints WHERE owner = ?').run(`char:${id}`);
+    db.prepare('DELETE FROM jobs WHERE owner = ?').run(`char:${id}`);
+    db.prepare('DELETE FROM job_reads WHERE owner = ?').run(`char:${id}`);
   }
 
   /** Leaving a corporation ends the approval, so rejoining needs a new one. */

@@ -3,6 +3,7 @@ import { JITA_4_4, saveIndustryData, savePrices } from './market.js';
 import { saveHistory } from './history.js';
 import { storeStaticData } from './sde.js';
 import { saveAssets } from './sync.js';
+import { saveJobs } from './jobs.js';
 
 const PILOT = 1;
 const CORPMATE = 2;
@@ -114,6 +115,9 @@ export function seedDemoAccount(db) {
     const place = db.prepare('INSERT OR REPLACE INTO locations VALUES (?, ?, ?)');
     place.run(JITA_4_4, 'Jita IV - Moon 4 - Caldari Navy Assembly Plant', Date.now());
     place.run(AMARR, 'Amarr VIII (Oris) - Emperor Family Academy', Date.now());
+    const person = db.prepare('INSERT OR REPLACE INTO character_names VALUES (?, ?, ?)');
+    person.run(PILOT, 'Sample Pilot', Date.now());
+    person.run(CORPMATE, 'Sample Corpmate', Date.now());
   });
   const known = new Set(db.prepare('SELECT id FROM types').all().map((t) => t.id));
   let itemId = 100;
@@ -134,4 +138,23 @@ export function seedDemoAccount(db) {
     [34, 88_000_000], [35, 21_000_000], [36, 4_100_000], [37, 700_000], [24698, 6, AMARR], [23757, 1], [21025, 12],
     [11545, 4200], [16670, 310_000], [587, 60],
   ]).map(asset), only([[691, -1, 8, 16, AMARR], [24699, -1, 10, 20], [23758, -1, 8, 16], [17322, -1, 10, 20], [46166, -1, 0, 0]]).map(print));
+
+  let jobId = 1;
+  const HOUR = 3600_000;
+  // The sample's own blueprint ids aren't all the real ones.
+  const printFor = db.prepare(`SELECT id FROM blueprint_defs WHERE ? IN (data ->> '$.activities.manufacturing.products[0].typeID',
+    data ->> '$.activities.reaction.products[0].typeID')`);
+  // blueprint, product, activity, runs, hours since it started, hours it takes
+  const job = ([print, product_type_id, activity_id, runs, ago, hours, more = {}]) => ({
+    job_id: jobId++, activity_id, blueprint_type_id: printFor.get(product_type_id)?.id ?? print, product_type_id, runs, status: 'active', installer_id: PILOT, facility_id: JITA_4_4,
+    start_date: new Date(Date.now() - ago * HOUR).toISOString(), end_date: new Date(Date.now() + (hours - ago) * HOUR).toISOString(), ...more,
+  });
+  saveJobs(db, `char:${PILOT}`, only([
+    [691, 587, 1, 30, 20, 50], [691, 11372, 8, 4, 30, 71, { probability: 0.34 }], [691, 691, 5, 10, 9, 8, { licensed_runs: 30 }],
+  ]).map(job));
+  saveJobs(db, `corp:${CORPORATION}`, only([
+    [17322, 11545, 1, 1000, 5, 5.5, { installer_id: CORPMATE }], [46166, 16670, 11, 60, 100, 180, { facility_id: AMARR }],
+    [24699, 24698, 1, 2, 3, 12, { installer_id: CORPMATE }], [17322, 17322, 4, 1, 60, 200, { status: 'paused' }],
+    [23758, 23758, 3, 2, 400, 390, { facility_id: AMARR }],
+  ]).map(job));
 }

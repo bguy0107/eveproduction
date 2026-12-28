@@ -4,7 +4,7 @@ const main = document.querySelector('#main');
 const header = document.querySelector('#header');
 const menu = document.querySelector('#menu');
 
-const MENU_PAGES = { assets: 'Assets', blueprints: 'What to build' };
+const MENU_PAGES = { assets: 'Assets', blueprints: 'What to build', jobs: 'Active Jobs' };
 const BANNER_PAGES = { settings: 'Settings', characters: 'Characters' };
 const PAGES = { ...MENU_PAGES, ...BANNER_PAGES };
 const ITEM_TAB = 'Item Details';
@@ -70,7 +70,7 @@ function showSignIn() {
     h('p', {}, 'See what your assets cost to build, what they sell for in Jita, and what you could build from the materials you already have.'),
     error && h('p', { class: 'bad', role: 'alert' }, error),
     h('a', { class: 'button primary', href: '/auth/login' }, 'Sign in with EVE Online'),
-    h('p', { class: 'quiet small' }, 'You sign in on EVE’s own site. The app can read your assets and blueprints. It can’t change anything in game.')));
+    h('p', { class: 'quiet small' }, 'You sign in on EVE’s own site. The app can read your assets, blueprints and industry jobs. It can’t change anything in game.')));
 }
 
 function drawNavigation(page) {
@@ -126,6 +126,7 @@ function route() {
 async function show() {
   const { page, id, whose } = route();
   const mine = ++opened;
+  tickJobs = null;
   try {
     if (me) drawNavigation(page); // answers the click at once, even if the data takes a moment
     const latest = await api('/me');
@@ -139,7 +140,7 @@ async function show() {
       setTimeout(() => { if (me && !me.ready) show(); }, 10_000);
       return;
     }
-    await { assets: showAssets, blueprints: showBlueprints, settings: showSettings, characters: showCharacters, item: () => showItem(id, whose) }[page]();
+    await { assets: showAssets, blueprints: showBlueprints, settings: showSettings, characters: showCharacters, jobs: showJobs, item: () => showItem(id, whose) }[page]();
     returnToPlace();
   } catch (err) {
     if (me && mine === opened) fill(main, h('div', { class: 'empty', role: 'alert' }, err.message));
@@ -194,8 +195,8 @@ const IDLE_POLL_MS = 60_000;
 const timers = h('div', { class: 'timers' });
 let clock = null; // { page, shown, latest, ahead, prices, assets, loads, askedAt }
 
-/** Tells whether the server has read anything since. */
-const dataVersion = (m) => JSON.stringify([m.pricesAt, [...m.characters, ...m.corporations].map((x) => [x.id, x.syncedAt])]);
+/** Tells whether the server has read anything since that the page shows. */
+const dataVersion = (m, page) => page === 'jobs' ? m.jobsVersion : JSON.stringify([m.pricesAt, [...m.characters, ...m.corporations].map((x) => [x.id, x.syncedAt])]);
 
 /** Turns the waiting times from the server into moments on this computer's clock, which may run ahead or behind. */
 function setClock(m) {
@@ -204,12 +205,13 @@ function setClock(m) {
   clock.prices = at(m.pricesIn);
   clock.assets = [...m.characters, ...m.corporations].map((x) => ({ name: x.name, at: at(x.refreshIn) }));
   clock.loads = m.loads.map((l) => ({ kind: l.kind, at: at(l.msLeft) }));
-  clock.latest = dataVersion(m);
+  clock.jobs = at(m.jobsIn);
+  clock.latest = dataVersion(m, clock.page);
   clock.askedAt = Date.now();
 }
 
 function startTimers(m, page) {
-  clock = { page, shown: dataVersion(m) };
+  clock = { page, shown: dataVersion(m, page) };
   setClock(m);
   drawTimers();
 }
@@ -236,6 +238,7 @@ const priceTimer = timer('Prices refresh');
 const assetTimer = timer('Assets refresh');
 assetTimer.el.tabIndex = 0;
 assetTimer.el.setAttribute('aria-describedby', 'hover-card');
+const jobTimer = timer('Jobs refresh');
 const eveTimer = timer('EVE time');
 const newData = h('button', { class: 'small', onclick: () => show() }, 'Show new data');
 
@@ -280,9 +283,12 @@ function drawTimers() {
   eveTimer.value.textContent = eveClock(Date.now() + clock.ahead);
   if (next) assetTimer.value.textContent = countdown(next.at);
   if (clock.prices !== null) priceTimer.value.textContent = countdown(clock.prices);
+  const jobsAt = clock.page === 'jobs' ? clock.jobs : null;
+  if (jobsAt !== null) jobTimer.value.textContent = countdown(jobsAt);
   const parts = visible([
     // Reloading by itself would lose someone's place in a long table.
     clock.latest !== clock.shown && clock.page !== 'settings' && newData,
+    jobsAt !== null && jobTimer.el,
     next && assetTimer.el,
     clock.prices !== null && priceTimer.el,
     eveTimer.el,
@@ -294,8 +300,9 @@ function drawTimers() {
 setInterval(async () => {
   if (!me || !clock) return;
   drawTimers();
+  tickJobs?.();
   const due = clock.loads.some((l) => l.at === null) ||
-    [clock.prices, nextAssets()[0]?.at, ...clock.loads.map((l) => l.at)].some((at) => at !== null && at !== undefined && at <= Date.now());
+    [clock.prices, clock.page === 'jobs' ? clock.jobs : null, nextAssets()[0]?.at, ...clock.loads.map((l) => l.at)].some((at) => at !== null && at !== undefined && at <= Date.now());
   if (document.hidden || Date.now() - clock.askedAt < (due ? POLL_MS : IDLE_POLL_MS)) return;
   clock.askedAt = Date.now();
   const asked = clock;
@@ -322,7 +329,7 @@ const select = (label, options, value, onchange) => {
   return el;
 };
 
-/** A sortable, filterable table. columns: { key, label, cell(row), value(row) } */
+/** A sortable, filterable table. columns: { key, label, cell(row), value(row) }. rising: starts with the lowest value */
 function table(columns, rows, sort, emptyText) {
   sort.limit ??= PAGE_SIZE; // kept with the sort order, so coming back to a long table finds the same rows
   let current = rows;
@@ -343,7 +350,7 @@ function table(columns, rows, sort, emptyText) {
         const active = c.key === sort.key;
         return h('th', { scope: 'col', class: c.text && 'text', 'aria-sort': active && (sort.down ? 'descending' : 'ascending') },
           h('button', { title: c.help, onclick: () => {
-            sort.down = active ? !sort.down : c.key !== 'name';
+            sort.down = active ? !sort.down : c.key !== 'name' && !c.rising;
             sort.key = c.key;
             draw();
           } }, c.label, active ? (sort.down ? ' ↓' : ' ↑') : ''));
@@ -565,6 +572,114 @@ async function showBlueprints() {
 /** Says so while older history is still being read, because longer periods are missing until then. */
 const archiveNote = (a) => a && a.days < a.wanted * 0.95 && h('p', { class: 'small' },
   `Older market history is still loading${a.oldest ? ` and is complete back to ${a.oldest}` : ''}. Longer time frames appear in the list as their data comes in.`);
+
+// ---- Active jobs ----
+
+const ACTIVITIES = {
+  manufacturing: 'Manufacturing', reaction: 'Reaction', invention: 'Invention', copying: 'Copying',
+  material: 'Material research', time: 'Time research', reverse: 'Reverse engineering', other: 'Other',
+};
+const JOB_STATUSES = { ready: 'Ready to deliver', active: 'Running', paused: 'Paused' };
+
+const jobFilter = { text: '', activity: '', status: '' };
+const jobSort = { key: 'ends', down: false };
+let tickJobs = null; // keeps the time left on the open page current
+
+function jobTimeLeft(ms) {
+  const minutes = Math.ceil(ms / 60_000);
+  const days = Math.floor(minutes / 1440), hours = Math.floor(minutes / 60) % 24;
+  if (days) return `${days} d ${hours} h`;
+  return hours ? `${hours} h ${minutes % 60} min` : `${minutes} min`;
+}
+
+/** Says which logins or refusals keep jobs from showing, and what to do about each. */
+function jobProblems({ logins, waiting, errors, reading }) {
+  const and = (list) => list.filter(Boolean).join(' and ');
+  return [
+    logins.length > 0 && h('section', { class: 'panel' }, h('h2', {}, 'Some jobs need a new EVE sign-in'),
+      logins.map((l) => h('div', { class: 'person' },
+        h('div', {}, h('strong', {}, l.name), h('div', { class: 'small quiet' }, l.expired
+          ? 'The EVE login expired, so new jobs don’t show.'
+          : `Signed in before the app could read jobs. Sign in with this character again to see ${and([l.own && 'its jobs', l.corporation && `those of ${l.corporation}`])}.`)),
+        h('a', { class: 'button end', href: `/auth/login${l.corp ? '?corp=1' : ''}` }, 'Sign in again')))),
+    waiting.length > 0 && h('p', { class: 'small' }, `To show the jobs of ${and(waiting)}, a director has to sign in to this app again.`),
+    errors.map((e) => h('p', { class: 'small bad' }, `Couldn’t read the jobs of ${e.name}: ${e.error.replace(/\.?$/, '.')} ${e.readAt ? `Showing them as of ${time(e.readAt)}.` : ''}`)),
+    reading.length > 0 && h('p', { class: 'small quiet' }, `Reading the jobs of ${and(reading)}. They appear here within a few minutes.`),
+  ];
+}
+
+async function showJobs() {
+  const { rows, problems } = await forThisPage(api(`/jobs?owner=${owner}`));
+  const now = () => Date.now() + clock.ahead;
+  const status = (r) => r.status === 'active' && r.endsAt <= now() ? 'ready' : r.status;
+  const owners = new Map(ownerOptions());
+  const statusCell = (r) => {
+    const s = status(r);
+    const share = Math.min(100, Math.max(0, (now() - r.startsAt) / (r.endsAt - r.startsAt) * 100));
+    return h('div', {}, h('span', { class: `job-status ${s}` }, JOB_STATUSES[s]),
+      s === 'active' && [h('small', { 'data-ends': r.endsAt }, `${jobTimeLeft(r.endsAt - now())} left`),
+        h('progress', { max: 100, value: share, 'aria-label': 'Done so far' })]);
+  };
+  const makes = (r) => r.units !== null ? whole.format(r.units)
+    : r.runsPerCopy ? h('div', {}, `${whole.format(r.runs)} cop${r.runs > 1 ? 'ies' : 'y'}`, h('small', {}, `${whole.format(r.runsPerCopy)} run${r.runsPerCopy > 1 ? 's' : ''} each`))
+      : r.chance ? h('div', {}, 'Blueprint copies', h('small', {}, `${(r.chance * 100).toFixed(1)}% chance per run`)) : '–';
+  const picture = (r) => r.hasPage ? 'icon' : ['copying', 'invention'].includes(r.activity) ? 'bpc' : 'bp';
+  const nameCell = (r) => r.hasPage ? itemCell(r, ACTIVITIES[r.activity])
+    : h('div', { class: 'item' }, icon(r.typeId, picture(r)), h('div', {}, r.name, h('small', {}, ACTIVITIES[r.activity])));
+  const columns = [
+    { key: 'name', label: 'Item', value: (r) => r.name, cell: nameCell },
+    { key: 'status', label: 'Status', text: true, rising: true, value: (r) => Object.keys(JOB_STATUSES).indexOf(status(r)), cell: statusCell },
+    { key: 'ends', label: 'Finishes', help: 'EVE time', rising: true, value: (r) => r.status === 'paused' ? null : r.endsAt,
+      cell: (r) => r.status === 'paused' ? h('span', { class: 'quiet', title: 'Not known until the facility is back online' }, '–')
+        : h('div', {}, eveClock(r.endsAt), h('small', {}, new Date(r.endsAt).toISOString().slice(0, 10))) },
+    { key: 'runs', label: 'Runs', value: (r) => r.runs, cell: (r) => whole.format(r.runs) },
+    { key: 'units', label: 'Makes', value: (r) => r.units, cell: makes },
+    { key: 'location', label: 'Location', text: true, value: (r) => r.location,
+      cell: (r) => h('div', { class: 'place', title: r.location }, r.location ?? 'Unknown location') },
+    { key: 'owner', label: 'For', help: 'The character or corporation the job belongs to', text: true, value: (r) => owners.get(r.owner),
+      cell: (r) => h('div', {}, owners.get(r.owner)?.replace(' (corporation)', ''), r.owner.startsWith('corp:') && h('small', {}, `Started by ${r.installer ?? 'someone unknown'}`)) },
+  ];
+  const matches = () => rows.filter((r) => (!jobFilter.activity || r.activity === jobFilter.activity) &&
+    (!jobFilter.status || status(r) === jobFilter.status) &&
+    `${r.name} ${r.location ?? ''} ${r.installer ?? ''}`.toLowerCase().includes(jobFilter.text.toLowerCase()));
+  const grid = table(columns, matches(), jobSort, rows.length ? 'Nothing matches these filters.' : 'No active jobs.');
+  const total = h('p', { class: 'total', role: 'status' });
+  const readyOnes = () => rows.filter((r) => status(r) === 'ready').length;
+  let ready;
+  const drawTotal = () => {
+    ready = readyOnes();
+    const shown = matches();
+    fill(total, visible(Object.entries(JOB_STATUSES).map(([key, label]) => {
+      const n = shown.filter((r) => status(r) === key).length;
+      return n > 0 && h('span', {}, h('strong', {}, whole.format(n)), ` ${label.toLowerCase()}`);
+    })).flatMap((part, i) => i ? [', ', part] : [part]));
+  };
+  const refilter = () => { grid.filter(matches()); drawTotal(); };
+  drawTotal();
+
+  fill(main,
+    h('h1', {}, 'Active Jobs'),
+    h('p', { class: 'quiet' }, 'Industry jobs that are running, paused, or done and waiting to be delivered in game.'),
+    problems && jobProblems(problems),
+    h('div', { class: 'filters' },
+      h('input', { type: 'search', placeholder: 'Search items, locations or people', 'aria-label': 'Search items, locations or people', value: jobFilter.text,
+        oninput: (e) => { jobFilter.text = e.target.value; refilter(); } }),
+      select('Whose jobs', ownerOptions(), owner, (v) => { owner = v; assetFilter.location = ''; show(); }),
+      select('Activity', [['', 'All activities'], ...Object.entries(ACTIVITIES).filter(([key]) => key === jobFilter.activity || rows.some((r) => r.activity === key))], jobFilter.activity,
+        (v) => { jobFilter.activity = v; refilter(); }),
+      select('Status', [['', 'Any status'], ...Object.entries(JOB_STATUSES)], jobFilter.status, (v) => { jobFilter.status = v; refilter(); })),
+    total, grid.box,
+    !me.corporations.length && h('p', { class: 'quiet small' }, 'Corporation jobs show here once a Director or the CEO connects the corporation, or a director approves you. ', h('a', { href: '#characters' }, 'Go to Characters')));
+
+  tickJobs = () => {
+    // A job finished: its status, the counts and maybe the filters change.
+    if (readyOnes() !== ready) return refilter();
+    for (const el of grid.box.querySelectorAll('[data-ends]')) {
+      const text = `${jobTimeLeft(el.dataset.ends - now())} left`;
+      if (el.textContent !== text) el.textContent = text;
+    }
+  };
+}
 
 // ---- Item page ----
 
@@ -814,7 +929,7 @@ async function showCharacters() {
 
   fill(main, 
     h('h1', {}, 'Characters'),
-    h('p', { class: 'quiet' }, 'Assets are read about once an hour, which is as often as EVE updates them.'),
+    h('p', { class: 'quiet' }, 'Assets are read about once an hour, which is as often as EVE updates them. Industry jobs are read every 5 minutes.'),
     h('section', { class: 'panel' }, h('h2', {}, 'Your characters'),
       me.characters.map((c) => h('div', { class: 'person' },
         !me.demo && h('img', { src: `https://images.evetech.net/characters/${c.id}/portrait?size=64`, alt: '' }),
@@ -831,11 +946,11 @@ async function showCharacters() {
         }) }, 'Remove'))),
       !me.demo && h('div', { class: 'actions' },
         h('a', { class: 'button', href: '/auth/login' }, 'Add a character'),
-        h('a', { class: 'button', href: '/auth/login?corp=1' }, 'Connect corporation assets'),
+        h('a', { class: 'button', href: '/auth/login?corp=1' }, 'Connect corporation assets and jobs'),
         h('button', { onclick: act(() => api('/sync', { method: 'POST' })) }, 'Check for updates'))),
     me.corporations.map((corp) => h('section', { class: 'panel' }, h('h2', {}, corp.name), state(corp),
       corp.members ? [
-        h('p', {}, 'Choose who can see this corporation’s assets and blueprints. Directors who connect it always can. A corpmate shows up here after signing in once.'),
+        h('p', {}, 'Choose who can see this corporation’s assets, blueprints and jobs. Directors who connect it always can. A corpmate shows up here after signing in once.'),
         corp.members.map((m) => h('div', { class: 'person' }, h('label', { class: 'check' },
           h('input', { type: 'checkbox', checked: Boolean(m.director || m.approved), disabled: Boolean(m.director),
             onchange: act(() => api(`/corporations/${corp.id}/viewers/${m.id}`, { method: 'PUT', body: JSON.stringify({ approved: !m.approved }) })) }),

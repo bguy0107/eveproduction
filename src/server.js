@@ -10,7 +10,8 @@ import {
 } from './history.js';
 import { JITA_DAYS, jitaItem } from './jita-history.js';
 import { NotAllowedError } from './accounts.js';
-import { CORPORATION_SCOPES, PERSONAL_SCOPES } from './sso.js';
+import { loginScopes } from './sso.js';
+import { jobProblems, jobRows, jobsVersion } from './jobs.js';
 
 const SESSION_COOKIE = 'session';
 const STATE_COOKIE = 'login_state';
@@ -18,6 +19,7 @@ const STATE_COOKIE = 'login_state';
 // The background jobs whose next run the pages count down to
 export const PRICE_JOB = 'Jita price update';
 export const ASSET_JOB = 'Asset sync';
+export const INDUSTRY_JOB = 'Industry job sync';
 
 const cookie = (req, name) => {
   for (const part of (req.headers.cookie ?? '').split(';')) {
@@ -31,7 +33,7 @@ class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
-export function createServer({ db, config, sso, accounts, sync, history, schedule, progress, getStaticData }) {
+export function createServer({ db, config, sso, accounts, sync, jobs, history, schedule, progress, getStaticData }) {
   const app = express();
   app.disable('x-powered-by');
   const cookieOptions = {
@@ -50,6 +52,12 @@ export function createServer({ db, config, sso, accounts, sync, history, schedul
   app.use(express.static(path.join(ROOT, 'public')));
   app.use(express.json({ limit: '20kb' }));
 
+  /** Reads what is due for one person. Jobs come second, because reading assets finds out who is a director. */
+  async function readAll(userId) {
+    await sync.syncDue(userId);
+    await jobs.sync(userId);
+  }
+
   app.get('/healthz', (req, res) => res.send('ok'));
 
   // ---- Signing in ----
@@ -64,8 +72,7 @@ export function createServer({ db, config, sso, accounts, sync, history, schedul
       const user = accounts.sessionUser(cookie(req, SESSION_COOKIE));
       const corp = req.query.corp === '1';
       const state = accounts.createState({ linkUserId: user?.id ?? null, corp });
-      const scopes = corp ? [...PERSONAL_SCOPES, ...CORPORATION_SCOPES] : PERSONAL_SCOPES;
-      const url = await sso.authorizeUrl(state, scopes);
+      const url = await sso.authorizeUrl(state, loginScopes(corp));
       res.cookie(STATE_COOKIE, state, { ...cookieOptions, maxAge: 10 * 60_000 }).redirect(url);
     });
 
@@ -83,7 +90,7 @@ export function createServer({ db, config, sso, accounts, sync, history, schedul
         const { id, maxAge } = accounts.createSession(userId);
         if (current) accounts.endSession(cookie(req, SESSION_COOKIE));
         res.cookie(SESSION_COOKIE, id, { ...cookieOptions, maxAge });
-        sync.syncDue(userId).catch((err) => console.error('Sync failed:', err.message));
+        readAll(userId).catch((err) => console.error('Sync failed:', err.message));
         res.redirect(saved.corp || link ? '/#characters' : '/');
       } catch (err) {
         console.error('Sign-in failed:', err.message);
@@ -131,13 +138,16 @@ export function createServer({ db, config, sso, accounts, sync, history, schedul
     try { return readSettings(JSON.parse(user.settings), systems); } catch { return readSettings(); }
   };
 
+  const visibleOwners = (userId) => [
+    ...accounts.userCharacters(userId).map((c) => `char:${c.id}`),
+    ...accounts.visibleCorporations(userId).map((c) => `corp:${c.id}`)];
+
   /** Turns ?owner= into the owners it covers, refusing any this user may not see. */
   function ownersFor(req) {
-    const characters = accounts.userCharacters(req.user.id).map((c) => `char:${c.id}`);
-    const corporations = accounts.visibleCorporations(req.user.id).map((c) => `corp:${c.id}`);
+    const visible = visibleOwners(req.user.id);
     const owner = req.query.owner || 'all';
-    if (owner === 'all') return [...characters, ...corporations];
-    if (![...characters, ...corporations].includes(owner)) throw new HttpError(403, 'You can’t see those assets.');
+    if (owner === 'all') return visible;
+    if (!visible.includes(owner)) throw new HttpError(403, 'You can’t see what they own.');
     return [owner];
   }
 
@@ -170,6 +180,8 @@ export function createServer({ db, config, sso, accounts, sync, history, schedul
       sampleMarket: getMeta(db, 'sample_market') === '1',
       pricesAt: Number(getMeta(db, 'prices_at')) || null,
       pricesIn: schedule.msUntil(PRICE_JOB),
+      jobsIn: schedule.msUntil(INDUSTRY_JOB),
+      jobsVersion: jobsVersion(db, visibleOwners(req.user.id)),
       loads: progress.current(),
       ready: Boolean(getStaticData()?.types.size && getMeta(db, 'prices_at') && getMeta(db, 'industry_at')),
       characters: accounts.userCharacters(req.user.id).map((c) => ({
@@ -221,6 +233,13 @@ export function createServer({ db, config, sso, accounts, sync, history, schedul
       ...span,
       rows: blueprintRows(data, calculator, owned, holdings.assets, holdings.blueprints,
         compare(db, products, span.period, Date.now())),
+    });
+  });
+
+  api.get('/jobs', (req, res) => {
+    res.json({
+      rows: jobRows(db, staticData(), ownersFor(req), Date.now()),
+      problems: config.demo ? null : jobProblems(db, accounts, req.user.id),
     });
   });
 
@@ -298,7 +317,7 @@ export function createServer({ db, config, sso, accounts, sync, history, schedul
   });
 
   api.post('/sync', async (req, res) => {
-    if (!config.demo) await sync.syncDue(req.user.id);
+    if (!config.demo) await readAll(req.user.id);
     res.json({ ok: true });
   });
 
