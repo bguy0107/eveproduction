@@ -1,4 +1,5 @@
 import express from 'express';
+import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
@@ -72,7 +73,10 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     });
     next();
   });
-  app.use(express.static(path.join(ROOT, 'public')));
+  const pages = path.join(ROOT, 'public');
+  app.use(express.static(pages));
+  // Changes with an update, so tabs that were open meanwhile can tell that they run the old pages.
+  const pagesVersion = sha256(readdirSync(pages).sort().map((file) => readFileSync(path.join(pages, file), 'utf8')).join('\n'));
   app.use('/api/courier', express.json({ limit: '200kb' })); // a full freighter is a long list
   app.use(express.json({ limit: '20kb' }));
 
@@ -215,6 +219,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     const ordersVersion = sha256(JSON.stringify(compared.map((o) => [o.id, o.state, o.price, o.left, o.rival, o.ahead, o.also])));
     res.json({
       now: Date.now(),
+      pagesVersion,
       demo: config.demo,
       sampleMarket: getMeta(db, 'sample_market') === '1',
       pricesAt: Number(getMeta(db, 'prices_at')) || null,

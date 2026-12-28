@@ -326,6 +326,15 @@ test('the Margin Finder warns when building costs less than the highest buy orde
   assert.equal(await buildAt(buildCost * 2), null);
 });
 
+test('open tabs can tell which version of the pages the server has', async (t) => {
+  const { browser } = await startApp(t);
+  const pilot = browser();
+  await pilot.signIn('1-basic');
+  const { pagesVersion } = await pilot.get('/me');
+  assert.ok(pagesVersion);
+  assert.equal((await pilot.get('/me')).pagesVersion, pagesVersion);
+});
+
 test('the size of the ten highest buy orders in Jita 4-4 leaves out the largest', async (t) => {
   let down = false, listed;
   const order = (order_id, price, volume_remain, more = {}) => ({ order_id, price, volume_remain, location_id: STATION, is_buy_order: true, min_volume: 1, ...more });

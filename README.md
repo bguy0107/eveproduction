@@ -149,7 +149,8 @@ The app asks for them at every sign-in, and EVE refuses a sign-in that asks for 
 the update, each character has to sign in once more, just once for all of them. The new pages say which, and so does the button. Until then everything else keeps working.
 
 Update with `git pull`, then the same `docker compose` command with `up -d --build`. Your data is in a Docker volume
-and stays. New settings have defaults, so your `.env` keeps working.
+and stays. New settings have defaults, so your `.env` keeps working. Tabs that were open during the update ask to be
+reloaded within about a minute.
 
 An update can add to the market history it keeps, and then loads the older files again. See [how long that takes](#the-first-load-takes-a-while).
 

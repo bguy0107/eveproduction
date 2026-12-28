@@ -80,7 +80,7 @@ function drawNavigation(page) {
   const links = (pages) => Object.entries(pages).map(([key, label]) =>
     h('a', { href: `#${key}`, 'aria-current': key === page && 'page' }, label, bubbles[key]));
   fill(menu, links(MENU_PAGES));
-  fill(header, loadWarning,
+  fill(header, updateNotice, loadWarning,
     h('div', { class: 'bar' },
       h('span', { class: 'brand' }, 'EVE Production Manager'),
       h('nav', { 'aria-label': 'Setup' }, links(BANNER_PAGES)),
@@ -312,6 +312,8 @@ const dataVersion = (m, page) => READ_FOR[page] ? m[`${READ_FOR[page]}Version`] 
 
 /** Turns the waiting times from the server into moments on this computer's clock, which may run ahead or behind. */
 function setClock(m) {
+  startedWith ??= m.pagesVersion;
+  updateNotice.hidden = m.pagesVersion === startedWith;
   clock.ahead = m.now - Date.now();
   const at = (ms) => ms === null ? null : Date.now() + ms;
   clock.prices = at(m.pricesIn);
@@ -364,6 +366,11 @@ const LOADS = {
   assets: 'Refreshing assets',
   prices: 'Refreshing Jita prices',
 };
+/** Shown in a tab that was open while the server was updated. Its old code may not understand the new server's answers. */
+const updateNotice = h('div', { class: 'warning update', hidden: true, role: 'status' }, h('strong', {}, 'The app was updated'), 'This tab still runs the old version, so some things may not work.',
+  h('button', { type: 'button', onclick: () => location.reload() }, 'Reload'));
+let startedWith = null; // the version of the pages this tab runs
+
 const loadTimes = h('ul');
 const loadWarning = h('div', { class: 'warning', hidden: true },
   h('strong', { role: 'status' }), loadTimes);
