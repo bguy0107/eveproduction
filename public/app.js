@@ -699,19 +699,42 @@ async function showJobs() {
       return n > 0 && h('span', {}, h('strong', {}, whole.format(n)), ` ${label.toLowerCase()}`);
     })).flatMap((part, i) => i ? [', ', part] : [part]));
   };
-  const refilter = () => { grid.filter(matches()); drawTotal(); };
+
+  // Everyday kinds always have a place, so the tiles don't move around as jobs come and go.
+  const offered = Object.entries(ACTIVITIES).filter(([key]) => !RARE_ACTIVITIES.includes(key) || key === jobFilter.activity || rows.some((r) => r.activity === key));
+  const activitySelect = select('Activity', [['', 'All activities'], ...offered], jobFilter.activity, (v) => { jobFilter.activity = v; refilter(); });
+  // One tile per activity, counting every job of the chosen owner whatever the other filters say
+  const tiles = [['', 'All activities'], ...offered].map(([key, label]) => {
+    const count = h('strong'), rest = h('small');
+    const el = h('button', { class: 'tile', type: 'button', onclick: () => {
+      jobFilter.activity = key && jobFilter.activity !== key ? key : '';
+      activitySelect.value = jobFilter.activity;
+      refilter();
+    } }, h('span', {}, label), count, rest);
+    return { el, draw() {
+      const n = { active: 0, ready: 0, paused: 0 };
+      for (const r of rows) if (!key || r.activity === key) n[status(r)]++;
+      fill(count, whole.format(n.active), h('span', {}, ' running'));
+      fill(rest, [n.ready && `${whole.format(n.ready)} ready`, n.paused && `${whole.format(n.paused)} paused`].filter(Boolean).join(', '));
+      el.classList.toggle('none', !n.active);
+      el.setAttribute('aria-pressed', jobFilter.activity === key);
+    } };
+  });
+  const drawTiles = () => { for (const t of tiles) t.draw(); };
+  const refilter = () => { grid.filter(matches()); drawTotal(); drawTiles(); };
   drawTotal();
+  drawTiles();
 
   fill(main,
     h('h1', {}, 'Jobs'),
     h('p', { class: 'quiet' }, 'Industry jobs that are running, paused, or done and waiting to be delivered in game.'),
     problems && readProblems(problems, 'jobs'),
+    h('div', { class: 'tiles', role: 'group', 'aria-label': 'Running jobs by activity' }, tiles.map((t) => t.el)),
     h('div', { class: 'filters' },
       h('input', { type: 'search', placeholder: 'Search items, locations or people', 'aria-label': 'Search items, locations or people', value: jobFilter.text,
         oninput: (e) => { jobFilter.text = e.target.value; refilter(); } }),
       select('Whose jobs', ownerOptions(), owner, (v) => { owner = v; assetFilter.location = ''; show(); }),
-      select('Activity', [['', 'All activities'], ...Object.entries(ACTIVITIES).filter(([key]) => !RARE_ACTIVITIES.includes(key) || key === jobFilter.activity || rows.some((r) => r.activity === key))], jobFilter.activity,
-        (v) => { jobFilter.activity = v; refilter(); }),
+      activitySelect,
       select('Status', [['', 'Any status'], ...Object.entries(JOB_STATUSES)], jobFilter.status, (v) => { jobFilter.status = v; refilter(); })),
     total, grid.box,
     !me.corporations.length && h('p', { class: 'quiet small' }, 'Corporation jobs show here once a Director or the CEO connects the corporation, or a director approves you. ', h('a', { href: '#characters' }, 'Go to Characters')));
