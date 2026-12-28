@@ -24,6 +24,19 @@ test('the time left follows the recent pace of a load that slows down', () => {
   assert.deepEqual(progress.current(), []);
 });
 
+test('steps that finish in batches of ten give a steady estimate, once there are enough of them', () => {
+  const { clock, progress } = setUp();
+  const load = progress.start('history');
+  const estimates = [];
+  for (let n = 1; n <= 300; n++) {
+    clock.at += n % 10 ? 1000 : 21_000; // 3 seconds each on average
+    load.step(1000 - n);
+    if (n === 20) assert.equal(progress.current()[0].msLeft, null);
+    if (n > 101) estimates.push(progress.current()[0].msLeft / (1000 - n));
+  }
+  assert.ok(estimates.every((ms) => ms === 3000));
+});
+
 test('a load without steps is estimated from how long its parts took last time', () => {
   const { clock, progress } = setUp();
   progress.took('char:1', 8000);

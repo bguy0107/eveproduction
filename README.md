@@ -11,8 +11,8 @@ each item costs to build, and compares that with current Jita 4-4 prices.
 - **Settings**: each person picks their own price basis, build system, structure, rigs and taxes.
 - **Characters**: add alts, connect corporation assets, and choose which corpmates can see them.
 
-While older market history, assets or prices load, a warning at the top says the app may be slow and about how long it
-will take. Loads that take under 10 seconds don't show one.
+While assets or prices load, a warning at the top says the app may be slow and about how long it will take. While older
+market history loads, it says longer time frames may be missing. Loads that take under 10 seconds don't show one.
 
 It runs in Docker. You need Docker with the Compose plugin, version 2.24 or newer.
 

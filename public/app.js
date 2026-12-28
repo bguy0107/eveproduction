@@ -217,7 +217,9 @@ function drawWarning() {
   loadWarning.dataset.shown = lines.join();
   loadWarning.hidden = !lines.length;
   // Changing this is what makes screen readers speak, so it stays the same while a load runs.
-  const title = lines.length ? 'The app may be slow while data loads' : '';
+  // Loading history doesn't slow the pages, but longer time frames need it.
+  const title = !lines.length ? '' : clock.loads.some((l) => l.kind !== 'history')
+    ? 'The app may be slow while data loads' : 'Longer time frames may be missing for now';
   if (loadWarning.firstChild.textContent !== title) loadWarning.firstChild.textContent = title;
   fill(loadTimes, lines.map((line) => h('li', {}, line)));
 }

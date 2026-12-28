@@ -3,10 +3,11 @@ import { getMeta, setMeta } from './db.js';
 // Loads shorter than this are over before a warning could be read.
 const WORTH_TELLING_MS = 10_000;
 // The time left follows the pace of this many latest steps, because long loads slow down as they go.
-const RECENT_STEPS = 50;
-const MIN_STEPS = 3;
+// Older history is saved ten days at a time, so one step in ten is slow. Counting whole tens keeps the pace steady.
+const RECENT_STEPS = 101;
+const MIN_STEPS = 21;
 
-/** Follows the loads that can slow the app down, and estimates when each will be done. */
+/** Follows the loads people should know about, and estimates when each will be done. */
 export function createProgress({ db, now = Date.now }) {
   const running = new Set();
   const lastTook = (name) => Number(getMeta(db, `took:${name}`)) || null;
