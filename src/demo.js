@@ -4,10 +4,13 @@ import { saveHistory } from './history.js';
 import { storeStaticData } from './sde.js';
 import { saveAssets } from './sync.js';
 import { saveJobs } from './jobs.js';
+import { saveContractBids, saveContractItems, saveContracts } from './contracts.js';
 
 const PILOT = 1;
 const CORPMATE = 2;
 const CORPORATION = 3;
+const TRADER = 4;
+const HAULER = 5;
 const AMARR = 60008494;
 
 const mineral = (typeID, name) => ({ typeID, name: { en: name }, groupID: 18, published: true, marketGroupID: 1, packagedVolume: 0.01 });
@@ -118,6 +121,9 @@ export function seedDemoAccount(db) {
     const person = db.prepare('INSERT OR REPLACE INTO character_names VALUES (?, ?, ?)');
     person.run(PILOT, 'Sample Pilot', Date.now());
     person.run(CORPMATE, 'Sample Corpmate', Date.now());
+    person.run(CORPORATION, 'Sample Industries', Date.now());
+    person.run(TRADER, 'Sample Trader', Date.now());
+    person.run(HAULER, 'Sample Hauler', Date.now());
   });
   const known = new Set(db.prepare('SELECT id FROM types').all().map((t) => t.id));
   let itemId = 100;
@@ -157,4 +163,37 @@ export function seedDemoAccount(db) {
     [24699, 24698, 1, 2, 3, 12, { installer_id: CORPMATE }], [17322, 17322, 4, 1, 60, 200, { status: 'paused' }],
     [23758, 23758, 3, 2, 400, 390, { facility_id: AMARR }],
   ]).map(job));
+
+  const DAY = 24 * HOUR;
+  const at = (days) => new Date(Date.now() + days * DAY).toISOString();
+  let contractId = 1;
+  /** days ago it was issued, days until it expires, items as [type, quantity, raw quantity, asked for] */
+  const contract = (type, status, ago, left, items, more = {}) => {
+    const contract_id = contractId++;
+    return { items: items.filter(([id]) => known.has(id)), contract: {
+      contract_id, type, status, availability: 'personal', title: '', for_corporation: false, issuer_id: PILOT, issuer_corporation_id: CORPORATION,
+      assignee_id: 0, acceptor_id: 0, start_location_id: JITA_4_4, end_location_id: JITA_4_4, price: 0, reward: 0, collateral: 0, volume: 0,
+      date_issued: at(-ago), date_expired: at(left), ...more } };
+  };
+  const own = [
+    contract('item_exchange', 'outstanding', 1.2, 12.8, [[587, 10], [34, 500_000]], { availability: 'public', price: 9_800_000, volume: 30_000, title: 'Rifters and minerals' }),
+    contract('item_exchange', 'outstanding', 0.3, 6.7, [[11371, 2]], { issuer_id: TRADER, issuer_corporation_id: TRADER, assignee_id: PILOT, price: 61_000_000, volume: 5000 }),
+    contract('auction', 'outstanding', 2, 5, [[691, 1, -1]], { availability: 'public', price: 5_000_000, buyout: 25_000_000, volume: 0.01 }),
+    contract('courier', 'in_progress', 2.5, 11.5, [[587, 5]], { assignee_id: HAULER, acceptor_id: HAULER, end_location_id: AMARR, reward: 4_500_000, collateral: 4_000_000, volume: 12_500, days_to_complete: 3, date_accepted: at(-2.2) }),
+    contract('item_exchange', 'finished', 9, 5, [[691, 3, -2]], { assignee_id: CORPMATE, acceptor_id: CORPMATE, price: 1_500_000, volume: 0.03, date_accepted: at(-8), date_completed: at(-8) }),
+    contract('item_exchange', 'outstanding', 15, -1, [[20172, 60, null, true]], { availability: 'public', reward: 5_200_000, title: 'Buying datacores' }),
+  ];
+  const corporation = [
+    contract('courier', 'in_progress', 6, 8, [[34, 20_000_000], [35, 4_000_000]], { for_corporation: true, assignee_id: HAULER, acceptor_id: HAULER, start_location_id: AMARR, reward: 38_000_000, collateral: 160_000_000, volume: 240_000, days_to_complete: 3, date_accepted: at(-4) }),
+    contract('item_exchange', 'outstanding', 0.5, 27.5, [[11545, 1200]], { for_corporation: true, issuer_id: CORPMATE, assignee_id: TRADER, price: 49_000_000, volume: 1200 }),
+    contract('item_exchange', 'cancelled', 12, 2, [[16670, 50_000]], { for_corporation: true, availability: 'public', price: 25_000_000, volume: 500, date_completed: at(-11) }),
+  ];
+  saveContracts(db, `char:${PILOT}`, own.map((c) => c.contract));
+  saveContracts(db, `corp:${CORPORATION}`, corporation.map((c) => c.contract));
+  for (const { contract: c, items } of [...own, ...corporation]) {
+    saveContractItems(db, c.contract_id, items.map(([type_id, quantity, raw_quantity, wanted], i) =>
+      ({ record_id: i + 1, type_id, quantity, raw_quantity, is_included: !wanted })));
+  }
+  saveContractBids(db, own[2].contract.contract_id, [[1, CORPMATE, 5_000_000, -1.5], [2, TRADER, 7_500_000, -0.4]]
+    .map(([bid_id, bidder_id, amount, days]) => ({ bid_id, bidder_id, amount, date_bid: at(days) })));
 }

@@ -11,7 +11,9 @@ import {
 import { JITA_DAYS, jitaItem } from './jita-history.js';
 import { NotAllowedError } from './accounts.js';
 import { loginScopes } from './sso.js';
-import { jobProblems, jobRows, jobsVersion, jobWaits } from './jobs.js';
+import { JOBS, jobRows, jobWaits } from './jobs.js';
+import { contractDetails, contractRows, CONTRACTS } from './contracts.js';
+import { readProblems, readsVersion } from './reads.js';
 
 const SESSION_COOKIE = 'session';
 const STATE_COOKIE = 'login_state';
@@ -20,6 +22,7 @@ const STATE_COOKIE = 'login_state';
 export const PRICE_JOB = 'Jita price update';
 export const ASSET_JOB = 'Asset sync';
 export const INDUSTRY_JOB = 'Industry job sync';
+export const CONTRACT_JOB = 'Contract sync';
 
 const cookie = (req, name) => {
   for (const part of (req.headers.cookie ?? '').split(';')) {
@@ -33,7 +36,7 @@ class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
-export function createServer({ db, config, sso, accounts, sync, jobs, history, schedule, progress, getStaticData }) {
+export function createServer({ db, config, sso, accounts, sync, jobs, contracts, history, schedule, progress, getStaticData }) {
   const app = express();
   app.disable('x-powered-by');
   const cookieOptions = {
@@ -52,10 +55,11 @@ export function createServer({ db, config, sso, accounts, sync, jobs, history, s
   app.use(express.static(path.join(ROOT, 'public')));
   app.use(express.json({ limit: '20kb' }));
 
-  /** Reads what is due for one person. Jobs come second, because reading assets finds out who is a director. */
+  /** Reads what is due for one person. Assets come first, because reading assets finds out who is a director. */
   async function readAll(userId) {
     await sync.syncDue(userId);
     await jobs.sync(userId);
+    await contracts.sync(userId);
   }
 
   app.get('/healthz', (req, res) => res.send('ok'));
@@ -182,7 +186,9 @@ export function createServer({ db, config, sso, accounts, sync, jobs, history, s
       pricesIn: schedule.msUntil(PRICE_JOB),
       jobsIn: schedule.msUntil(INDUSTRY_JOB),
       jobWaits: jobWaits(db, visibleOwners(req.user.id), Date.now()),
-      jobsVersion: jobsVersion(db, visibleOwners(req.user.id)),
+      jobsVersion: readsVersion(db, JOBS, visibleOwners(req.user.id)),
+      contractsIn: schedule.msUntil(CONTRACT_JOB),
+      contractsVersion: readsVersion(db, CONTRACTS, visibleOwners(req.user.id)),
       loads: progress.current(),
       ready: Boolean(getStaticData()?.types.size && getMeta(db, 'prices_at') && getMeta(db, 'industry_at')),
       characters: accounts.userCharacters(req.user.id).map((c) => ({
@@ -240,8 +246,23 @@ export function createServer({ db, config, sso, accounts, sync, jobs, history, s
   api.get('/jobs', (req, res) => {
     res.json({
       rows: jobRows(db, staticData(), ownersFor(req), Date.now()),
-      problems: config.demo ? null : jobProblems(db, accounts, req.user.id),
+      problems: config.demo ? null : readProblems(db, JOBS, accounts, req.user.id),
     });
+  });
+
+  api.get('/contracts', (req, res) => {
+    const { data, calculator } = context(req);
+    res.json({
+      rows: contractRows(db, data, ownersFor(req), calculator.jitaPrice),
+      problems: config.demo ? null : readProblems(db, CONTRACTS, accounts, req.user.id),
+    });
+  });
+
+  api.get('/contracts/:id', (req, res) => {
+    const { data, calculator } = context(req);
+    const contract = contractDetails(db, data, visibleOwners(req.user.id), Number(req.params.id), calculator.jitaPrice);
+    if (!contract) throw new HttpError(404, 'You can’t see this contract, or EVE no longer lists it.');
+    res.json(contract);
   });
 
   api.get('/items/:typeId', (req, res) => {

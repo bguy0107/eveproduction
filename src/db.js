@@ -79,6 +79,7 @@ CREATE TABLE IF NOT EXISTS blueprints (
   container_id INTEGER, container_type_id INTEGER, container_name TEXT, PRIMARY KEY (owner, item_id));
 CREATE TABLE IF NOT EXISTS locations (
   id INTEGER PRIMARY KEY, name TEXT, checked_at INTEGER NOT NULL);
+-- Corporations and alliances too
 CREATE TABLE IF NOT EXISTS character_names (
   id INTEGER PRIMARY KEY, name TEXT, checked_at INTEGER NOT NULL);
 
@@ -90,6 +91,21 @@ CREATE TABLE IF NOT EXISTS jobs (
   PRIMARY KEY (owner, job_id));
 -- When each owner's jobs were last read, and last differed from the time before
 CREATE TABLE IF NOT EXISTS job_reads (owner TEXT PRIMARY KEY, read_at INTEGER, changed_at INTEGER, error TEXT);
+
+-- Their contracts, as EVE describes them. The items and bids belong to the contract, whoever it was read for.
+CREATE TABLE IF NOT EXISTS contracts (
+  owner TEXT NOT NULL, contract_id INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY (owner, contract_id));
+-- When the items and bids were read. items_known is 0 when EVE wouldn't say what is in it.
+CREATE TABLE IF NOT EXISTS contract_details (
+  contract_id INTEGER PRIMARY KEY, items_at INTEGER, items_known INTEGER NOT NULL, bids_at INTEGER);
+-- included is 0 for items the issuer asks for. raw_quantity is -1 for a blueprint original and -2 for a copy.
+CREATE TABLE IF NOT EXISTS contract_items (
+  contract_id INTEGER NOT NULL, record_id INTEGER NOT NULL, type_id INTEGER NOT NULL, quantity INTEGER NOT NULL,
+  included INTEGER NOT NULL, raw_quantity INTEGER, PRIMARY KEY (contract_id, record_id));
+CREATE TABLE IF NOT EXISTS contract_bids (
+  contract_id INTEGER NOT NULL, bid_id INTEGER NOT NULL, bidder_id INTEGER NOT NULL, amount REAL NOT NULL,
+  placed_at INTEGER NOT NULL, PRIMARY KEY (contract_id, bid_id));
+CREATE TABLE IF NOT EXISTS contract_reads (owner TEXT PRIMARY KEY, read_at INTEGER, changed_at INTEGER, error TEXT);
 `;
 
 /**

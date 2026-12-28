@@ -1,5 +1,6 @@
 // Player structures have ids from here up; stations and systems are far below.
 const FIRST_STRUCTURE_ID = 1_000_000_000_000;
+const NAMES_PER_REQUEST = 1000;
 const RECHECK_MS = 7 * 24 * 3600_000;
 
 /** Looks up the names of places and characters once, and remembers them. */
@@ -13,24 +14,31 @@ export function createNames({ db, esi }) {
   const save = (table, id, name) => db.prepare(`INSERT INTO ${table} VALUES (?, ?, ?) ON CONFLICT (id) DO UPDATE SET
     name = excluded.name, checked_at = excluded.checked_at`).run(id, name ?? null, Date.now());
 
-  async function lookUp(table, ids) {
-    if (!ids.length) return;
-    const byId = new Map();
+  /** One unknown id makes EVE refuse the whole list, so that is halved to find the others. */
+  async function ask(ids, byId) {
     try {
-      // One unknown id makes EVE refuse the whole list, so fall back to asking one by one.
       const { data } = await esi.request('/universe/names', { method: 'POST', body: ids });
       for (const n of data) byId.set(n.id, n.name);
     } catch (err) {
       if (err.status !== 404) throw err;
-      for (const id of ids) {
-        await esi.request('/universe/names', { method: 'POST', body: [id] })
-          .then(({ data }) => byId.set(id, data[0]?.name), () => {});
-      }
+      if (ids.length < 2) return;
+      const half = ids.length >> 1;
+      await ask(ids.slice(0, half), byId);
+      await ask(ids.slice(half), byId);
     }
-    for (const id of ids) save(table, id, byId.get(id));
+  }
+
+  async function lookUp(table, ids) {
+    for (let i = 0; i < ids.length; i += NAMES_PER_REQUEST) {
+      const some = ids.slice(i, i + NAMES_PER_REQUEST);
+      const byId = new Map();
+      await ask(some, byId);
+      for (const id of some) save(table, id, byId.get(id));
+    }
   }
 
   return {
+    /** Corporations and alliances work too. */
     characters: (ids) => lookUp('character_names', unnamed('character_names', ids)),
 
     /** token: of a character who may be able to dock at the structures */

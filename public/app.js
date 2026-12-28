@@ -4,7 +4,7 @@ const main = document.querySelector('#main');
 const header = document.querySelector('#header');
 const menu = document.querySelector('#menu');
 
-const MENU_PAGES = { assets: 'Assets', blueprints: 'What to build', jobs: 'Jobs' };
+const MENU_PAGES = { assets: 'Assets', blueprints: 'What to build', jobs: 'Jobs', contracts: 'Contracts' };
 const BANNER_PAGES = { settings: 'Settings', characters: 'Characters' };
 const PAGES = { ...MENU_PAGES, ...BANNER_PAGES };
 const ITEM_TAB = 'Item Details';
@@ -70,7 +70,7 @@ function showSignIn() {
     h('p', {}, 'See what your assets cost to build, what they sell for in Jita, and what you could build from the materials you already have.'),
     error && h('p', { class: 'bad', role: 'alert' }, error),
     h('a', { class: 'button primary', href: '/auth/login' }, 'Sign in with EVE Online'),
-    h('p', { class: 'quiet small' }, 'You sign in on EVE’s own site. The app can read your assets, blueprints and industry jobs. It can’t change anything in game.')));
+    h('p', { class: 'quiet small' }, 'You sign in on EVE’s own site. The app can read your assets, blueprints, industry jobs and contracts. It can’t change anything in game.')));
 }
 
 /** How many jobs are ready to deliver, next to Jobs in the menu on every page. */
@@ -110,7 +110,7 @@ async function forThisPage(promise) {
 
 /** Loads the data of a page, or reuses what it had. */
 async function pageData(path) {
-  const version = dataVersion(me);
+  const version = `${dataVersion(me)}/${me.contractsVersion}`;
   const known = kept.get(path);
   if (known?.version === version && Date.now() - known.at < KEEP_MS) return known.data;
   const data = await forThisPage(api(path));
@@ -119,10 +119,10 @@ async function pageData(path) {
   return data;
 }
 
-/** Which page the address asks for. Items have #item/<type>, plus whose assets to count when that isn't everyone's. */
+/** Which page the address asks for. Items have #item/<type>, plus whose assets to count when that isn't everyone's, and contracts #contract/<id>. */
 function route() {
   const [page, id, whose] = location.hash.slice(1).split('/');
-  if (page === 'item' && /^\d+$/.test(id)) return { page, id, whose };
+  if (['item', 'contract'].includes(page) && /^\d+$/.test(id)) return { page, id, whose };
   return { page: Object.hasOwn(PAGES, page) ? page : 'assets' };
 }
 
@@ -143,7 +143,7 @@ async function show() {
       setTimeout(() => { if (me && !me.ready) show(); }, 10_000);
       return;
     }
-    await { assets: showAssets, blueprints: showBlueprints, settings: showSettings, characters: showCharacters, jobs: showJobs, item: () => showItem(id, whose) }[page]();
+    await { assets: showAssets, blueprints: showBlueprints, settings: showSettings, characters: showCharacters, jobs: showJobs, contracts: showContracts, contract: () => showContract(id), item: () => showItem(id, whose) }[page]();
     returnToPlace();
   } catch (err) {
     if (me && mine === opened) fill(main, h('div', { class: 'empty', role: 'alert' }, err.message));
@@ -199,7 +199,9 @@ const timers = h('div', { class: 'timers' });
 let clock = null; // { page, shown, latest, ahead, prices, assets, loads, askedAt }
 
 /** Tells whether the server has read anything since that the page shows. */
-const dataVersion = (m, page) => page === 'jobs' ? m.jobsVersion : JSON.stringify([m.pricesAt, [...m.characters, ...m.corporations].map((x) => [x.id, x.syncedAt])]);
+/** Pages whose data has a timer of its own */
+const READ_FOR = { jobs: 'jobs', contracts: 'contracts', contract: 'contracts' };
+const dataVersion = (m, page) => READ_FOR[page] ? m[`${READ_FOR[page]}Version`] : JSON.stringify([m.pricesAt, [...m.characters, ...m.corporations].map((x) => [x.id, x.syncedAt])]);
 
 /** Turns the waiting times from the server into moments on this computer's clock, which may run ahead or behind. */
 function setClock(m) {
@@ -208,7 +210,7 @@ function setClock(m) {
   clock.prices = at(m.pricesIn);
   clock.assets = [...m.characters, ...m.corporations].map((x) => ({ name: x.name, at: at(x.refreshIn) }));
   clock.loads = m.loads.map((l) => ({ kind: l.kind, at: at(l.msLeft) }));
-  clock.jobs = at(m.jobsIn);
+  clock.reads = { jobs: at(m.jobsIn), contracts: at(m.contractsIn) };
   clock.jobsReady = m.jobWaits.map(at);
   clock.latest = dataVersion(m, clock.page);
   clock.askedAt = Date.now();
@@ -242,7 +244,7 @@ const priceTimer = timer('Prices refresh');
 const assetTimer = timer('Assets refresh');
 assetTimer.el.tabIndex = 0;
 assetTimer.el.setAttribute('aria-describedby', 'hover-card');
-const jobTimer = timer('Jobs refresh');
+const readTimers = { jobs: timer('Jobs refresh'), contracts: timer('Contracts refresh') };
 const eveTimer = timer('EVE time');
 const newData = h('button', { class: 'small', onclick: () => show() }, 'Show new data');
 
@@ -290,6 +292,9 @@ function drawBubble() {
   fill(readyBubble, ready > 0 && [whole.format(ready), h('span', { class: 'unseen' }, ' ready to deliver')]);
 }
 
+/** When what this page shows is read next, if it has its own timer. */
+const pageRead = () => clock.reads[READ_FOR[clock.page]] ?? null;
+
 function drawTimers() {
   drawWarning();
   drawBubble();
@@ -297,12 +302,13 @@ function drawTimers() {
   eveTimer.value.textContent = eveClock(Date.now() + clock.ahead);
   if (next) assetTimer.value.textContent = countdown(next.at);
   if (clock.prices !== null) priceTimer.value.textContent = countdown(clock.prices);
-  const jobsAt = clock.page === 'jobs' ? clock.jobs : null;
-  if (jobsAt !== null) jobTimer.value.textContent = countdown(jobsAt);
+  const readAt = pageRead();
+  const readTimer = readTimers[READ_FOR[clock.page]];
+  if (readAt !== null) readTimer.value.textContent = countdown(readAt);
   const parts = visible([
     // Reloading by itself would lose someone's place in a long table.
     clock.latest !== clock.shown && clock.page !== 'settings' && newData,
-    jobsAt !== null && jobTimer.el,
+    readAt !== null && readTimer.el,
     next && assetTimer.el,
     clock.prices !== null && priceTimer.el,
     eveTimer.el,
@@ -316,7 +322,7 @@ setInterval(async () => {
   drawTimers();
   tickJobs?.();
   const due = clock.loads.some((l) => l.at === null) ||
-    [clock.prices, clock.page === 'jobs' ? clock.jobs : null, nextAssets()[0]?.at, ...clock.loads.map((l) => l.at)].some((at) => at !== null && at !== undefined && at <= Date.now());
+    [clock.prices, pageRead(), nextAssets()[0]?.at, ...clock.loads.map((l) => l.at)].some((at) => at !== null && at !== undefined && at <= Date.now());
   if (document.hidden || Date.now() - clock.askedAt < (due ? POLL_MS : IDLE_POLL_MS)) return;
   clock.askedAt = Date.now();
   const asked = clock;
@@ -608,19 +614,19 @@ function jobTimeLeft(ms) {
   return hours ? `${hours} h ${minutes % 60} min` : `${minutes} min`;
 }
 
-/** Says which logins or refusals keep jobs from showing, and what to do about each. */
-function jobProblems({ logins, waiting, errors, reading }) {
+/** Says which logins or refusals keep jobs or contracts from showing, and what to do about each. */
+function readProblems({ logins, waiting, errors, reading }, noun) {
   const and = (list) => list.filter(Boolean).join(' and ');
   return [
-    logins.length > 0 && h('section', { class: 'panel' }, h('h2', {}, 'Some jobs need a new EVE sign-in'),
+    logins.length > 0 && h('section', { class: 'panel' }, h('h2', {}, `Some ${noun} need a new EVE sign-in`),
       logins.map((l) => h('div', { class: 'person' },
         h('div', {}, h('strong', {}, l.name), h('div', { class: 'small quiet' }, l.expired
-          ? 'The EVE login expired, so new jobs don’t show.'
-          : `Signed in before the app could read jobs. Sign in with this character again to see ${and([l.own && 'its jobs', l.corporation && `those of ${l.corporation}`])}.`)),
+          ? `The EVE login expired, so new ${noun} don’t show.`
+          : `Signed in before the app could read ${noun}. Sign in with this character again to see ${and([l.own && `its ${noun}`, l.corporation && `those of ${l.corporation}`])}.`)),
         h('a', { class: 'button end', href: `/auth/login${l.corp ? '?corp=1' : ''}` }, 'Sign in again')))),
-    waiting.length > 0 && h('p', { class: 'small' }, `To show the jobs of ${and(waiting)}, a director has to sign in to this app again.`),
-    errors.map((e) => h('p', { class: 'small bad' }, `Couldn’t read the jobs of ${e.name}: ${e.error.replace(/\.?$/, '.')} ${e.readAt ? `Showing them as of ${time(e.readAt)}.` : ''}`)),
-    reading.length > 0 && h('p', { class: 'small quiet' }, `Reading the jobs of ${and(reading)}. They appear here within a few minutes.`),
+    waiting.length > 0 && h('p', { class: 'small' }, `To show the ${noun} of ${and(waiting)}, a director has to sign in to this app again.`),
+    errors.map((e) => h('p', { class: 'small bad' }, `Couldn’t read the ${noun} of ${e.name}: ${e.error.replace(/\.?$/, '.')} ${e.readAt ? `Showing them as of ${time(e.readAt)}.` : ''}`)),
+    reading.length > 0 && h('p', { class: 'small quiet' }, `Reading the ${noun} of ${and(reading)}. They appear here within a few minutes.`),
   ];
 }
 
@@ -676,7 +682,7 @@ async function showJobs() {
   fill(main,
     h('h1', {}, 'Jobs'),
     h('p', { class: 'quiet' }, 'Industry jobs that are running, paused, or done and waiting to be delivered in game.'),
-    problems && jobProblems(problems),
+    problems && readProblems(problems, 'jobs'),
     h('div', { class: 'filters' },
       h('input', { type: 'search', placeholder: 'Search items, locations or people', 'aria-label': 'Search items, locations or people', value: jobFilter.text,
         oninput: (e) => { jobFilter.text = e.target.value; refilter(); } }),
@@ -695,6 +701,137 @@ async function showJobs() {
       if (el.textContent !== text) el.textContent = text;
     }
   };
+}
+
+// ---- Contracts ----
+
+const CONTRACT_TYPES = { item_exchange: 'Item exchange', courier: 'Courier', auction: 'Auction', loan: 'Loan', unknown: 'Other' };
+// In the order the status column sorts them: what may need attention comes first.
+const CONTRACT_STATES = {
+  overdue: 'Overdue', progress: 'In progress', open: 'Open', ended: 'Auction ended', expired: 'Expired', finished: 'Finished',
+  failed: 'Failed', rejected: 'Rejected', cancelled: 'Cancelled', reversed: 'Reversed', deleted: 'Deleted',
+};
+// Only offered as a filter when there are such contracts
+const RARE_STATES = ['ended', 'rejected', 'cancelled', 'reversed', 'deleted'];
+
+const contractFilter = { text: '', type: '', state: '' };
+const contractSort = { key: 'issued', down: true };
+
+/** EVE keeps calling a contract outstanding after its time is up, until the issuer deletes it or claims what is in it. */
+function contractState(c, now = Date.now() + clock.ahead) {
+  if (c.status === 'outstanding') return c.expiresAt > now ? 'open' : c.type === 'auction' && (c.highestBid || c.bids?.length) ? 'ended' : 'expired';
+  if (c.status === 'in_progress') return c.dueAt && c.dueAt <= now ? 'overdue' : 'progress';
+  return c.status.startsWith('finished') ? 'finished' : c.status;
+}
+const stateLabel = (state) => h('span', { class: `contract-state ${state}` }, CONTRACT_STATES[state] ?? state);
+
+const contractFrom = (c) => c.forCorporation ? c.issuerCorporation : c.issuer;
+const contractTo = (c) => c.acceptor ?? c.assignee ?? (c.availability === 'public' ? 'Public' : 'Unknown name');
+
+const itemPicture = (i) => icon(i.typeId, !i.blueprint ? 'icon' : i.copy ? 'bpc' : 'bp');
+/** What a contract is, for people: what is in it, or its title when EVE won't say. */
+const contractName = (c) => c.name || c.title || CONTRACT_TYPES[c.type];
+const NO_ITEMS = { pending: 'Contents still loading', hidden: 'EVE doesn’t say what is in it', known: 'No items' };
+
+async function showContracts() {
+  const { rows, problems } = await pageData(`/contracts?owner=${owner}`);
+  const nameCell = (c) => h('div', { class: 'item' }, c.first ? itemPicture(c.first) : h('img', { alt: '', style: 'visibility: hidden' }),
+    h('div', {}, h('a', { href: `#contract/${c.id}`, target: '_blank' }, contractName(c), c.first?.copy && ' (copy)'),
+      h('small', {}, !c.first ? NO_ITEMS[c.itemsState] : [c.onlyWants && 'Wanted: ', c.first.quantity > 1 && `${whole.format(c.first.quantity)} units`,
+        c.first.quantity > 1 && c.kinds > 1 && ', ', c.kinds > 1 && `and ${c.kinds - 1} more kind${c.kinds > 2 ? 's' : ''}`]),
+      c.title && c.first && h('small', {}, `“${c.title}”`)));
+  // The one amount that matters most for each kind of contract, with the others under it
+  const amount = (c) => c.type === 'courier' ? c.reward : c.type === 'auction' ? c.highestBid ?? c.price : c.price || c.reward || 0;
+  const amountNote = (c) => c.type === 'courier' ? c.collateral > 0 && `${isk(c.collateral)} collateral`
+    : c.type === 'auction' ? (c.bids ? `${whole.format(c.bids)} bid${c.bids > 1 ? 's' : ''}` : 'starting bid') : !c.price && c.reward > 0 && 'reward';
+  const ends = (c) => ({ open: ['expires', c.expiresAt], progress: ['due', c.dueAt], overdue: ['was due', c.dueAt],
+    expired: ['expired', c.expiresAt], ended: ['ended', c.expiresAt], finished: ['completed', c.completedAt] }[contractState(c)] ?? ['', c.completedAt]);
+  const date = (ms, note) => ms ? h('div', { title: time(ms) }, new Date(ms).toISOString().slice(0, 10), note && h('small', {}, note)) : h('span', { class: 'quiet' }, '–');
+  const who = (name, note) => h('div', { class: 'place', title: name }, name, note && h('small', {}, note));
+  const columns = [
+    { key: 'name', label: 'Contract', value: contractName, cell: nameCell },
+    { key: 'state', label: 'Status', text: true, rising: true, value: (c) => Object.keys(CONTRACT_STATES).indexOf(contractState(c)),
+      cell: (c) => h('div', {}, stateLabel(contractState(c)), h('small', {}, CONTRACT_TYPES[c.type], c.type === 'courier' && c.volume !== null && `, ${cubic(c.volume)}`)) },
+    { key: 'amount', label: 'Price', help: 'The reward when the issuer pays, and the highest bid for auctions', value: amount, cell: (c) => h('div', {}, isk(amount(c)), h('small', {}, amountNote(c))) },
+    { key: 'worth', label: 'Worth in Jita', help: 'Everything the issuer puts in, at your Jita price', value: (c) => c.worth,
+      cell: (c) => h('div', {}, isk(c.worth), c.worth !== null && c.unpriced > 0 && h('small', {}, `${c.unpriced} without a price`)) },
+    { key: 'from', label: 'From and to', help: 'Who issued it, and who accepted it or can accept it', text: true, rising: true, value: contractFrom,
+      cell: (c) => who(contractFrom(c), `${c.acceptor ? 'accepted by' : 'to'} ${contractTo(c)}`) },
+    { key: 'location', label: 'Location', text: true, rising: true, value: (c) => c.from,
+      cell: (c) => who(c.from ?? '–', c.type === 'courier' && c.to && `to ${c.to}`) },
+    { key: 'issued', label: 'Issued', value: (c) => c.issuedAt, cell: (c) => date(c.issuedAt) },
+    { key: 'ends', label: 'Ends', help: 'When it expires, is due, or was completed', rising: true, value: (c) => ends(c)[1], cell: (c) => date(ends(c)[1], ends(c)[0]) },
+  ];
+  const text = (c) => [c.itemNames, c.title, c.issuer, c.issuerCorporation, c.assignee, c.acceptor, c.from, c.to].join(' ').toLowerCase();
+  const matches = () => rows.filter((c) => (!contractFilter.type || c.type === contractFilter.type) &&
+    (!contractFilter.state || contractState(c) === contractFilter.state) && text(c).includes(contractFilter.text.toLowerCase()));
+  const grid = table(columns, matches(), contractSort, rows.length ? 'Nothing matches these filters.' : 'No contracts in the last 30 days.');
+  const total = h('p', { class: 'total', role: 'status' });
+  const drawTotal = () => {
+    const counts = Map.groupBy(matches(), (c) => contractState(c));
+    fill(total, Object.entries(CONTRACT_STATES).filter(([state]) => counts.has(state))
+      .flatMap(([state, label], i) => [i > 0 && ', ', h('strong', {}, whole.format(counts.get(state).length)), ` ${label.toLowerCase()}`]));
+  };
+  const refilter = () => { grid.filter(matches()); drawTotal(); };
+  drawTotal();
+  const present = (key, filter, has) => key === filter || rows.some(has);
+
+  fill(main,
+    h('h1', {}, 'Contracts'),
+    h('p', { class: 'quiet' }, 'Contracts you or your corporation issued, accepted or were offered. EVE lists those from the last 30 days, and older ones still in progress.'),
+    problems && readProblems(problems, 'contracts'),
+    h('div', { class: 'filters' },
+      h('input', { type: 'search', placeholder: 'Search items, people, titles or locations', 'aria-label': 'Search items, people, titles or locations', value: contractFilter.text,
+        oninput: (e) => { contractFilter.text = e.target.value; refilter(); } }),
+      select('Whose contracts', ownerOptions(), owner, (v) => { owner = v; assetFilter.location = ''; show(); }),
+      select('Type', [['', 'All types'], ...Object.entries(CONTRACT_TYPES).filter(([key]) => !['loan', 'unknown'].includes(key) || present(key, contractFilter.type, (c) => c.type === key))], contractFilter.type,
+        (v) => { contractFilter.type = v; refilter(); }),
+      select('Status', [['', 'Any status'], ...Object.entries(CONTRACT_STATES).filter(([key]) => !RARE_STATES.includes(key) || present(key, contractFilter.state, (c) => contractState(c) === key))], contractFilter.state,
+        (v) => { contractFilter.state = v; refilter(); })),
+    total, grid.box,
+    !me.corporations.length && h('p', { class: 'quiet small' }, 'Corporation contracts show here once a Director or the CEO connects the corporation, or a director approves you. ', h('a', { href: '#characters' }, 'Go to Characters')));
+}
+
+async function showContract(id) {
+  const c = await pageData(`/contracts/${id}`);
+  const state = contractState(c);
+  const given = c.items.filter((i) => i.included), wanted = c.items.filter((i) => !i.included);
+  const title = c.title ?? (given[0] ?? wanted[0])?.name ?? CONTRACT_TYPES[c.type];
+  setTitle(title);
+  const money = (n) => `${isk(n)} ISK`;
+  const list = (items, { worth, unpriced }) => [
+    h('div', { class: 'scroll' }, h('table', {},
+      h('thead', {}, h('tr', {}, ['Item', 'Quantity', 'Jita price', 'Worth in Jita'].map((t) => h('th', { scope: 'col' }, t)))),
+      h('tbody', {}, items.map((i) => h('tr', {},
+        h('td', {}, i.hasPage ? itemCell(i, i.group) : h('div', { class: 'item' }, itemPicture(i), h('div', {}, i.name, h('small', {}, !i.blueprint ? i.group : i.copy ? 'Blueprint copy' : 'Blueprint original')))),
+        h('td', {}, whole.format(i.quantity)), h('td', {}, priceCell(i)), h('td', {}, isk(i.worth))))))),
+    h('p', { class: 'total' }, 'Worth ', h('strong', {}, worth === null ? 'an unknown amount' : money(worth)), ' in Jita',
+      worth !== null && unpriced > 0 && `, leaving out ${unpriced} item${unpriced > 1 ? 's' : ''} without a Jita price`)];
+  const facts = [
+    ['Status', stateLabel(state)],
+    ['Type', CONTRACT_TYPES[c.type]],
+    ['From', c.forCorporation ? `${c.issuerCorporation}, by ${c.issuer}` : `${c.issuer}, ${c.issuerCorporation}`],
+    ['Available to', c.availability === 'public' ? 'Public' : c.assignee],
+    c.acceptor && ['Accepted by', c.acceptor],
+    c.type === 'auction' ? ['Starting bid', money(c.price)] : c.price > 0 && ['Price', money(c.price)],
+    c.buyout > 0 && ['Buyout', money(c.buyout)],
+    (c.reward > 0 || c.type === 'courier') && ['Reward', money(c.reward)],
+    (c.collateral > 0 || c.type === 'courier') && ['Collateral', money(c.collateral)],
+    c.volume !== null && ['Volume', cubic(c.volume)],
+    c.type === 'courier' && c.volume > 0 && ['Reward per m³', money(c.reward / c.volume)],
+    c.from && [c.type === 'courier' ? 'Pick up at' : 'Location', c.from],
+    c.type === 'courier' && c.to && ['Deliver to', c.to],
+    c.type === 'courier' && c.days !== null && ['Days to complete', whole.format(c.days)],
+    ['Issued', time(c.issuedAt)], ['Expires', time(c.expiresAt)],
+    c.acceptedAt && ['Accepted', time(c.acceptedAt)], c.dueAt && ['Due', time(c.dueAt)], c.completedAt && ['Completed', time(c.completedAt)],
+  ].filter(Boolean);
+  fill(main, backLink(), h('h1', {}, title), sumList(facts),
+    h('h2', {}, 'In the contract'), given.length ? list(given, c.given) : h('p', { class: 'quiet' }, c.itemsState === 'known' && wanted.length ? 'The issuer only asks for items.' : `${NO_ITEMS[c.itemsState]}.`),
+    wanted.length > 0 && [h('h2', {}, 'The issuer wants in return'), list(wanted, c.wanted)],
+    c.type === 'auction' && [h('h2', {}, 'Bids'), c.bids.length ? h('div', { class: 'scroll' }, h('table', {},
+      h('thead', {}, h('tr', {}, ['Bidder', 'Bid', 'Placed'].map((t) => h('th', { scope: 'col' }, t)))),
+      h('tbody', {}, c.bids.map((b) => h('tr', {}, h('td', {}, b.bidder ?? 'Unknown name'), h('td', {}, isk(b.amount)), h('td', {}, time(b.at)))))))
+      : h('p', { class: 'quiet' }, 'No bids known.')]);
 }
 
 // ---- Item page ----
@@ -945,7 +1082,7 @@ async function showCharacters() {
 
   fill(main, 
     h('h1', {}, 'Characters'),
-    h('p', { class: 'quiet' }, 'Assets are read about once an hour, which is as often as EVE updates them. Industry jobs are read every 5 minutes.'),
+    h('p', { class: 'quiet' }, 'Assets are read about once an hour, which is as often as EVE updates them. Industry jobs and contracts are read every 5 minutes.'),
     h('section', { class: 'panel' }, h('h2', {}, 'Your characters'),
       me.characters.map((c) => h('div', { class: 'person' },
         !me.demo && h('img', { src: `https://images.evetech.net/characters/${c.id}/portrait?size=64`, alt: '' }),
@@ -962,11 +1099,11 @@ async function showCharacters() {
         }) }, 'Remove'))),
       !me.demo && h('div', { class: 'actions' },
         h('a', { class: 'button', href: '/auth/login' }, 'Add a character'),
-        h('a', { class: 'button', href: '/auth/login?corp=1' }, 'Connect corporation assets and jobs'),
+        h('a', { class: 'button', href: '/auth/login?corp=1' }, 'Connect corporation assets, jobs and contracts'),
         h('button', { onclick: act(() => api('/sync', { method: 'POST' })) }, 'Check for updates'))),
     me.corporations.map((corp) => h('section', { class: 'panel' }, h('h2', {}, corp.name), state(corp),
       corp.members ? [
-        h('p', {}, 'Choose who can see this corporation’s assets, blueprints and jobs. Directors who connect it always can. A corpmate shows up here after signing in once.'),
+        h('p', {}, 'Choose who can see this corporation’s assets, blueprints, jobs and contracts. Directors who connect it always can. A corpmate shows up here after signing in once.'),
         corp.members.map((m) => h('div', { class: 'person' }, h('label', { class: 'check' },
           h('input', { type: 'checkbox', checked: Boolean(m.director || m.approved), disabled: Boolean(m.director),
             onchange: act(() => api(`/corporations/${corp.id}/viewers/${m.id}`, { method: 'PUT', body: JSON.stringify({ approved: !m.approved }) })) }),

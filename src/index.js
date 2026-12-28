@@ -6,8 +6,9 @@ import { createSso } from './sso.js';
 import { createAccounts } from './accounts.js';
 import { createSync } from './sync.js';
 import { createJobSync } from './jobs.js';
+import { createContractSync } from './contracts.js';
 import { createNames } from './names.js';
-import { ASSET_JOB, createServer, INDUSTRY_JOB, PRICE_JOB } from './server.js';
+import { ASSET_JOB, CONTRACT_JOB, createServer, INDUSTRY_JOB, PRICE_JOB } from './server.js';
 import { createSchedule } from './schedule.js';
 import { createProgress } from './progress.js';
 import { loadStaticData, updateStaticData } from './sde.js';
@@ -38,6 +39,7 @@ const progress = createProgress({ db });
 const names = createNames({ db, esi });
 const sync = createSync({ db, esi, accounts, names, progress, minIntervalMs: config.assetRefreshMs });
 const jobs = createJobSync({ db, esi, accounts, names });
+const contracts = createContractSync({ db, esi, accounts, names });
 const history = createHistory({ db, esi });
 
 let staticData = loadStaticData(db);
@@ -89,7 +91,7 @@ if (demo) {
   seedDemoAccount(db);
 }
 
-const server = createServer({ db, config, sso, accounts, sync, jobs, history, schedule, progress, getStaticData: () => staticData })
+const server = createServer({ db, config, sso, accounts, sync, jobs, contracts, history, schedule, progress, getStaticData: () => staticData })
   .listen(config.port, () => console.log(`Open ${config.baseUrl}${demo ? ' (sample data)' : ''}`));
 
 // Docker sends SIGTERM to stop a container.
@@ -107,8 +109,9 @@ if (!demo) {
   repeat('Industry cost update', 3600_000, () => updateIndustryData(db, esi));
   // Checks often, but each character or corporation is only read when it is due.
   repeat(ASSET_JOB, 5 * 60_000, () => sync.syncDue());
-  // EVE's own answer changes at most every 5 minutes.
+  // EVE's own answers change at most every 5 minutes.
   repeat(INDUSTRY_JOB, 5 * 60_000, () => jobs.sync());
+  repeat(CONTRACT_JOB, 5 * 60_000, () => contracts.sync());
 }
 if (!getMeta(db, 'sample_market')) {
   repeat('Blueprint sales check', 3600_000, async () => {

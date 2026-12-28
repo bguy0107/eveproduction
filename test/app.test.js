@@ -11,6 +11,7 @@ import { createProgress } from '../src/progress.js';
 import { loadStaticData } from '../src/sde.js';
 import { seedSampleMarket } from '../src/demo.js';
 import { createJobSync } from '../src/jobs.js';
+import { createContractSync } from '../src/contracts.js';
 import { createNames } from '../src/names.js';
 import { CORPORATION_SCOPES, LoginExpiredError, loginScopes, PERSONAL_SCOPES } from '../src/sso.js';
 
@@ -73,6 +74,22 @@ function fakeEve(path, init) {
     ] : page === 1 ? [{ ...job, job_id: 11, activity_id: 11, blueprint_type_id: 46166, product_type_id: 16670, runs: 5, facility_id: STRUCTURE }]
       : [{ ...job, job_id: 12, activity_id: 4, blueprint_type_id: 691, runs: 1, status: 'paused' }], { 'x-pages': own ? '1' : '2' });
   }
+  if ((m = /^\/(characters|corporations)\/(\d+)\/contracts(?:\/(\d+)\/(items|bids))?$/.exec(route))) {
+    const own = m[1] === 'characters', day = 86_400_000, at = (days) => new Date(JOBS_FROM + days * day).toISOString();
+    if (!own && PEOPLE[token.split('-')[1]].refused) return json({ error: 'Forbidden' }, {}, 403);
+    if (m[4] === 'bids') return json([{ bid_id: 1, bidder_id: 3, amount: 7e6, date_bid: at(-1) }, { bid_id: 2, bidder_id: 2, amount: 9e6, date_bid: at(-0.5) }]);
+    if (m[4] === 'items') {
+      if (m[3] === '23') return json({ error: 'Contract not found!' }, {}, 404);
+      return json([{ record_id: 1, type_id: 587, quantity: 2, is_singleton: false, is_included: true },
+        { record_id: 2, type_id: 587, quantity: 1, is_singleton: false, is_included: true },
+        { record_id: 3, type_id: 691, quantity: 1, raw_quantity: -2, is_singleton: true, is_included: true },
+        { record_id: 4, type_id: 34, quantity: 100, is_singleton: false, is_included: false }]);
+    }
+    const c = { availability: 'personal', for_corporation: !own, issuer_id: 1, issuer_corporation_id: HOME, assignee_id: 2, acceptor_id: 0,
+      start_location_id: STATION, end_location_id: STATION, date_issued: at(-2), date_expired: at(5), status: 'outstanding', price: 5e6 };
+    return json(own ? [{ ...c, contract_id: 21, type: 'item_exchange' }, { ...c, contract_id: 22, type: 'auction', availability: 'public', assignee_id: 0 }]
+      : [{ ...c, contract_id: 21, type: 'item_exchange' }, { ...c, contract_id: 23, type: 'courier', status: 'in_progress', acceptor_id: 3, days_to_complete: 3, date_accepted: at(-1), end_location_id: STRUCTURE }]);
+  }
   if (route === '/universe/names') return json(body.map((id) => ({ id, name: PEOPLE[id]?.name ?? 'Jita 4-4' })));
   if (route.startsWith('/universe/structures/')) return json({ error: 'Forbidden' }, {}, 403);
   return json({ error: `no fake for ${route}` }, {}, 404);
@@ -97,10 +114,11 @@ async function startApp(t, overrides = {}, eve = fakeEve) {
   const progress = createProgress({ db });
   const names = createNames({ db, esi });
   const jobs = createJobSync({ db, esi, accounts, names, log: () => {} });
+  const contracts = createContractSync({ db, esi, accounts, names, log: () => {} });
   const sync = createSync({ db, esi, accounts, names, progress, minIntervalMs: 3600_000, log: () => {} });
   const data = loadStaticData(db);
   const schedule = createSchedule();
-  const server = createServer({ db, config: { baseUrl: 'http://localhost', demo: false }, sso, accounts, sync, jobs, schedule, progress, getStaticData: () => data })
+  const server = createServer({ db, config: { baseUrl: 'http://localhost', demo: false }, sso, accounts, sync, jobs, contracts, schedule, progress, getStaticData: () => data })
     .listen(0);
   await new Promise((resolve) => server.once('listening', resolve));
   t.after(() => server.close());
@@ -127,11 +145,12 @@ async function startApp(t, overrides = {}, eve = fakeEve) {
         const res = await send(`/auth/callback?code=${code}&state=${state}`);
         await sync.syncDue();
         await jobs.sync();
+        await contracts.sync();
         return res.headers.get('location');
       },
     };
   }
-  return { db, sync, jobs, accounts, schedule, progress, browser };
+  return { db, sync, jobs, contracts, accounts, schedule, progress, browser };
 }
 
 test('signing in reads all pages of assets and finds the build costs', async (t) => {
@@ -628,4 +647,86 @@ test('pages only hear about new jobs when something changed, and removing a char
   assert.notEqual(await version(), before);
   await pilot.send('/api/characters/2', { method: 'DELETE' });
   assert.equal(db.prepare("SELECT count(*) AS n FROM jobs WHERE owner = 'char:2'").get().n, 0);
+});
+
+test('the contracts page lists personal and corporation contracts with what is in them', async (t) => {
+  const { browser } = await startApp(t);
+  const director = browser();
+  await director.signIn('1-corp');
+  const { rows, problems } = await director.get('/contracts');
+  const byId = Object.fromEntries(rows.map((r) => [r.id, r]));
+  assert.deepEqual(Object.keys(byId), ['21', '22', '23']);
+  assert.deepEqual(byId[21].owners, ['char:1', `corp:${HOME}`]); // in both, but one row
+  // The same item on two lines is one kind, and the copy has no price
+  assert.deepEqual([byId[21].name, byId[21].first.quantity, byId[21].kinds, byId[21].wants, byId[21].worth, byId[21].unpriced],
+    ['Rifter', 3, 2, 1, 3 * 720_000, 1]);
+  assert.deepEqual([byId[22].bids, byId[22].highestBid, byId[22].assignee], [2, 9e6, null]);
+  assert.deepEqual([byId[23].itemsState, byId[23].acceptor, byId[23].from, byId[23].to, byId[23].dueAt - byId[23].acceptedAt],
+    ['hidden', 'Stranger', 'Jita 4-4', 'Unknown location', 3 * 86_400_000]);
+  assert.deepEqual(problems, { logins: [], waiting: [], errors: [], reading: [] });
+
+  const auction = await director.get('/contracts/22');
+  assert.deepEqual(auction.bids.map((b) => [b.bidder, b.amount]), [['Member', 9e6], ['Stranger', 7e6]]);
+  assert.deepEqual(auction.items.map((i) => [i.name, i.included, i.copy, i.hasPage]),
+    [['Rifter', true, false, true], ['Tritanium', false, false, true], ['Rifter Blueprint', true, true, false]]);
+  assert.equal(auction.wanted.worth, 420);
+});
+
+test('corporation contracts are only for directors and people they approve', async (t) => {
+  const { browser } = await startApp(t);
+  const director = browser(), member = browser();
+  await director.signIn('1-corp');
+  await member.signIn('2-basic');
+  assert.equal((await member.send(`/api/contracts?owner=corp:${HOME}`)).status, 403);
+  assert.deepEqual((await member.get('/contracts')).rows.map((r) => r.id), [21, 22]);
+  assert.equal((await member.send('/api/contracts/23')).status, 404);
+  assert.ok(!(await member.get('/me')).contractsVersion.includes('corp:'));
+  await director.send(`/api/corporations/${HOME}/viewers/2`, { method: 'PUT', body: '{"approved":true}' });
+  assert.equal((await member.send('/api/contracts/23')).status, 200);
+});
+
+test('logins from before the app read contracts are asked to sign in again, and a refusal keeps the last known ones', async (t) => {
+  const { contracts, browser } = await startApp(t);
+  const director = browser();
+  await director.signIn('1-oldcorp');
+  const before = await director.get('/contracts');
+  assert.deepEqual([before.rows, before.problems.logins.length], [[], 1]);
+  await director.signIn('1-corp');
+  PEOPLE[1].refused = true;
+  t.after(() => { delete PEOPLE[1].refused; });
+  await contracts.sync();
+  const { rows, problems } = await director.get('/contracts');
+  assert.equal(rows.length, 3);
+  assert.match(problems.errors[0].error, /corporation’s contracts/);
+});
+
+test('contents are read once, within what EVE allows, and go when the character does', async (t) => {
+  const asked = [];
+  const { db, contracts, browser } = await startApp(t, {}, (path, init) => {
+    const route = new URL(path).pathname;
+    if (route === '/characters/1/contracts') {
+      return new Response(JSON.stringify(Array.from({ length: 300 }, (_, i) => ({ contract_id: 1000 + i, type: 'item_exchange', status: 'finished',
+        availability: 'public', for_corporation: false, issuer_id: 1, issuer_corporation_id: HOME, assignee_id: 0, acceptor_id: 2,
+        date_issued: new Date(JOBS_FROM - i * 1000).toISOString(), date_expired: new Date(JOBS_FROM).toISOString() }))));
+    }
+    if (/\/contracts\/\d+\/items$/.test(route)) asked.push(route);
+    return fakeEve(path, init);
+  });
+  const pilot = browser();
+  await pilot.signIn('1-basic');
+  const first = asked.length;
+  assert.ok(first >= 190 && first <= 200, `${first} requests`);
+  const { rows } = await pilot.get('/contracts');
+  assert.equal(rows.length, 300);
+  assert.equal(rows.filter((r) => r.itemsState === 'pending').length, 300 - first);
+  assert.equal(rows.find((r) => r.id === 1000).itemsState, 'known'); // the newest come first
+  const version = async () => (await pilot.get('/me')).contractsVersion;
+  const before = await version();
+  await contracts.sync(); // nothing is left to spend yet
+  assert.equal(new Set(asked).size, asked.length);
+  assert.ok(asked.length <= 200);
+  assert.equal(await version(), before);
+  await pilot.signIn('2-basic');
+  await pilot.send('/api/characters/1', { method: 'DELETE' });
+  assert.equal(db.prepare('SELECT count(*) AS n FROM contract_items WHERE contract_id >= 1000').get().n, 0);
 });
