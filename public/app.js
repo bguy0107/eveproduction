@@ -315,7 +315,7 @@ function drawTimers() {
   if (readAt !== null) readTimer.value.textContent = countdown(readAt);
   const parts = visible([
     // Reloading by itself would lose someone's place in a long table.
-    clock.latest !== clock.shown && clock.page !== 'settings' && newData,
+    clock.latest !== clock.shown && !['settings', 'courier'].includes(clock.page) && newData,
     readAt !== null && readTimer.el,
     next && assetTimer.el,
     clock.prices !== null && priceTimer.el,
@@ -929,9 +929,6 @@ async function showShipping() {
 
 // ---- Shipping Calculator ----
 
-// Kept while the app is open, so looking at another page doesn't lose a long list
-const cargo = { items: '', from: '', to: '', result: null, service: 'normal' };
-
 /** Browsers only offer the clipboard on https and localhost, so a VM's plain address needs the old way. */
 async function copyText(text) {
   if (navigator.clipboard) return navigator.clipboard.writeText(text);
@@ -952,8 +949,8 @@ const copyButton = (label, text) => h('button', { type: 'button', class: 'small'
 } }, 'Copy');
 
 /** Everything to fill in for the courier contract, in the order the game asks for it. */
-function contractFields({ from, to, volume, collateral, quote }) {
-  const picked = quote[cargo.service] ?? quote.normal;
+function contractFields({ from, to, volume, collateral, quote }, service) {
+  const picked = quote[service];
   const money = (n) => `${whole.format(n)} ISK`;
   const row = (label, value, copy) => h('tr', {}, h('th', { scope: 'row' }, label), h('td', {}, value), h('td', {}, copy !== undefined && copyButton(label, String(copy))));
   return h('div', { class: 'scroll contract-fields' }, h('table', {}, h('tbody', {},
@@ -973,8 +970,8 @@ function courierResult(r) {
   const { quote } = r;
   const plural = r.unpriced > 1;
   const fields = h('div');
-  const draw = () => fill(fields, contractFields(r));
-  if (quote) draw();
+  const draw = (service) => fill(fields, contractFields(r, service));
+  if (quote) draw('normal');
   const services = quote && ['normal', 'rush'].filter((key) => quote[key])
     .map((key) => [key, `${key === 'rush' ? 'Rush' : 'Normal'}: ${whole.format(quote[key].reward)} ISK`]);
   return [
@@ -985,7 +982,7 @@ function courierResult(r) {
     r.quoteError && h('div', { class: 'caution', role: 'alert' }, r.quoteError),
     quote && [
       h('div', { class: 'top' }, h('h2', {}, 'Courier contract'),
-        services.length > 1 && select('Service', services, quote[cargo.service] ? cargo.service : 'normal', (v) => { cargo.service = v; draw(); })),
+        services.length > 1 && select('Service', services, 'normal', draw)),
       fields,
       h('p', { class: 'quiet small' }, `${[quote.service, quote.route, quote.promotion && `includes ${quote.promotion}`].filter(Boolean).join(' · ')}. PushX’s price at the time you calculated.`),
       h('p', { class: 'small' }, 'At both ends, use an NPC station or one of ', h('a', { href: 'https://www.pushx.net/structures.php', target: '_blank', rel: 'noreferrer' }, 'the structures PushX accepts'), '.'),
@@ -997,14 +994,15 @@ function courierResult(r) {
 
 async function showCourier() {
   const { ready } = await pageData('/courier');
+  const cargo = { items: '', from: '', to: '' }; // the page starts empty each time it is opened
   const status = h('span', { role: 'status', class: 'small' });
   const result = h('section', { class: 'courier-result' });
   const systems = h('datalist', { id: 'systems' });
   const button = h('button', { class: 'primary' }, 'Calculate');
   // An answer to other items or systems could end up in a real contract.
-  const changed = (key) => (e) => { cargo[key] = e.target.value; cargo.result = null; fill(result); };
+  const changed = (key) => (e) => { cargo[key] = e.target.value; fill(result); };
   const suggest = suggestSystems(systems);
-  const system = (key, label) => h('label', { class: 'field' }, label, h('input', { value: cargo[key], list: 'systems', autocomplete: 'off', required: true,
+  const system = (key, label) => h('label', { class: 'field' }, label, h('input', { list: 'systems', autocomplete: 'off', required: true,
     oninput: (e) => { changed(key)(e); suggest(e); } }));
   const form = h('form', { class: 'panel', onsubmit: async (e) => {
     e.preventDefault();
@@ -1016,15 +1014,13 @@ async function showCourier() {
       const answer = await api('/courier', { method: 'POST', body: JSON.stringify({ items, from, to }) });
       status.textContent = '';
       if (items !== cargo.items || from !== cargo.from || to !== cargo.to) return; // edited meanwhile
-      cargo.result = answer;
       fill(result, courierResult(answer));
-    } catch (err) { cargo.result = null; fill(result); status.className = 'small bad'; status.textContent = err.message; } finally { button.disabled = false; }
+    } catch (err) { fill(result); status.className = 'small bad'; status.textContent = err.message; } finally { button.disabled = false; }
   } },
-  h('label', { class: 'field' }, 'Items', h('textarea', { rows: 9, required: true, value: cargo.items, spellcheck: false, placeholder: 'Tritanium\t100000\nRifter\t5', oninput: changed('items') }),
+  h('label', { class: 'field' }, 'Items', h('textarea', { rows: 9, required: true, spellcheck: false, placeholder: 'Tritanium\t100000\nRifter\t5', oninput: changed('items') }),
     h('small', {}, 'In EVE, select items in a hangar, copy them with Ctrl+C and paste them here.')),
   h('div', { class: 'fields' }, system('from', 'Pickup system'), system('to', 'Drop-off system')),
   h('div', { class: 'actions' }, button, status), systems);
-  if (cargo.result) fill(result, courierResult(cargo.result));
   fill(main, h('h1', {}, 'Shipping Calculator'),
     h('p', { class: 'quiet' }, 'Works out a courier contract with PushX. The collateral is what the items sell for in Jita, from Janice.'),
     ready ? [form, result] : h('div', { class: 'empty' }, 'This page needs a Janice API key. Whoever runs the server puts it in the .env file as JANICE_API_KEY and restarts the app.'));
