@@ -525,11 +525,13 @@ function showSales(typeId, name, sold, span) {
   fill(salesPopup, h('h2', { id: 'popup-title' }, name), h('p', { class: 'figure' }, sold, h('small', {}, ' sold per day')), h('p', { class: 'quiet' }, span), orders, outcome,
     h('button', { type: 'button', autofocus: true, onclick: () => salesPopup.hidePopover() }, 'Close'));
   salesPopup.showPopover();
-  api(`/items/${typeId}/top-buy-orders`).then(({ units }) => {
-    if (!units.length) return fill(orders, h('p', { class: 'quiet' }, 'No buy orders in Jita 4-4 right now.'));
-    fill(orders, h('p', { class: 'figure' }, perDay(units.reduce((sum, n) => sum + n, 0) / units.length), h('small', {}, ' units per buy order')),
-      h('p', { class: 'quiet' }, units.length === 1 ? 'The only buy order in Jita 4-4' : [`Average of the top ${units.length} buy orders in Jita 4-4`,
-        h('small', {}, `Best price first: ${units.map((n) => whole.format(n)).join(' · ')}`)]));
+  api(`/items/${typeId}/top-buy-orders`).then(({ average, orders: top }) => {
+    if (!top.length) return fill(orders, h('p', { class: 'quiet' }, 'No buy orders in Jita 4-4 right now.'));
+    const largest = top.filter((o) => !o.counted).length;
+    fill(orders, h('p', { class: 'figure' }, perDay(average), h('small', {}, ' units per buy order')),
+      h('p', { class: 'quiet' }, top.length === 1 ? 'The only buy order in Jita 4-4' : [`Average of the top ${top.length} buy orders in Jita 4-4`,
+        largest > 0 && `, without the ${largest === 1 ? 'largest' : `${largest} largest`}`,
+        h('small', {}, 'Best price first: ', top.map((o, i) => [i > 0 && ' · ', o.counted ? whole.format(o.units) : h('s', {}, whole.format(o.units))]))]));
   }).catch((err) => { if (me) fill(orders, h('p', { class: 'quiet' }, `Couldn’t read the buy orders. ${err.message}`)); });
   return (...content) => fill(outcome, content);
 }

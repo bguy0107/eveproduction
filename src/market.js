@@ -51,14 +51,22 @@ export function savePrices(db, book, at = Date.now()) {
   });
 }
 
-const TOP_ORDERS = 5;
+const TOP_ORDERS = 10;
+// A few huge orders would hide the usual size, so the 3 largest are thrown out. With few orders that would leave too little.
+const largestToDrop = (count) => count >= 6 ? 3 : count >= 3 ? 1 : 0;
 
-/** Units left in each of the highest-priced buy orders for an item in Jita 4-4 right now, best price first. */
+/**
+ * How big the highest-priced buy orders for an item in Jita 4-4 are right now: { average, orders: [{ units, counted }] }, best price first.
+ * The average leaves out the 3 largest, or only the largest when there are fewer than 6 orders.
+ */
 export async function topBuyOrders(esi, typeId) {
   const { data } = await esi.all(`/markets/${THE_FORGE}/orders?order_type=buy&type_id=${typeId}`);
   // Orders for a large minimum amount are left out, as they are in the prices. At the same price, the older order goes first.
-  return data.filter((o) => o.is_buy_order && o.location_id === JITA_4_4 && !(o.min_volume > 1))
-    .sort((a, b) => b.price - a.price || a.order_id - b.order_id).slice(0, TOP_ORDERS).map((o) => o.volume_remain);
+  const orders = data.filter((o) => o.is_buy_order && o.location_id === JITA_4_4 && !(o.min_volume > 1))
+    .sort((a, b) => b.price - a.price || a.order_id - b.order_id).slice(0, TOP_ORDERS).map((o) => ({ units: o.volume_remain, counted: true }));
+  for (const o of [...orders].sort((a, b) => b.units - a.units).slice(0, largestToDrop(orders.length))) o.counted = false;
+  const counted = orders.filter((o) => o.counted);
+  return { average: counted.length ? counted.reduce((sum, o) => sum + o.units, 0) / counted.length : null, orders };
 }
 
 export async function updateIndustryData(db, esi) {

@@ -445,7 +445,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     const typeId = Number(req.params.typeId);
     if (!staticData().types.get(typeId)?.marketGroupId) throw new HttpError(404, 'This item isn’t on the market.');
     try {
-      res.json({ units: await topBuyOrders(esi, typeId) });
+      res.json(await topBuyOrders(esi, typeId));
     } catch (err) {
       console.error(`Buy orders failed for type ${typeId}: ${err.message}`);
       throw new HttpError(503, 'EVE’s market isn’t available right now. Try again in a few minutes.');
