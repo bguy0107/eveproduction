@@ -232,7 +232,8 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
       contractsVersion: readsVersion(db, CONTRACTS, visibleOwners(req.user.id)),
       beatenOrders: compared.filter((o) => o.state === 'beaten').length,
       ordersIn: schedule.msUntil(ORDER_JOB),
-      ordersVersion,
+      // The page also shows when each item is checked next.
+      ordersVersion: sha256(JSON.stringify([ordersVersion, compared.map((o) => o.nextAt)])),
       marginsVersion: [getMeta(db, 'prices_at'), ...[...itemsBuying(compared)].sort((a, b) => a - b)].join('/'),
       walletsIn: schedule.msUntil(WALLET_JOB),
       // The graphs move on every hour, also when nothing else changed.

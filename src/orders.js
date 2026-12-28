@@ -290,13 +290,16 @@ export function leaveOutCovered(orders) {
  */
 export function openOrders(db, owners, visible, now) {
   const mine = new Set(db.prepare(`SELECT order_id FROM market_orders WHERE owner IN (${marks(visible)})`).all(...visible).map((r) => r.order_id));
-  const readBook = db.prepare('SELECT read_at, orders FROM market_books WHERE location_id = ? AND type_id = ?');
+  const readBook = db.prepare('SELECT read_at, orders, due_at FROM market_books WHERE location_id = ? AND type_id = ?');
+  // A structure's market is read as a whole, as soon as one of its items is due.
+  const structureDue = new Map(db.prepare('SELECT location_id AS id, min(coalesce(due_at, 0)) AS at FROM market_books WHERE location_id >= ? GROUP BY location_id')
+    .all(FIRST_STRUCTURE_ID).map((r) => [r.id, r.at]));
   const books = new Map();
   const bookOf = (location, type) => {
     const key = `${location}/${type}`;
     if (!books.has(key)) {
       const row = readBook.get(location, type);
-      books.set(key, row && { read_at: row.read_at, orders: JSON.parse(row.orders) });
+      books.set(key, row && { read_at: row.read_at, due_at: row.due_at, orders: JSON.parse(row.orders) });
     }
     return books.get(key);
   };
@@ -304,7 +307,9 @@ export function openOrders(db, owners, visible, now) {
   // An order placed for a corporation can be in the lists of both, and is the corporation's.
   return [...new Map(rows.map((r) => [r.order_id, r])).values()].map((r) => {
     const order = { owner: r.owner, ...describeOrder(JSON.parse(r.data)) };
-    return { ...order, ...compareOrder(order, bookOf(order.locationId, order.typeId), mine, now) };
+    const book = bookOf(order.locationId, order.typeId);
+    // 0: as soon as possible
+    return { ...order, ...compareOrder(order, book, mine, now), nextAt: book ? structureDue.get(order.locationId) ?? book.due_at ?? 0 : 0 };
   }).filter((o) => o.expiresAt > now && o.state !== 'gone'); // EVE can go on listing those for 20 minutes
 }
 

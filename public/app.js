@@ -983,6 +983,12 @@ function timeAgo(at) {
   return `${minutes < 60 ? `${minutes} min` : minutes < 1440 ? `${Math.floor(minutes / 60)} h` : `${Math.floor(minutes / 1440)} d`} ago`;
 }
 
+/** How long until an item is compared again: "in 4 min". The server starts a round every minute, so an item that is due can wait a moment. */
+function nextRefresh(at) {
+  const minutes = Math.ceil((at - Date.now() - clock.ahead) / 60_000);
+  return minutes > 0 ? `in ${minutes} min` : 'now';
+}
+
 /** Says which logins or refusals keep jobs, contracts, market orders or wallets from showing, and what to do about each. */
 function readProblems({ logins, waiting, errors, reading }, noun) {
   const and = (list) => list.filter(Boolean).join(' and ');
@@ -1197,6 +1203,9 @@ const ORDER_NOTES = {
   pending: 'The prices at this station are read within a few minutes.',
 };
 
+// How long the server waits before it checks an order again that someone opened in the game
+const OPENED_WAIT_MS = 5 * 60_000;
+
 const JITA_STATION = '60003760';
 const orderFilter = { text: '', side: '', state: '', station: JITA_STATION };
 /** Several orders for one item, one of which has the best price: nothing to do there, so it is only listed when asked for. */
@@ -1240,7 +1249,8 @@ async function showOrders() {
     if (o.rival === o.price) return 'same as yours';
     return `${gap(o) < 0.01 ? 'under 0.01' : gap(o).toFixed(gap(o) < 1 ? 2 : 1)}% ${o.rival > o.price ? 'above' : 'below'} yours`;
   };
-  const sideName = (o) => o.buy ? 'Buy order' : 'Sell order';
+  // Where the order is only matters while the page shows more than one station.
+  const sideName = (o) => [o.buy ? 'Buy order' : 'Sell order', !orderFilter.station && ` at ${o.location ?? 'an unknown location'}`];
   // Every digit counts when prices are this close.
   const exact = (n) => (n >= 1000 && Number.isInteger(n) ? whole : cents).format(n);
   const columns = [
@@ -1249,7 +1259,7 @@ async function showOrders() {
     { key: 'game', label: 'In game', text: true, cell: (o) => h('div', { class: 'with-sign' }, h('span', { class: 'sign-place' }, o.smallFront && smallFrontSign(o)),
       marketButton(o.typeId, o.name, 'Open', { class: 'small', 'aria-label': `Open ${o.name} in the in-game market`, onclick: async (e) => {
         if (!await openMarket(e.currentTarget, o.typeId, o.name, notify, o.id) || o.state === 'hidden') return;
-        Object.assign(o, { state: 'opened', smallFront: null });
+        Object.assign(o, { state: 'opened', smallFront: null, nextAt: Date.now() + clock.ahead + OPENED_WAIT_MS });
         refilter();
       } })) },
     { key: 'state', label: 'Status', help: 'Compared with other people’s orders at the same station', text: true, rising: true, value: (o) => Object.keys(ORDER_STATES).indexOf(o.state),
@@ -1263,8 +1273,8 @@ async function showOrders() {
     { key: 'worth', label: 'ISK left', help: 'What is left, at your price', value: (o) => o.left * o.price, cell: (o) => isk(o.left * o.price) },
     { key: 'modified', label: 'Modified', help: 'Time since you placed the order or last changed it. Point at one for the date and when it expires.', value: (o) => -o.modifiedAt,
       cell: (o) => h('span', { 'data-since': o.modifiedAt, title: `${time(o.modifiedAt)}. Expires ${time(o.expiresAt)}.` }, timeAgo(o.modifiedAt)) },
-    { key: 'location', label: 'Location', text: true, rising: true, value: (o) => o.location,
-      cell: (o) => h('div', { class: 'place short', title: o.location }, o.location ?? 'Unknown location') },
+    { key: 'next', label: 'Next refresh', help: 'When the app compares this item with the other orders again. Point at one for the time.', rising: true, value: (o) => o.nextAt,
+      cell: (o) => h('span', { 'data-next': o.nextAt, title: o.nextAt ? `Within a minute of ${time(o.nextAt)}` : 'As soon as possible' }, nextRefresh(o.nextAt)) },
     { key: 'owner', label: 'For', help: 'The character or corporation the order belongs to', text: true, rising: true, value: (o) => owners.get(o.owner),
       cell: (o) => h('div', {}, owners.get(o.owner)?.replace(' (corporation)', ''),
         o.owner.startsWith('corp:') ? h('small', {}, `Placed by ${o.issuer ?? 'someone unknown'}`) : o.forCorporation && h('small', {}, 'For the corporation')) },
@@ -1296,14 +1306,14 @@ async function showOrders() {
   drawTotal();
 
   fill(main,
-    h('div', { class: 'page-top' }, h('h1', {}, 'Market Orders'), refreshOrders),
+    h('div', { class: 'page-top' }, h('h1', {}, 'Market Orders'),
+      h('label', { class: 'station' }, 'Station', select('Station', stationOptions, orderFilter.station, (v) => { orderFilter.station = v; refilter(); })), refreshOrders),
     h('p', { class: 'quiet' }, 'Your open orders, and whether each one is the lowest sell or the highest buy order at its station.'),
     problems && readProblems(problems, 'market orders'),
     h('div', { class: 'filters' },
       h('input', { type: 'search', placeholder: 'Search items, locations or people', 'aria-label': 'Search items, locations or people', value: orderFilter.text,
         oninput: (e) => { orderFilter.text = e.target.value; refilter(); } }),
       select('Whose orders', ownerOptions(), owner, (v) => { owner = v; assetFilter.location = ''; show(); }),
-      select('Station', stationOptions, orderFilter.station, (v) => { orderFilter.station = v; refilter(); }),
       select('Type', [['', 'Buy and sell'], ['sell', 'Sell orders'], ['buy', 'Buy orders']], orderFilter.side, (v) => { orderFilter.side = v; refilter(); }),
       select('Status', [['', 'Any status'], ...Object.entries(ORDER_STATES).filter(([key]) => !RARE_ORDER_STATES.includes(key) || key === orderFilter.state || rows.some((o) => o.state === key))],
         orderFilter.state, (v) => { orderFilter.state = v; refilter(); }),
@@ -1317,6 +1327,10 @@ async function showOrders() {
   tickPage = () => {
     for (const el of grid.box.querySelectorAll('[data-since]')) {
       const text = timeAgo(Number(el.dataset.since));
+      if (el.textContent !== text) el.textContent = text;
+    }
+    for (const el of grid.box.querySelectorAll('[data-next]')) {
+      const text = nextRefresh(Number(el.dataset.next));
       if (el.textContent !== text) el.textContent = text;
     }
   };

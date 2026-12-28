@@ -1179,6 +1179,15 @@ test('items whose status stays the same are checked less often, until something 
     await orders.sync();
     return minutes();
   };
+  // The page says when, and in a structure everything is due with the first item
+  const next = async (id) => (await pilot.get('/orders')).rows.find((r) => r.id === id).nextAt;
+  assert.equal(await next(31), db.prepare('SELECT due_at FROM market_books WHERE type_id = 587').get().due_at);
+  db.prepare("INSERT INTO market_books VALUES (?, 35, 1, '[]', 5, NULL, 0)").run(STRUCTURE);
+  assert.equal(await next(33), 5);
+  db.exec('DELETE FROM market_books WHERE type_id = 35');
+  const known = (await pilot.get('/me')).ordersVersion;
+  db.exec('UPDATE market_books SET due_at = due_at + 1 WHERE type_id = 587');
+  assert.notEqual((await pilot.get('/me')).ordersVersion, known); // so an open page shows the new time
   const waits = [minutes()];
   for (let i = 0; i < 7; i++) waits.push(await check());
   assert.deepEqual(waits, [5, 5, 5, 10, 20, 40, 60, 60]);

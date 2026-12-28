@@ -271,6 +271,8 @@ Each order is compared with everyone else's orders for the same item at the same
   sooner, if EVE already has newer prices.
 - **Modified** is the time since you placed the order or last changed its price. Sales don't count as a change. Point at it for the
   date and for when the order expires.
+- **Next refresh** counts down to the item's next check. It says "now" when the check is due, and the app starts those once a minute.
+- **The station** is picked at the top of the page. With "All stations", each order says where it is.
 - **Your own orders:** EVE updates that list every 20 minutes, so a new order can take that long to show. One that sold out or was
   cancelled leaves the page at the item's next check, or when EVE drops it from the list.
 
