@@ -15,7 +15,7 @@ import { loadStaticData } from '../src/sde.js';
 import { seedSampleMarket } from '../src/demo.js';
 import { createJobSync } from '../src/jobs.js';
 import { createContractSync } from '../src/contracts.js';
-import { compareOrder, createOrderSync, leaveOutCovered, quietWait } from '../src/orders.js';
+import { compareOrder, createOrderSync, fewAhead, leaveOutCovered, quietWait } from '../src/orders.js';
 import { balancesAt, createWalletSync } from '../src/wallets.js';
 import { addPoints, overTime, recordTotals } from '../src/totals.js';
 import { createCourier } from '../src/courier.js';
@@ -1105,6 +1105,18 @@ test('items whose status stays the same are checked less often, until something 
   repriced = true;
   await pilot.send('/api/orders/refresh', { method: 'POST' });
   assert.equal(minutes(), 5);
+});
+
+test('an order with little ahead of it gets a sign', async (t) => {
+  const order = { state: 'beaten', regionId: 10000002, unitsAhead: 10 };
+  assert.deepEqual(fewAhead(order, 100), { dailySales: 100 });
+  for (const [o, sales] of [[order, 99], [order, null], [order, 0], [{ ...order, regionId: 10000043 }, 100], [{ ...order, state: 'best' }, 100]]) assert.equal(fewAhead(o, sales), null);
+  const { browser } = await startApp(t);
+  const pilot = browser();
+  await pilot.signIn('1-corp');
+  const rows = (await pilot.get('/orders')).rows;
+  assert.ok(rows.find((r) => r.id === 32).fewAhead.dailySales > 1000); // Tritanium, with 14 units ahead
+  assert.equal(rows.find((r) => r.id === 34).fewAhead, null); // tied
 });
 
 test('with several orders for one item, the best one covers the others of its kind at that station', () => {

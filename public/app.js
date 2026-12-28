@@ -1170,6 +1170,15 @@ const orderFilter = { text: '', side: '', state: '', station: JITA_STATION };
 const isSettled = (o) => o.state === 'best' && o.also.orders > 0;
 const orderSort = { key: 'state', down: false };
 
+/** Warns that what is ahead of an order is so little that it may sell before a new price is worth it. */
+const fewAheadSign = (o) => withCard(h('span', { class: 'sign', tabIndex: 0, role: 'img', 'aria-label': `Only a few units ahead of your order for ${o.name}`, 'aria-describedby': 'hover-card' }),
+  () => h('table', {}, h('tbody', {}, [
+    [h('strong', {}, 'Only a small amount is ahead of you'), ''],
+    ['Units ahead', whole.format(o.unitsAhead)],
+    ['Sold per day', perDay(o.fewAhead.dailySales)],
+    ['Units ahead, as a share of that', `${(o.unitsAhead / o.fewAhead.dailySales * 100).toFixed(1)}%`],
+  ].map(([label, value]) => h('tr', {}, h('td', {}, label), h('td', {}, value))))));
+
 /** Asks EVE about all orders at once. It is kept outside the page, so an update meanwhile doesn't take it away. */
 const refreshOrders = (() => {
   const note = h('span', { class: 'quiet small', role: 'status' });
@@ -1205,7 +1214,8 @@ async function showOrders() {
   const columns = [
     { key: 'name', label: 'Item', value: (o) => o.name, cell: (o) => o.hasPage ? itemCell(o, sideName(o))
       : h('div', { class: 'item' }, itemPicture(o), h('div', {}, o.name, h('small', {}, sideName(o)))) },
-    { key: 'game', label: 'In game', text: true, cell: (o) => marketButton(o.typeId, o.name, 'Open', { class: 'small', 'aria-label': `Open ${o.name} in the in-game market` }) },
+    { key: 'game', label: 'In game', text: true, cell: (o) => h('div', { class: 'with-sign' }, h('span', { class: 'sign-place' }, o.fewAhead && fewAheadSign(o)),
+      marketButton(o.typeId, o.name, 'Open', { class: 'small', 'aria-label': `Open ${o.name} in the in-game market` })) },
     { key: 'state', label: 'Status', help: 'Compared with other people’s orders at the same station', text: true, rising: true, value: (o) => Object.keys(ORDER_STATES).indexOf(o.state),
       cell: (o) => h('div', { title: ORDER_NOTES[o.state] }, h('span', { class: `order-state ${o.state}` }, orderStateName(o)),
         o.state === 'beaten' && h('small', { title: `${whole.format(o.unitsAhead)} units at a better price` }, `${whole.format(o.ahead)} order${o.ahead > 1 ? 's' : ''} ahead`),
@@ -1264,6 +1274,7 @@ async function showOrders() {
     total, grid.box,
     h('p', { class: 'quiet small' }, 'Only orders placed at the same station count, so a buy order from a nearby system that also reaches it doesn’t. Your own orders don’t compete with each other. Of several for the same item, only the one with your best price is listed, and none once that is the lowest sell or highest buy. Pick the status Best price to see those too. The ISK totals count them all. Buy orders with a higher minimum amount than yours are left out.'),
     h('p', { class: 'quiet small' }, 'Each item is checked on its own, every 5 minutes at first. After its status has stayed the same for more than 2 checks, the wait doubles each time, up to 1 hour. It goes back to 5 minutes when the status changes, or when you place an order for the item or change your price. Opening this page, or pressing Refresh all orders, checks everything older than 5 minutes right away. EVE has nothing newer before that. EVE updates the list of your own orders every 20 minutes, so a new order can take that long to show.'),
+    h('p', { class: 'quiet small' }, 'A yellow sign means that all the units ahead of your order add up to 10% or less of what the item sells in a day, so they may be gone soon. Daily sales are the average over 30 days in The Forge region, so orders in other regions get no sign.'),
     !me.corporations.length && h('p', { class: 'quiet small' }, 'Corporation orders show here once a Director or the CEO connects the corporation, or a director approves you. ', h('a', { href: '#characters' }, 'Go to Characters')));
 }
 

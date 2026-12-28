@@ -3,6 +3,8 @@ import { CHARACTER_ORDERS_SCOPE, CORPORATION_ORDERS_SCOPE, STRUCTURE_MARKETS_SCO
 import { isListed } from './inventory.js';
 import { FIRST_STRUCTURE_ID } from './names.js';
 import { createReader, noteRead } from './reads.js';
+import { THE_FORGE } from './market.js';
+import { compare } from './history.js';
 
 export const ORDERS = { table: 'order_reads', noun: 'market orders', role: 'Accountant, Trader or Director',
   characterScope: CHARACTER_ORDERS_SCOPE, corporationScope: CORPORATION_ORDERS_SCOPE };
@@ -27,6 +29,10 @@ const ITEMS_PER_WINDOW = 2400;
 const AT_ONCE = 10;
 // An order missing from its market this long after it was placed has sold out or was cancelled.
 const SETTLED_MS = 10 * MINUTE;
+
+// When the orders ahead add up to no more than this share of what sells in a day, they will probably be gone soon.
+const FEW_AHEAD_SHARE = 0.1;
+const SALES_DAYS = 30;
 
 const marks = (list) => list.map(() => '?').join();
 
@@ -63,7 +69,7 @@ function describeOrder(o) {
   const issuedAt = Date.parse(o.issued);
   return { id: o.order_id, typeId: o.type_id, buy: Boolean(o.is_buy_order), forCorporation: Boolean(o.is_corporation),
     issuerId: o.issued_by ?? null, price: o.price, left: o.volume_remain, total: o.volume_total, min: o.min_volume ?? 1, range: o.range,
-    locationId: o.location_id, issuedAt, expiresAt: issuedAt + o.duration * 86_400_000 };
+    locationId: o.location_id, regionId: o.region_id, issuedAt, expiresAt: issuedAt + o.duration * 86_400_000 };
 }
 
 /** How long to leave an item alone after this many checks in a row without a change: 5 minutes at first, then twice as long each time, up to an hour. */
@@ -273,13 +279,24 @@ export const comparedOrders = (db, owners, visible, now) => leaveOutCovered(open
 /** The items these orders are buying, at any station. */
 export const itemsBuying = (orders) => new Set(orders.filter((o) => o.buy).map((o) => o.typeId));
 
+/**
+ * For an order with only a few units ahead of it: what the item sells in a day. Null for all others, and outside The Forge,
+ * the only region whose sales the app knows.
+ */
+export function fewAhead(order, dailySales) {
+  if (order.state !== 'beaten' || order.regionId !== THE_FORGE || !dailySales) return null;
+  return order.unitsAhead <= dailySales * FEW_AHEAD_SHARE ? { dailySales } : null;
+}
+
 /** What the page lists, with names. */
 export function orderRows(db, { types, systems }, owners, visible, now) {
   const placeName = db.prepare('SELECT name FROM locations WHERE id = ?');
   const personName = db.prepare('SELECT name FROM character_names WHERE id = ?');
-  return comparedOrders(db, owners, visible, now).map(({ locationId, issuerId, ...o }) => {
+  const orders = comparedOrders(db, owners, visible, now);
+  const sales = compare(db, [...new Set(orders.filter((o) => o.state === 'beaten').map((o) => o.typeId))], SALES_DAYS, now);
+  return orders.map(({ locationId, issuerId, ...o }) => {
     const type = types.get(o.typeId);
-    return { ...o, locationId, name: type?.name ?? `Type ${o.typeId}`, group: type?.group ?? null, hasPage: isListed(type), blueprint: type?.categoryId === 9,
+    return { ...o, locationId, fewAhead: fewAhead(o, sales.get(o.typeId)?.dailyVolume), name: type?.name ?? `Type ${o.typeId}`, group: type?.group ?? null, hasPage: isListed(type), blueprint: type?.categoryId === 9,
       location: placeName.get(locationId)?.name ?? systems.get(locationId)?.name ?? null, issuer: issuerId && (personName.get(issuerId)?.name ?? null) };
   });
 }
