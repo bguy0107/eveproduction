@@ -1162,7 +1162,9 @@ function buildBreakdown(d, whose) {
 
 /** The way EVE shows security: one decimal, and never 0.0 for low security. */
 const security = (n) => (n > 0 && n < 0.05 ? 0.1 : Math.round(n * 10) / 10).toFixed(1);
-const OFFERS_SHOWN = 10;
+/** A table of offers in a window of its own that scrolls, so a long list doesn't push the rest of the page away. */
+const offerTable = (label, head, rows) => h('div', { class: 'scroll', tabindex: 0, role: 'region', 'aria-label': label }, h('table', {},
+  h('thead', {}, h('tr', {}, head)), h('tbody', {}, rows)));
 
 const placeOf = (o) => o.place ?? `${o.structure ? 'Player structure' : 'Station'}${o.system ? ` in ${o.system}` : ''}`;
 
@@ -1178,21 +1180,19 @@ const jumpsCell = ({ mapped, jumps, safeJumps }) => h('td', {}, !mapped ? h('spa
 function whereToBuy(typeId, { name, invent }, onNone) {
   const cheapest = h('span', { class: 'quiet' }, 'Loading…');
   const list = h('div', { class: 'offers' }, h('p', { class: 'quiet small' }, 'Loading…'));
-  const intro = h('p', { class: 'quiet small' }, `NPCs sell the original ${name} here, at a fixed price.`);
   api(`/items/${typeId}/blueprint-offers`).then((offers) => {
     if (!offers.length) onNone();
     cheapest.className = '';
     cheapest.textContent = offers.length ? `from ${lowest(offers, 'price')}` : 'None for sale';
-    const draw = (shown) => fill(list, offers.length ? intro : h('p', { class: 'quiet small' }, `No NPC is selling the ${name} in the regions the app looks in right now.`),
-      offers.length > 0 && h('div', { class: 'scroll' }, h('table', {},
-        h('thead', {}, h('tr', {}, ['Location', 'Region', 'Security', 'Jumps from Jita', 'For sale', 'Price'].map((t, i) => h('th', { scope: 'col', class: i < 2 ? 'text' : t.startsWith('Jumps') && 'jumps' }, t)))),
-        h('tbody', {}, offers.slice(0, shown).map((o) => h('tr', {},
+    if (!offers.length) return fill(list, h('p', { class: 'quiet small' }, `No NPC is selling the ${name} in the regions the app looks in right now.`));
+    fill(list, h('p', { class: 'quiet small' }, `NPCs sell the original ${name} in ${offers.length === 1 ? 'one place' : `${whole.format(offers.length)} places`}, at a fixed price.`),
+      offerTable(`Where NPCs sell the ${name}`,
+        ['Location', 'Region', 'Security', 'Jumps from Jita', 'For sale', 'Price'].map((t, i) => h('th', { scope: 'col', class: i < 2 ? 'text' : t.startsWith('Jumps') && 'jumps' }, t)),
+        offers.map((o) => h('tr', {},
           h('td', { class: 'where' }, placeOf(o)),
           h('td', { class: 'text' }, o.region),
           h('td', {}, o.security === null ? '–' : security(o.security)),
-          jumpsCell(o), h('td', {}, whole.format(o.quantity)), h('td', {}, isk(o.price)))))),
-      offers.length > shown && h('div', { class: 'more' }, h('button', { onclick: () => draw(offers.length) }, `Show all ${offers.length} places`))));
-    draw(OFFERS_SHOWN);
+          jumpsCell(o), h('td', {}, whole.format(o.quantity)), h('td', {}, isk(o.price))))));
   }).catch((err) => {
     if (!me) return;
     cheapest.textContent = 'Not available';
@@ -1203,19 +1203,16 @@ function whereToBuy(typeId, { name, invent }, onNone) {
 
 /** Public contracts that sell copies of the missing blueprint, closest to Jita first. */
 function copyList(typeId, { readAt, offers }) {
-  const list = h('div', { class: 'offers' });
-  const draw = (shown) => fill(list,
+  const list = h('div', { class: 'offers' },
     h('p', { class: 'quiet small' }, `${offers.length ? 'Public contracts with only copies of this blueprint' : 'No public contract sells copies of this blueprint'}, as of ${
       new Date(readAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. This updates once an hour.`),
-    offers.length > 0 && h('div', { class: 'scroll' }, h('table', {},
-      h('thead', {}, h('tr', {}, ['Location', 'Jumps from Jita', 'ME / TE', 'Runs', 'Contracts', 'Price', 'Per run'].map((t, i) => h('th', { scope: 'col', class: ['text', 'jumps'][i] }, t)))),
-      h('tbody', {}, offers.slice(0, shown).map((o) => h('tr', {},
+    offers.length > 0 && offerTable('Blueprint copies on contracts',
+      ['Location', 'Jumps from Jita', 'ME / TE', 'Runs', 'Contracts', 'Price', 'Per run'].map((t, i) => h('th', { scope: 'col', class: ['text', 'jumps'][i] }, t)),
+      offers.map((o) => h('tr', {},
         h('td', { class: 'where' }, placeOf(o), h('div', { class: 'quiet small' }, [o.region, o.security !== null && security(o.security)].filter(Boolean).join(' · '))),
         jumpsCell(o), h('td', {}, `${o.me} / ${o.te}`),
         h('td', {}, o.copies > 1 ? `${o.copies} × ${whole.format(o.runs)}` : whole.format(o.runs)),
-        h('td', {}, whole.format(o.contracts)), h('td', {}, isk(o.price)), h('td', {}, isk(o.perRun))))))),
-    offers.length > shown && h('div', { class: 'more' }, h('button', { onclick: () => draw(offers.length) }, `Show all ${offers.length} offers`)));
-  draw(OFFERS_SHOWN);
+        h('td', {}, whole.format(o.contracts)), h('td', {}, isk(o.price)), h('td', {}, isk(o.perRun))))));
   return fold(`copies/${typeId}`, h('span', {}, 'Blueprint copies on contracts'),
     offers.length ? `from ${lowest(offers, 'perRun')} per run` : 'None for sale', list);
 }
