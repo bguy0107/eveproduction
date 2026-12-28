@@ -854,7 +854,7 @@ const archiveNote = (a) => a && a.days < a.wanted * 0.95 && h('p', { class: 'sma
 // ---- Margin Finder ----
 
 // dayProfit is in millions of ISK
-const marginFilter = { text: '', min: '15', max: '100', dayProfit: '10', sales: '10', period: '30' };
+const marginFilter = { text: '', min: '30', max: '100', dayProfit: '10', sales: '10', period: '7' };
 const marginSort = { key: 'margin', down: true };
 /** A buy order of 0.01 ISK makes for a margin of billions of percent, which nobody needs every digit of. */
 const marginText = (n) => n >= 1e6 ? `+${short.format(n)}%` : n >= 1000 ? `+${whole.format(n)}%` : percent(n);
