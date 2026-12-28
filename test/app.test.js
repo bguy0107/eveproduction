@@ -746,7 +746,7 @@ test('contents are read once, within what EVE allows, and go when the character 
   assert.equal(db.prepare('SELECT count(*) AS n FROM contract_items WHERE contract_id >= 1000').get().n, 0);
 });
 
-test('Ship To Market lists the structures with items in the chosen corporation hangar', async (t) => {
+test('Ready To Sell lists the structures with items in the chosen corporation hangar', async (t) => {
   const OFFICE = 27, CAN = 17366;
   const eve = (path, init) => {
     if (new URL(path).pathname !== `/corporations/${HOME}/assets`) return fakeEve(path, init);

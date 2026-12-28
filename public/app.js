@@ -4,7 +4,7 @@ const main = document.querySelector('#main');
 const header = document.querySelector('#header');
 const menu = document.querySelector('#menu');
 
-const MENU_PAGES = { assets: 'Assets', blueprints: 'What To Build', jobs: 'Jobs', contracts: 'Contracts', shipping: 'Ship To Market' };
+const MENU_PAGES = { assets: 'Assets', blueprints: 'What To Build', jobs: 'Jobs', contracts: 'Contracts', shipping: 'Ready To Sell' };
 const BANNER_PAGES = { settings: 'Settings', characters: 'Characters' };
 const PAGES = { ...MENU_PAGES, ...BANNER_PAGES };
 const ITEM_TAB = 'Item Details';
@@ -886,7 +886,7 @@ async function showContract(id) {
       : h('p', { class: 'quiet' }, 'No bids known.')]);
 }
 
-// ---- Ship To Market ----
+// ---- Ready To Sell ----
 
 async function showShipping() {
   const { hangar, reading, structures } = await pageData('/shipping');
@@ -901,8 +901,8 @@ async function showShipping() {
     s.worth !== null && s.unpriced > 0 && h('small', {}, `${whole.format(s.unpriced)} without a price`)];
 
   fill(main,
-    h('h1', {}, 'Ship To Market'),
-    h('p', { class: 'quiet' }, hangar === 'none' ? 'Structures with items waiting in the corporation hangar you ship from.'
+    h('h1', {}, 'Ready To Sell'),
+    h('p', { class: 'quiet' }, hangar === 'none' ? 'Structures with items waiting in the corporation hangar you sell from.'
       : [`Structures with items waiting in corporation hangar ${hangar}. `, settings('Change hangar')]),
     !me.corporations.length ? h('div', { class: 'empty' }, 'Corporation hangars show here once a Director or the CEO connects the corporation, or a director approves you. ', h('a', { href: '#characters' }, 'Go to Characters'))
       : hangar === 'none' ? h('div', { class: 'empty' }, 'Pick the corporation hangar you keep things for the market in. ', settings('Go to Settings'))
@@ -1144,11 +1144,11 @@ async function showSettings() {
     system('reactionSystem', 'System'),
     choice('reactionRig', 'Material rig', rigs),
     number('reactionTax', 'Facility tax (%)'))),
-  h('section', { class: 'panel' }, h('h2', {}, 'Ship To Market'), h('div', { class: 'fields' },
+  h('section', { class: 'panel' }, h('h2', {}, 'Ready To Sell'), h('div', { class: 'fields' },
     choice('shipHangar', 'Corporation hangar', [['none', 'None'], ...[1, 2, 3, 4, 5, 6, 7].map((n) => {
       const count = s.hangarCounts[n] ?? 0;
       return [String(n), `Hangar ${n} (${count ? `items in ${count} structure${count > 1 ? 's' : ''}` : 'empty'})`];
-    })], 'Counted from the top, in the order the game lists them. The Ship To Market page shows what is in it.'))),
+    })], 'Counted from the top, in the order the game lists them. The Ready To Sell page shows what is in it.'))),
   h('section', { class: 'panel' }, h('h2', {}, 'Components and invention'), h('div', { class: 'fields' },
     check('buildComponents', 'Build components when it’s cheaper', 'Covers capital parts, Tech II components and reactions, all the way down.'),
     check('includeInvention', 'Include invention in Tech II and III costs', 'Averages in failed attempts, without decryptors.'),
