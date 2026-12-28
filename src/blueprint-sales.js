@@ -6,9 +6,13 @@ import { sharedRuns } from './patience.js';
 // NPCs sell each ordinary blueprint original in at least one of these, so finding none means it isn't sold.
 const REGIONS = new Map([[THE_FORGE, 'The Forge'], [10000043, 'Domain'], [10000032, 'Sinq Laison'], [10000033, 'The Citadel'],
   [10000042, 'Metropolis'], [10000016, 'Lonetrek'], [10000030, 'Heimatar'], [10000038, 'The Bleak Lands'],
-  [10000057, 'Outer Ring']]); // where the mining ships come from
+  // These have the originals of the mining ships, and of some modules and structures
+  [10000057, 'Outer Ring'], [10000020, 'Tash-Murkon'], [10000028, 'Molden Heath'], [10000049, 'Khanid'], [10000052, 'Kador'],
+  [10000065, 'Kor-Azor'], [10001000, 'Yasna Zakh']]);
 const RECHECK_MS = 7 * 24 * 3600_000;
 const KEEP_OFFERS_MS = 30 * 60_000;
+// Players can place an order for 90 days at most. The ones that last longer are NPCs selling at their fixed price.
+const LONGEST_PLAYER_ORDER = 90;
 
 const sellOrders = async (esi, region, typeId) =>
   (await esi.request(`/markets/${region}/orders?order_type=sell&type_id=${typeId}`)).data;
@@ -51,14 +55,14 @@ export function blueprintToBuy(data, productId, have, unsold = new Set()) {
   return source ? { typeId: source, invent: true } : null;
 }
 
-/** Finds out where a blueprint original is for sale, and remembers it for a while. */
+/** Finds out where NPCs sell a blueprint original, leaving out players who sell it on, and remembers it for a while. */
 export function createBlueprintOffers({ db, esi, names, now = Date.now }) {
   const kept = new Map(); // blueprint type -> { at, offers }
   const once = sharedRuns();
 
   async function read(typeId) {
     const orders = (await Promise.all([...REGIONS].map(async ([id, region]) =>
-      (await sellOrders(esi, id, typeId)).map((o) => ({ ...o, region }))))).flat();
+      (await sellOrders(esi, id, typeId)).filter((o) => o.duration > LONGEST_PLAYER_ORDER).map((o) => ({ ...o, region }))))).flat();
     // Structures are left without a name, because only people who can dock there may read it.
     await names.locations(orders.map((o) => o.location_id).filter((id) => id < FIRST_STRUCTURE_ID));
     const nameOf = db.prepare('SELECT name FROM locations WHERE id = ?');

@@ -19,6 +19,7 @@ import { createCourier } from '../src/courier.js';
 import { createNames } from '../src/names.js';
 import { createBlueprintOffers } from '../src/blueprint-sales.js';
 import { saveCopies } from '../src/blueprint-copies.js';
+import { loadMarket } from '../src/market.js';
 import { CORPORATION_SCOPES, LoginExpiredError, loginScopes, PERSONAL_SCOPES } from '../src/sso.js';
 
 const HOME = 98_000_001, OTHER = 98_000_002, STATION = 60003760, STRUCTURE = 1_030_000_000_001;
@@ -240,9 +241,9 @@ test('someone without a blueprint is shown where it is sold, cheapest place firs
     if (!m) return fakeEve(path, init);
     asked++;
     if (down) return new Response('{}', { status: 403 });
-    const order = (location_id, system_id, price, volume_remain) => ({ location_id, system_id, price, volume_remain });
+    const order = (location_id, system_id, price, volume_remain, duration = 365) => ({ location_id, system_id, price, volume_remain, duration });
     return new Response(JSON.stringify(url.searchParams.get('type_id') !== '17322' && url.searchParams.get('type_id') !== '691' ? []
-      : m[1] === '10000002' ? [order(STATION, 30000142, 900, 1), order(STATION, 30000142, 700, 2)]
+      : m[1] === '10000002' ? [order(STATION, 30000142, 900, 1), order(STATION, 30000142, 700, 2), order(STATION, 30000142, 1, 9, 90)]
       : m[1] === '10000043' ? [order(STRUCTURE, 30000144, 500, 4)] : []));
   });
   const pilot = browser();
@@ -279,6 +280,7 @@ test('someone without a blueprint is shown the copies in public contracts', asyn
     { ...copy, contractId: 4, price: 8, runs: 1, copies: 1, locationId: STRUCTURE, systemId: null }, { ...copy, contractId: 5, typeId: 691 }] });
   const { copies } = await pilot.get('/items/11545');
   assert.equal(copies.readAt, 5);
+  assert.deepEqual(loadMarket(db).copies.get(17322), { perRun: 8, me: 3 });
   assert.deepEqual(copies.offers.map((o) => [o.structure, o.system, o.runs, o.copies, o.perRun, o.contracts]),
     [[true, null, 1, 1, 8, 1], [false, 'Jita', 5, 2, 10, 2]]);
   assert.equal((await pilot.get('/items/587')).copies, null); // they have this blueprint

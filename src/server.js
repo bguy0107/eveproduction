@@ -138,7 +138,7 @@ export function createServer({ db, config, sso, accounts, sync, jobs, contracts,
   // Prices are read once per refresh, not once per request.
   let marketCache = null;
   const market = () => {
-    const version = `${getMeta(db, 'prices_at')}/${getMeta(db, 'industry_at')}/${getMeta(db, 'blueprint_sales_at')}`;
+    const version = `${getMeta(db, 'prices_at')}/${getMeta(db, 'industry_at')}/${getMeta(db, 'blueprint_sales_at')}/${getMeta(db, 'copies_read_at')}`;
     if (marketCache?.version !== version) marketCache = { version, ...loadMarket(db) };
     return marketCache;
   };

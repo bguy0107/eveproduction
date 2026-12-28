@@ -417,8 +417,10 @@ const costCell = (row) => {
   if (!row.kind) return h('span', { class: 'quiet' }, 'Can’t be built');
   if (row.buildCost === null) return h('span', { class: 'quiet', title: 'A material has no Jita price right now' }, 'No material price');
   return row.blueprintUnknown
-    ? h('span', { title: 'Doesn’t include the blueprint copy, which has no market price' }, `${isk(row.buildCost)} + copy`)
-    : isk(row.buildCost);
+    ? h('span', { title: 'Doesn’t include the blueprint copy, because no public contract sells one right now' }, `${isk(row.buildCost)} + copy`)
+    : row.blueprintSource === 'contract'
+      ? h('span', { title: 'Includes a blueprint copy, at the cheapest price in public contracts' }, isk(row.buildCost))
+      : isk(row.buildCost);
 };
 /** Only says Build when the blueprint can be had and is paid for in the build cost. */
 const verdict = (row) => {
@@ -431,7 +433,7 @@ const verdictCell = (row) => {
   const v = verdict(row);
   if (!v) return h('span', { class: 'quiet' }, '–');
   if (v === 'Copy') {
-    return h('div', { class: 'quiet', title: 'You don’t own this blueprint and the market doesn’t sell it. If you find a copy, building is only cheaper when the copy costs less than this for each item it makes.' },
+    return h('div', { class: 'quiet', title: 'You don’t own this blueprint, and neither the market nor a public contract sells it right now. If you find a copy, building is only cheaper when the copy costs less than this for each item it makes.' },
       'Needs a blueprint', h('small', {}, `under ${isk(row.difference)} each`));
   }
   return h('div', { title: v === 'Build' && row.blueprintSource === 'market' && 'You’d have to buy the blueprint original first. Its price isn’t included.' },
@@ -568,7 +570,7 @@ async function showBlueprints() {
     r.kind === 'manufacturing' && `ME ${r.me} TE ${r.te}`,
   ].filter(Boolean).join(' · ');
   const source = (r) => r.owned ? 'owned' : r.blueprintSource.startsWith('invention') ? 'invention' : r.blueprintSource;
-  const SOURCES = { market: 'Blueprint original for sale', invention: 'Blueprint from invention', unknown: 'Needs a blueprint copy' };
+  const SOURCES = { market: 'Blueprint original for sale', invention: 'Blueprint from invention', contract: 'Blueprint copy from a contract', unknown: 'Needs a blueprint copy' };
   // What a copy costs isn't known, so neither is the profit.
   const needsCopy = (r) => source(r) === 'unknown';
   const usual = 'The Jita price is more than 10 times what people have paid this month, so the profit counts with the usual price.';
@@ -581,7 +583,7 @@ async function showBlueprints() {
       cell: (r) => r.usualPrice === null ? priceCell(r) : h('div', { title: usual }, isk(r.jita), h('small', {}, `usually ${isk(r.usualPrice)}`)) },
     { key: 'profit', label: 'Profit each', help: 'After sales tax and broker fee', value: (r) => needsCopy(r) ? null : r.profit,
       cell: (r) => !needsCopy(r) || r.profit === null || r.profit <= 0 ? h('span', { class: r.profit < 0 ? 'bad' : '' }, signed(r.profit))
-        : h('div', { class: 'quiet', title: 'The market doesn’t sell this blueprint. If you find a copy, building only pays when the copy costs less than this for each item it makes.' },
+        : h('div', { class: 'quiet', title: 'Neither the market nor a public contract sells this blueprint right now. If you find a copy, building only pays when the copy costs less than this for each item it makes.' },
           'Depends on the copy', h('small', {}, `if under ${isk(r.profit)} each`)) },
     { key: 'margin', label: 'Margin', help: 'Profit as a share of build cost', value: (r) => needsCopy(r) ? null : r.margin,
       cell: (r) => needsCopy(r) ? '–' : h('span', { class: r.margin < 0 ? 'bad' : '' }, percent(r.margin)) },
@@ -1125,7 +1127,8 @@ function buildBreakdown(d, whose) {
   const print = {
     owned: ['Blueprint', 'You own it'],
     market: ['Blueprint', 'Not included: you’d need to buy the original'],
-    unknown: ['Blueprint copy', 'Not included: no market price'],
+    contract: ['Blueprint copies, at the cheapest contract price', isk(d.blueprint.perRun * d.runs)],
+    unknown: ['Blueprint copy', 'Not included: no contract sells one right now'],
     'invention-ignored': ['Invention', 'Not included, by your settings'],
     invention: ['Invention', d.blueprint.unknown ? 'Not included: a datacore or relic has no Jita price' : isk(d.blueprint.perRun * d.runs)],
   }[d.blueprint.source];
@@ -1167,12 +1170,12 @@ function whereToBuy(typeId, { name, invent }) {
   const cheapest = h('span', { class: 'quiet' }, 'Loading…');
   const list = h('div', { class: 'offers' }, h('p', { class: 'quiet small' }, 'Loading…'));
   const intro = h('p', { class: 'quiet small' }, invent
-    ? `This item’s own blueprint isn’t sold. You invent it from copies of the ${name}, which is sold here.`
-    : `The ${name} is sold as an original here.`);
+    ? `This item’s own blueprint isn’t sold. You invent it from copies of the ${name}, which NPCs sell here at a fixed price.`
+    : `NPCs sell the original ${name} here, at a fixed price.`);
   api(`/items/${typeId}/blueprint-offers`).then((offers) => {
     cheapest.className = '';
     cheapest.textContent = offers.length ? `from ${isk(offers[0].price)}` : 'None for sale';
-    const draw = (shown) => fill(list, offers.length ? intro : h('p', { class: 'quiet small' }, `Nobody is selling the ${name} in the main trade regions right now.`),
+    const draw = (shown) => fill(list, offers.length ? intro : h('p', { class: 'quiet small' }, `No NPC is selling the ${name} in the regions the app looks in right now.`),
       offers.length > 0 && h('div', { class: 'scroll' }, h('table', {},
         h('thead', {}, h('tr', {}, ['Location', 'Region', 'Security', 'For sale', 'Price'].map((t, i) => h('th', { scope: 'col', class: i < 2 && 'text' }, t)))),
         h('tbody', {}, offers.slice(0, shown).map((o) => h('tr', {},

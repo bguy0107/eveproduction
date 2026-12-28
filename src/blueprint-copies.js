@@ -111,6 +111,15 @@ export function namePlaces(db, names) {
   return names.locations(ids.map((r) => r.id).filter((id) => id < FIRST_STRUCTURE_ID));
 }
 
+/** What the cheapest copy of each blueprint costs for one run: Map(blueprint type -> { perRun, me }) */
+export function cheapestCopies(db, now = Date.now()) {
+  const rows = db.prepare(`SELECT type_id, me, perRun FROM (
+      SELECT type_id, me, price / (runs * copies) AS perRun,
+        ROW_NUMBER() OVER (PARTITION BY type_id ORDER BY price / (runs * copies), me DESC) AS place
+      FROM blueprint_copies WHERE expires_at > ?) WHERE place = 1`).all(now);
+  return new Map(rows.map((r) => [r.type_id, { perRun: r.perRun, me: r.me }]));
+}
+
 /**
  * The public contracts that sell copies of a blueprint, cheapest per run first. Contracts that offer the same thing at the
  * same place are counted together. Null until the contracts have been read.

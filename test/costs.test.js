@@ -97,9 +97,9 @@ test('recipes that need each other do not loop forever', () => {
 
 test('only blueprints that can be had count as buildable', () => {
   const RIFTER_BP = 691;
-  const as = (materials, { unsold = [], owned, settings = {} } = {}, productId = RIFTER) => {
+  const as = (materials, { unsold = [], copies, owned, settings = {} } = {}, productId = RIFTER) => {
     const recipe = { ...data.recipeByProduct.get(productId), ...(materials && { materials }) };
-    return createCalculator(data, { ...market, unsold: new Set(unsold) }, readSettings(settings), owned).evaluate(recipe).blueprint;
+    return createCalculator(data, { ...market, unsold: new Set(unsold), copies }, readSettings(settings), owned).evaluate(recipe).blueprint;
   };
   const own = new Map([[RIFTER_BP, { me: 0, te: 0, runs: 1, original: false }]]);
   const praxis = [{ typeID: 34, quantity: 1 }];
@@ -110,6 +110,18 @@ test('only blueprints that can be had count as buildable', () => {
   assert.equal(as([{ typeID: PLATE, quantity: 1 }], { unsold: [RIFTER_BP] }).source, 'unknown'); // a faction upgrade of another item
   assert.equal(as(praxis).source, 'market'); // shuttles are one mineral too, and are sold
   assert.equal(as(praxis, { unsold: [RIFTER_BP], owned: own }).source, 'owned');
+  // The cheapest contract stands in for blueprints that only come as copies, and for no others
+  const copies = new Map([[RIFTER_BP, { perRun: 50, me: 3 }], [11372, { perRun: 70, me: 1 }]]);
+  assert.deepEqual(as(null, { unsold: [RIFTER_BP], copies }), { perRun: 50, me: 3, source: 'contract' });
+  assert.equal(as(null, { copies }).source, 'market');
+  assert.equal(as(praxis, { unsold: [RIFTER_BP], copies }).source, 'none');
+  assert.equal(as(null, { unsold: [RIFTER_BP], copies, owned: own }).source, 'owned');
+  assert.equal(as(null, { copies }, WOLF).source, 'invention');
+  assert.equal(as(null, { unsold: [RIFTER_BP], copies }, WOLF).perRun, 70);
+  const recipe = data.recipeByProduct.get(RIFTER);
+  const at = (me, perRun) => createCalculator(data, { ...market, unsold: new Set([RIFTER_BP]), copies: new Map([[RIFTER_BP, { perRun, me }]]) }, readSettings()).evaluate(recipe);
+  assert.equal(at(3, 50).me, 3);
+  near(at(3, 50).total - at(3, 0).total, 50 * at(3, 50).runs);
   // Invented from a copy that isn't sold either, unless you have it
   assert.equal(as(null, { unsold: [RIFTER_BP] }, WOLF).source, 'unknown');
   assert.equal(as(null, { unsold: [RIFTER_BP], owned: own }, WOLF).source, 'invention');

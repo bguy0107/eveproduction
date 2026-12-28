@@ -142,14 +142,15 @@ Keep `.env` with the backup: the EVE logins in the database can only be read wit
 - Job fee: `EIV × (system cost index × (1 − structure bonus) + facility tax + 4% SCC surcharge)`, where EIV is
   the ME 0 materials at CCP's adjusted prices.
 - Tech II and III: datacores, relics, copying and invention fees, averaged over failed attempts.
-- Blueprints: an item only counts as cheaper to build if you own its blueprint, or can buy the original or invent it.
-  The app checks once a week that blueprints are really for sale. Otherwise it says "Needs a blueprint", with the most
+- Blueprints: an item only counts as cheaper to build if you own its blueprint, or can buy or invent it.
+  The app checks once a week that originals are really for sale. For blueprints that only come as copies, such as faction
+  ones, the cost includes the cheapest copy in public contracts, per run. When there is none it says "Needs a blueprint", with the most
   a copy may cost for building to pay off. Items such as the Praxis, whose recipe in EVE's data is only a stand-in,
   count as unbuildable unless you own a blueprint.
 - Blueprints you don't own: the ME from Settings (10 unless you change it) when the original is for sale, 2 when it is
-  invented, and 0 for copies nobody sells as an original.
+  invented, and that of the cheapest contract for blueprints that only come as copies, or 0 when there is none.
 - Profit: Jita price, minus sales tax and broker fee, minus build cost. The price of a blueprint original isn't included.
-  Items that need a copy show no profit, only what that copy may cost at most.
+  Items that need a copy nobody sells show no profit, only what that copy may cost at most.
 
 What To Build lists every item the market trades that has a real recipe and sells at least 1 a day in The Forge over the
 period you pick, whether or not you own the blueprint. Items whose sales history hasn't loaded yet stay in the list. When the cheapest Jita sell order asks more
@@ -297,8 +298,8 @@ files start in February 2022.
 ## What the costs leave out
 
 
-- The price of faction, storyline and other blueprint copies that have no market price. These show as "+ copy". An item's
-  page lists the copies in public contracts, which the app reads from EVE Ref once an hour (about 6 MB each time). Contracts
+- The price of faction, storyline and other blueprint copies when no public contract sells one. These show as "+ copy". An
+  item's page lists the copies in public contracts, which the app reads from EVE Ref once an hour (about 6 MB each time). Contracts
   that also hold something else are left out.
 - Hauling, decryptors, and the alpha clone surcharge.
 - Rigs apply to everything you build, though in game each rig covers certain categories.

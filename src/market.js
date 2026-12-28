@@ -1,3 +1,4 @@
+import { cheapestCopies } from './blueprint-copies.js';
 import { setMeta, transaction } from './db.js';
 
 export const THE_FORGE = 10000002;
@@ -78,6 +79,7 @@ export function loadMarket(db) {
     averages: new Map(reference.filter((p) => p.average).map((p) => [p.type_id, p.average])),
     // Blueprints that turned out not to be for sale. Those not looked up yet get the benefit of the doubt.
     unsold: new Set(db.prepare('SELECT type_id FROM blueprint_sales WHERE on_sale = 0').all().map((r) => r.type_id)),
+    copies: cheapestCopies(db),
     indices: new Map(db.prepare('SELECT * FROM cost_indices').all()
       .map((c) => [`${c.system_id}:${c.activity}`, c.value])),
   };

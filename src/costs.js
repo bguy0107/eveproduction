@@ -86,7 +86,8 @@ function rigMultiplier(system, kind) {
 /**
  * @param data     static data from loadStaticData()
  * @param market   { prices: Map(type -> {sell, buy}), adjusted: Map, averages: Map, indices: Map('system:activity' -> n),
- *                   unsold: Set(blueprint types nobody sells) }
+ *                   unsold: Set(blueprint types nobody sells),
+ *                   copies: Map(blueprint type -> { perRun, me }), the cheapest copy in public contracts }
  * @param settings from readSettings()
  * @param owned    Map(blueprint type -> { me, te, original, runs }), the blueprints to assume
  */
@@ -123,8 +124,10 @@ export function createCalculator(data, market, settings, owned = new Map()) {
     if (recipe.kind === 'reaction') return 0;
     const own = owned.get(recipe.blueprintId);
     if (own) return own.me;
+    // Copies that nobody sells as an original, such as faction ones, mostly come unresearched and can't be improved.
+    const print = blueprintCost(recipe);
+    if (print.source === 'contract') return print.me;
     if (data.inventions.has(recipe.blueprintId)) return 2;
-    // Copies that nobody sells as an original, such as faction ones, come unresearched and can't be improved.
     return isSold(recipe.blueprintId) ? settings.defaultMe : 0;
   };
 
@@ -171,6 +174,12 @@ export function createCalculator(data, market, settings, owned = new Map()) {
   const isPlaceholder = ({ materials, productId }) => materials.length === 1 &&
     (materials[0].typeID === productId || data.types.get(materials[0].typeID)?.group === MINERALS);
 
+  /** For blueprints that only come as copies: the cheapest one in public contracts, if there is any. */
+  const copyCost = (blueprintId) => {
+    const copy = market.copies?.get(blueprintId);
+    return copy ? { ...copy, source: 'contract' } : { perRun: 0, source: 'unknown', unknown: true };
+  };
+
   /** What still has to be paid for the blueprint itself, and where it comes from. unknown: its price is. */
   function blueprintCost(recipe) {
     const own = owned.get(recipe.blueprintId);
@@ -181,7 +190,7 @@ export function createCalculator(data, market, settings, owned = new Map()) {
       // Triglavian blueprints, for example, are invented from copies that are only found in space.
       const isPrint = data.types.get(result?.sourceId)?.categoryId === BLUEPRINT_CATEGORY;
       if (isPrint && !owned.has(result.sourceId) && !isSold(result.sourceId)) {
-        return { perRun: 0, source: 'unknown', unknown: true };
+        return copyCost(recipe.blueprintId);
       }
       return result
         ? { perRun: result.perCopy / result.runs, source: 'invention', ...result }
@@ -190,8 +199,8 @@ export function createCalculator(data, market, settings, owned = new Map()) {
     if (own) return { perRun: 0, source: 'owned' };
     if (invented) return { perRun: 0, source: 'invention-ignored' };
     if (!isSold(recipe.blueprintId)) {
-      // A real recipe may still come as a faction, storyline or event copy, whose price we can't know.
-      return { perRun: 0, source: isPlaceholder(recipe) ? 'none' : 'unknown', unknown: true };
+      // A real recipe may still come as a faction, storyline or event copy.
+      return isPlaceholder(recipe) ? { perRun: 0, source: 'none', unknown: true } : copyCost(recipe.blueprintId);
     }
     return { perRun: 0, source: 'market' };
   }
