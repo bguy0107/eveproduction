@@ -166,6 +166,9 @@ test('signing in reads all pages of assets and finds the build costs', async (t)
   assert.deepEqual(locations.map((l) => l.id).sort((a, b) => a - b), [STATION, STRUCTURE]);
   assert.equal((await pilot.get(`/items?location=${STRUCTURE}`)).rows.length, 1);
   assert.equal((await pilot.get('/blueprints')).rows[0].name, 'Rifter');
+  // Everything else that can be built is listed too
+  assert.deepEqual((await pilot.get('/blueprints')).rows.map((r) => [r.typeId, r.owned]).sort((a, b) => a[0] - b[0]),
+    [[587, true], [11371, false], [11545, false], [16670, false]]);
   // Tokens are never stored readable
   const stored = db.prepare('SELECT refresh_token, access_token FROM characters').get();
   assert.ok(!JSON.stringify(stored).includes('refresh-1') && !JSON.stringify(stored).includes('access-1'));

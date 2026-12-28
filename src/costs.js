@@ -121,7 +121,9 @@ export function createCalculator(data, market, settings, owned = new Map()) {
     if (recipe.kind === 'reaction') return 0;
     const own = owned.get(recipe.blueprintId);
     if (own) return own.me;
-    return data.inventions.has(recipe.blueprintId) ? 2 : settings.defaultMe;
+    if (data.inventions.has(recipe.blueprintId)) return 2;
+    // Copies that nobody sells as an original, such as faction ones, come unresearched and can't be improved.
+    return isSold(recipe.blueprintId) ? settings.defaultMe : 0;
   };
 
   /** Cost of one invented blueprint copy, on average, counting failed attempts. */
@@ -254,6 +256,14 @@ export function createCalculator(data, market, settings, owned = new Map()) {
     return { sell, buy, estimate, jita };
   }
 
+  // Selling straight to a buy order has no broker fee.
+  const fees = settings.salesTax + (settings.productPrice === 'sell' ? settings.brokerFee : 0);
+  /** What is left of a price after fees and the build cost, for one unit. */
+  const profitAt = (jita, buildCost) => {
+    const profit = jita === null || buildCost === null ? null : jita * (1 - fees / 100) - buildCost;
+    return { profit, margin: profit !== null && buildCost > 0 ? (profit / buildCost) * 100 : null };
+  };
+
   /** Full cost breakdown for a recipe, compared with Jita. */
   function evaluate(recipe) {
     const facility = facilities[recipe.kind];
@@ -274,23 +284,21 @@ export function createCalculator(data, market, settings, owned = new Map()) {
     const buildCost = missing.length ? null : total / units;
 
     const { sell, buy, estimate, jita } = jitaPrice(recipe.productId);
-    // Selling straight to a buy order has no broker fee.
-    const fees = settings.salesTax + (settings.productPrice === 'sell' ? settings.brokerFee : 0);
     const comparable = buildCost !== null && jita !== null;
-    const profit = comparable ? jita * (1 - fees / 100) - buildCost : null;
     return {
       kind: recipe.kind, blueprintId: recipe.blueprintId, productId: recipe.productId,
       runs, units, me, materials, materialTotal, jobFee, blueprint: print,
       total: missing.length ? null : total, buildCost, missing, jita, estimate, sell, buy,
       difference: comparable ? jita - buildCost : null,
       differencePct: comparable && jita > 0 ? ((jita - buildCost) / jita) * 100 : null,
-      profit, margin: profit !== null && buildCost > 0 ? (profit / buildCost) * 100 : null,
+      ...profitAt(jita, buildCost),
     };
   }
 
   const memo = new Map();
   return {
     jitaPrice,
+    profitAt,
     evaluate(recipe) {
       if (!memo.has(recipe.blueprintId)) memo.set(recipe.blueprintId, evaluate(recipe));
       return memo.get(recipe.blueprintId);

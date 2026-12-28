@@ -1,12 +1,14 @@
 import express from 'express';
 import path from 'node:path';
+import { promisify } from 'node:util';
+import { gzip } from 'node:zlib';
 import { ROOT } from './config.js';
 import { getMeta } from './db.js';
 import { loadMarket } from './market.js';
 import { createCalculator, readSettings } from './costs.js';
 import { bestBlueprints, blueprintPlaces, blueprintRows, isListed, itemRows, readOwned } from './inventory.js';
 import {
-  archiveProgress, availablePeriods, closestPeriod, compare, historyPending, overpriced, PERIODS, priceChanges, tradeReader, typesToFollow,
+  archiveProgress, availablePeriods, closestPeriod, compare, createBuildableTrades, historyPending, overpriced, PERIODS, priceChanges, tradeReader, typesToFollow,
 } from './history.js';
 import { JITA_DAYS, jitaItem } from './jita-history.js';
 import { NotAllowedError } from './accounts.js';
@@ -174,6 +176,14 @@ export function createServer({ db, config, sso, accounts, sync, jobs, contracts,
     return { data, prices, holdings, owned, settings, calculator: createCalculator(data, prices, settings, owned) };
   }
 
+  /** For long lists, which shrink to about a sixth. */
+  async function sendPacked(req, res, body) {
+    res.vary('Accept-Encoding');
+    if (!req.acceptsEncodings('gzip')) return res.json(body);
+    res.type('json').set('Content-Encoding', 'gzip').send(await promisify(gzip)(JSON.stringify(body), { level: 1 }));
+  }
+
+  const buildableTrades = createBuildableTrades(db);
   const placeName = (data, id, name) => name ?? data.systems.get(id)?.name ?? (id ? `Unknown location ${id}` : 'Unknown location');
 
   api.get('/me', (req, res) => {
@@ -231,15 +241,19 @@ export function createServer({ db, config, sso, accounts, sync, jobs, contracts,
     });
   });
 
-  api.get('/blueprints', (req, res) => {
-    const { data, holdings, owned, calculator } = context(req);
+  api.get('/blueprints', async (req, res) => {
+    const { data, prices, holdings, owned, calculator } = context(req);
     const span = periodsFor(req, data, 30);
-    const products = [...owned.keys()].map((id) => data.recipes.get(id)?.productId).filter(Boolean);
-    res.json({
+    const now = Date.now();
+    const traded = await buildableTrades.compare(data, span.period, now);
+    // A blueprint someone owns may be for something the market doesn't trade.
+    const others = [...owned.keys()].map((id) => data.recipes.get(id)?.productId).filter((id) => id && !traded.has(id));
+    for (const [id, t] of compare(db, others, span.period, now)) traded.set(id, t);
+    await sendPacked(req, res, {
       facilities: calculator.facilities,
       ...span,
       rows: blueprintRows(data, calculator, owned, holdings.assets, holdings.blueprints,
-        compare(db, products, span.period, Date.now())),
+        { traded, usualPrices: await buildableTrades.overpriced(data, prices.prices, now) }),
     });
   });
 

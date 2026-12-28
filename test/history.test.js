@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { connect, openDb } from '../src/db.js';
-import { archiveProgress, availablePeriods, closestPeriod, compare, createHistory, historyPending, importArchives, lastPublishedDay, missingDays, overpriced, PERIODS, priceChanges, saveArchives, saveHistory, toDate, toDay,
+import { archiveProgress, availablePeriods, closestPeriod, compare, createBuildableTrades, createHistory, historyPending, importArchives, lastPublishedDay, missingDays, overpriced, PERIODS, priceChanges, saveArchives, saveHistory, toDate, toDay,
   typesToFollow } from '../src/history.js';
 import { parseArchive } from '../src/archive.js';
 import { EsiError } from '../src/esi.js';
@@ -280,4 +280,20 @@ test('follows blueprint products first, then buildable items, then everything el
   assert.deepEqual(typesToFollow(db, data), [20, 10, 11, 9]);
   saveHistory(db, 10, [], NOW, 0);
   assert.equal(historyPending(db, data, [9, 10, 10, 11, 12, 50]), 2);
+});
+
+test('buildable items only known from the archives count back from the newest archived day, until that changes', async () => {
+  const db = openDb(':memory:');
+  const data = { recipeByProduct: new Map([[1, {}], [2, {}], [3, {}]]), types: new Map([1, 2].map((id) => [id, { marketGroupId: 5 }])) };
+  const trades = createBuildableTrades(db);
+  assert.equal((await trades.compare(data, 1, NOW)).get(1).dailyVolume, null);
+  saveHistory(db, 1, [daysAgo(1), daysAgo(0, { volume: 7 })], NOW, 0);
+  await saveArchive(db, { day: END - 2, total: 5 }, [archiveRow(2, END - 2)]);
+  const latest = await trades.compare(data, 1, NOW);
+  assert.deepEqual([...latest.keys()], [1, 2]); // 3 isn't traded
+  assert.equal(latest.get(1).dailyVolume, 7);
+  assert.equal(latest.get(2).dailyVolume, 10);
+  await saveArchive(db, { day: END - 1, total: 5 }, [archiveRow(2, END - 1, { volume: 20 })]);
+  assert.equal((await trades.compare(data, 1, NOW)).get(2).dailyVolume, 20);
+  assert.equal((await trades.compare(data, 3, NOW)).get(2).dailyVolume, 15);
 });

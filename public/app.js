@@ -4,7 +4,7 @@ const main = document.querySelector('#main');
 const header = document.querySelector('#header');
 const menu = document.querySelector('#menu');
 
-const MENU_PAGES = { assets: 'Assets', blueprints: 'What to build', jobs: 'Jobs', contracts: 'Contracts' };
+const MENU_PAGES = { assets: 'Assets', blueprints: 'What To Build', jobs: 'Jobs', contracts: 'Contracts' };
 const BANNER_PAGES = { settings: 'Settings', characters: 'Characters' };
 const PAGES = { ...MENU_PAGES, ...BANNER_PAGES };
 const ITEM_TAB = 'Item Details';
@@ -532,7 +532,7 @@ async function showAssets() {
 /** Units sold per day. Slow sellers keep a decimal, so "0.3" doesn't turn into "0". */
 const perDay = (n) => n === null || n === undefined ? '–' : n >= 1e6 ? short.format(n) : n >= 10 ? whole.format(n) : n === 0 ? '0' : n < 0.1 ? 'under 0.1' : n.toFixed(1);
 
-let printFilter = { text: '', ready: false, sales: '0', period: '30' };
+let printFilter = { text: '', source: '', ready: false, sales: '0', period: '30' };
 
 const PERIODS = [['1', '1 day'], ['3', '3 days'], ['7', '7 days'], ['30', '30 days'], ['60', '60 days'], ['90', '90 days'], ['180', '180 days'], ['365', '1 year'], ['730', '2 years'], ['1095', '3 years']];
 const periodName = (days) => PERIODS.find(([d]) => d === String(days))[1];
@@ -552,41 +552,58 @@ async function showBlueprints() {
     r.copies && `${r.copies} cop${r.copies > 1 ? 'ies' : 'y'}, ${whole.format(r.copyRuns)} runs`,
     r.kind === 'manufacturing' && `ME ${r.me} TE ${r.te}`,
   ].filter(Boolean).join(' · ');
+  const source = (r) => r.owned ? 'owned' : r.blueprintSource.startsWith('invention') ? 'invention' : r.blueprintSource;
+  const SOURCES = { market: 'Blueprint original for sale', invention: 'Blueprint from invention', unknown: 'Needs a blueprint copy' };
+  // What a copy costs isn't known, so neither is the profit.
+  const needsCopy = (r) => source(r) === 'unknown';
+  const usual = 'The Jita price is more than 10 times what people have paid this month, so the profit counts with the usual price.';
   const columns = [
-    { key: 'name', label: 'Item', value: (r) => r.name, cell: (r) => itemCell(r, prints(r)) },
+    { key: 'name', label: 'Item', value: (r) => r.name, cell: (r) => itemCell(r, r.owned ? prints(r) : SOURCES[source(r)]) },
     { key: 'ready', label: 'Can build now', help: 'Runs covered by the materials you hold', value: (r) => r.buildableRuns,
-      cell: (r) => r.buildableRuns ? `${whole.format(r.buildableRuns)} run${r.buildableRuns > 1 ? 's' : ''}` : h('span', { class: 'quiet' }, 'Short of materials') },
+      cell: (r) => !r.owned ? h('span', { class: 'quiet' }, 'No blueprint') : r.buildableRuns ? `${whole.format(r.buildableRuns)} run${r.buildableRuns > 1 ? 's' : ''}` : h('span', { class: 'quiet' }, 'Short of materials') },
     { key: 'cost', label: 'Build cost', help: 'For one unit', value: (r) => r.buildCost, cell: costCell },
-    { key: 'jita', label: 'Jita price', help: 'For one unit', value: (r) => r.jita, cell: priceCell },
-    { key: 'profit', label: 'Profit each', help: 'After sales tax and broker fee', value: (r) => r.profit,
-      cell: (r) => h('span', { class: r.profit < 0 ? 'bad' : '' }, signed(r.profit)) },
-    { key: 'margin', label: 'Margin', help: 'Profit as a share of build cost', value: (r) => r.margin,
-      cell: (r) => h('span', { class: r.margin < 0 ? 'bad' : '' }, percent(r.margin)) },
+    { key: 'jita', label: 'Jita price', help: 'For one unit', value: (r) => r.jita,
+      cell: (r) => r.usualPrice === null ? priceCell(r) : h('div', { title: usual }, isk(r.jita), h('small', {}, `usually ${isk(r.usualPrice)}`)) },
+    { key: 'profit', label: 'Profit each', help: 'After sales tax and broker fee', value: (r) => needsCopy(r) ? null : r.profit,
+      cell: (r) => !needsCopy(r) || r.profit === null || r.profit <= 0 ? h('span', { class: r.profit < 0 ? 'bad' : '' }, signed(r.profit))
+        : h('div', { class: 'quiet', title: 'The market doesn’t sell this blueprint. If you find a copy, building only pays when the copy costs less than this for each item it makes.' },
+          'Depends on the copy', h('small', {}, `if under ${isk(r.profit)} each`)) },
+    { key: 'margin', label: 'Margin', help: 'Profit as a share of build cost', value: (r) => needsCopy(r) ? null : r.margin,
+      cell: (r) => needsCopy(r) ? '–' : h('span', { class: r.margin < 0 ? 'bad' : '' }, percent(r.margin)) },
     { key: 'sales', label: 'Sold per day', help: period === 1 ? 'On the latest day EVE has published, across The Forge region' : `Average over ${periodName(period)}, across The Forge region`, value: (r) => r.dailyVolume,
       cell: (r) => perDay(r.dailyVolume) },
     { key: 'change', label: `Price vs ${comparedWith(period)}`, help: `${period <= 7 ? lastPeriod(period) : 'Last 7 days'} against ${comparedWith(period)}`, value: (r) => r.changePct,
       cell: (r) => h('span', { title: `Average ${isk(r.periodAverage)}` }, percent(r.changePct)) },
   ];
   const matches = () => data.rows.filter((r) => (!printFilter.ready || r.buildableRuns > 0) &&
+    (!printFilter.source || source(r) === printFilter.source) &&
     (r.dailyVolume ?? 0) >= Number(printFilter.sales) &&
     `${r.name} ${r.group}`.toLowerCase().includes(printFilter.text.toLowerCase()));
   const grid = table(columns, matches(), printSort,
-    data.rows.length ? 'Nothing matches these filters.' : 'No blueprints found for this choice.');
-  const refilter = () => grid.filter(matches());
+    'Nothing matches these filters.');
+  const total = h('p', { class: 'total', role: 'status' });
+  const drawTotal = () => {
+    const n = matches().length;
+    fill(total, h('strong', {}, whole.format(n)), n === 1 ? ' item' : ' items');
+  };
+  const refilter = () => { grid.filter(matches()); drawTotal(); };
+  drawTotal();
 
   fill(main, 
-    h('h1', {}, 'What to build'),
-    h('p', { class: 'quiet' }, 'Profit on every blueprint you own, and how many runs your materials already cover. Each row is checked on its own, so two rows can count the same materials.'),
+    h('h1', {}, 'What To Build'),
+    h('p', { class: 'quiet' }, 'Profit on every item in EVE that can be built, and how many runs your materials already cover for the blueprints you own. Each row is checked on its own, so two rows can count the same materials. The price of a blueprint original you don’t own yet isn’t included.'),
     h('div', { class: 'filters' },
-      h('input', { type: 'search', placeholder: 'Search blueprints', 'aria-label': 'Search blueprints', value: printFilter.text,
+      h('input', { type: 'search', placeholder: 'Search items', 'aria-label': 'Search items', value: printFilter.text,
         oninput: (e) => { printFilter.text = e.target.value; refilter(); } }),
       select('Whose blueprints', ownerOptions(), owner, (v) => { owner = v; assetFilter.location = ''; show(); }),
+      select('Blueprint', [['', 'All buildable items'], ['owned', 'Blueprints I own'], ...Object.entries(SOURCES)], printFilter.source,
+        (v) => { printFilter.source = v; refilter(); }),
       periodSelect('Sales and price period', data, (v) => { printFilter.period = v; show(); }),
       select('Sold per day', [['0', 'Any sales'], ['1', 'Sells 1+ a day'], ['10', 'Sells 10+ a day'], ['100', 'Sells 100+ a day'], ['1000', 'Sells 1,000+ a day']],
         printFilter.sales, (v) => { printFilter.sales = v; refilter(); }),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: printFilter.ready,
         onchange: (e) => { printFilter.ready = e.target.checked; refilter(); } }), 'Only what I can build now')),
-    grid.box, archiveNote(data.archive), assumptions(data.facilities));
+    total, grid.box, archiveNote(data.archive), assumptions(data.facilities));
 }
 
 /** Says so while older history is still being read, because longer periods are missing until then. */
@@ -1047,7 +1064,7 @@ async function showSettings() {
     choice('rig', 'Material rig', rigs, 'Applied to everything you build, and stronger in low and null security. Ignored in an NPC station.'),
     number('facilityTax', 'Facility tax (%)', '0.25 in NPC stations'),
     number('runs', 'Runs per job', 'Bigger jobs waste less to rounding. Capped by the blueprint.', 1),
-    number('defaultMe', 'ME for blueprints you don’t own', 'Invented blueprints use 2.', 1))),
+    number('defaultMe', 'ME for blueprints you don’t own', 'Invented blueprints use 2, and copies nobody sells as an original use 0.', 1))),
   h('section', { class: 'panel' }, h('h2', {}, 'Reactions'), h('div', { class: 'fields' },
     system('reactionSystem', 'System'),
     choice('reactionRig', 'Material rig', rigs),

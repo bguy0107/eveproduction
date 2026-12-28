@@ -58,8 +58,14 @@ export function itemRows(data, calculator, assets, { location = null, changes = 
   });
 }
 
-/** One row per blueprint type held, with how many runs the held materials cover. */
-export function blueprintRows(data, calculator, owned, assets, blueprints, traded = new Map()) {
+/** Everything the market trades that has a recipe. Items it doesn't trade can't be priced, and most are leftovers. */
+export const buildableTypes = (data) => [...data.recipeByProduct.keys()].filter((id) => data.types.get(id)?.marketGroupId);
+
+/**
+ * One row per blueprint type held, with how many runs the held materials cover, and one for every other item that can
+ * be built. usualPrices: for items whose Jita price is far above what people pay, what they do pay.
+ */
+export function blueprintRows(data, calculator, owned, assets, blueprints, { traded = new Map(), usualPrices = new Map() } = {}) {
   const stock = new Map();
   for (const a of assets) stock.set(a.type_id, (stock.get(a.type_id) ?? 0) + a.quantity);
   const counts = new Map();
@@ -69,24 +75,38 @@ export function blueprintRows(data, calculator, owned, assets, blueprints, trade
     else { count.copies += 1; count.copyRuns += b.runs; }
     counts.set(b.type_id, count);
   }
+  const row = (recipe, more) => {
+    const { typeId, name, group } = { typeId: recipe.productId, ...data.types.get(recipe.productId) };
+    const { kind, me, buildCost, jita, estimate, sell, profit, margin, blueprint } = calculator.evaluate(recipe);
+    const history = traded.get(typeId);
+    // Buy orders and EVE-wide averages aren't asking prices, so a stray order can't have set them.
+    const usualPrice = jita !== null && jita === sell ? usualPrices.get(typeId) ?? null : null;
+    return {
+      typeId, name, group, kind, me, buildCost, jita, estimate, usualPrice,
+      ...(usualPrice === null ? { profit, margin } : calculator.profitAt(usualPrice, buildCost)),
+      blueprintSource: blueprint.source, blueprintUnknown: Boolean(blueprint.unknown),
+      dailyVolume: history?.dailyVolume ?? null, periodAverage: history?.average ?? null, changePct: history?.changePct ?? null,
+      ...more,
+    };
+  };
+
   const rows = [];
+  const listed = new Set();
   for (const [blueprintId, own] of owned) {
     const recipe = data.recipes.get(blueprintId);
     if (!recipe) continue;
     const result = calculator.evaluate(recipe);
-    const product = data.types.get(recipe.productId);
     const count = counts.get(blueprintId);
-    const perRun = (m) => m.quantity / result.runs;
     const covered = Math.min(...result.materials.map((m) =>
-      Math.floor((stock.get(m.typeId) ?? 0) / perRun(m))));
-    rows.push({
-      typeId: recipe.productId, blueprintId, name: product.name, group: product.group, ...count, te: own.te,
-      buildableRuns: count.originals ? covered : Math.min(covered, count.copyRuns),
-      dailyVolume: traded.get(recipe.productId)?.dailyVolume ?? null,
-      periodAverage: traded.get(recipe.productId)?.average ?? null,
-      changePct: traded.get(recipe.productId)?.changePct ?? null,
-      ...slim(result),
-    });
+      Math.floor((stock.get(m.typeId) ?? 0) / (m.quantity / result.runs))));
+    listed.add(recipe.productId);
+    rows.push(row(recipe, { owned: true, ...count, te: own.te,
+      buildableRuns: count.originals ? covered : Math.min(covered, count.copyRuns) }));
+  }
+  for (const typeId of buildableTypes(data)) {
+    const recipe = data.recipeByProduct.get(typeId);
+    if (listed.has(typeId) || calculator.evaluate(recipe).blueprint.source === 'none') continue;
+    rows.push(row(recipe, { owned: false, buildableRuns: null }));
   }
   return rows;
 }

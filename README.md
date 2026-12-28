@@ -4,9 +4,9 @@ A web app for you and your corpmates. It reads your EVE Online assets and bluepr
 each item costs to build, and compares that with current Jita 4-4 prices.
 
 - **Assets**: every item you own and where it is (point at one kept in several places to see them all), how its value moved over a period you pick, and whether it's cheaper
-  to build or buy right now. Blueprints are under What to build.
-- **What to build**: profit on every blueprint you own, how many runs your materials already cover, and whether
-  it sells enough to be worth building. Compare prices and sales over 1 day
+  to build or buy right now. Blueprints are under What To Build.
+- **What To Build**: profit on every item in the game that can be built, how many runs your materials already cover for the
+  blueprints you own, and whether it sells enough to be worth building. Compare prices and sales over 1 day
   to 3 years. Only time frames this server has the data for are listed, so longer ones turn up as its history grows.
 - **Jobs**: the industry jobs of your characters and corporation that are running, paused or ready to deliver. The menu shows
   how many are ready.
@@ -133,7 +133,13 @@ Keep `.env` with the backup: the EVE logins in the database can only be read wit
   The app checks once a week that blueprints are really for sale. Otherwise it says "Needs a blueprint", with the most
   a copy may cost for building to pay off. Items such as the Praxis, whose recipe in EVE's data is only a stand-in,
   count as unbuildable unless you own a blueprint.
-- Profit: Jita price, minus sales tax and broker fee, minus build cost.
+- Blueprints you don't own: the ME from Settings (10 unless you change it) when the original is for sale, 2 when it is
+  invented, and 0 for copies nobody sells as an original.
+- Profit: Jita price, minus sales tax and broker fee, minus build cost. The price of a blueprint original isn't included.
+  Items that need a copy show no profit, only what that copy may cost at most.
+
+What To Build lists every item the market trades that has a real recipe. When the cheapest Jita sell order asks more
+than 10 times the item's usual price that month, its profit counts with the usual price.
 
 Items nobody is selling in Jita, such as capital ships, use the average price across EVE and are marked with `~`.
 
@@ -178,12 +184,13 @@ traded on fewer than 5 days in a month show nothing.
 When the cheapest Jita sell order asks more than 10 times an item's usual price that month, such as a lone order with
 too many zeros, "Worth in Jita" uses the usual price instead and says so.
 
-On What to build and in an item's details, the price change depends on the period. For 1, 3 and 7 days it compares those days with the same number of days before
+On What To Build and in an item's details, the price change depends on the period. For 1, 3 and 7 days it compares those days with the same number of days before
 them. From 30 days up it compares the last 7 days with the average over the period. Prices are weighted by the number
 sold.
 
 - **The last year or so** comes from EVE itself, once a day for each item you own or could build, one a second at most,
   and whenever someone opens an item. The first time, 1,000 items take about 20 minutes.
+  Other items on What To Build only have the prices below, so their latest days are about two days older.
 - **Up to three years** comes from [EVE Ref](https://everef.net), a community archive, for everything on the market. It
   loads in the background, see below.
 

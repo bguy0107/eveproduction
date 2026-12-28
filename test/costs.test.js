@@ -5,7 +5,7 @@ import { loadStaticData } from '../src/sde.js';
 import { createOrderBook, JITA_4_4, loadMarket } from '../src/market.js';
 import { SAMPLE, seedSampleMarket } from '../src/demo.js';
 import { createCalculator, materialQuantity, readSettings } from '../src/costs.js';
-import { bestBlueprints, itemRows } from '../src/inventory.js';
+import { bestBlueprints, blueprintRows, itemRows } from '../src/inventory.js';
 import { updateBlueprintSales } from '../src/blueprint-sales.js';
 
 const db = openDb(':memory:');
@@ -162,4 +162,37 @@ test('an original beats a copy, then the best ME wins', () => {
     { type_id: 1, runs: 10, me: 10, te: 0 }, { type_id: 1, runs: -1, me: 5, te: 0 }, { type_id: 1, runs: -1, me: 8, te: 0 },
   ]);
   assert.deepEqual(best.get(1), { me: 8, te: 0, runs: -1, original: true });
+});
+
+test('everything that can be built is listed, with owned blueprints first in line for their item', () => {
+  const recipes = new Map(data.recipeByProduct);
+  const gift = 36;                     // a stand-in recipe nobody sells
+  recipes.set(gift, { ...recipes.get(RIFTER), blueprintId: 999, productId: gift, materials: [{ typeID: 34, quantity: 1 }] });
+  const all = { ...data, recipeByProduct: recipes };
+  const list = (extra = {}, settings = {}, more = {}) => {
+    const owned = new Map([[691, { me: 10, te: 20, runs: -1, original: true }]]);
+    const calculator = createCalculator(all, { ...market, ...extra }, readSettings(settings), owned);
+    const rows = blueprintRows(all, calculator, owned, [{ type_id: 34, quantity: 1e9 }],
+      [{ type_id: 691, runs: -1, quantity: -1 }], more);
+    return new Map(rows.map((r) => [r.typeId, r]));
+  };
+  const rows = list();
+  assert.deepEqual([...rows.keys()].sort((a, b) => a - b), [RIFTER, WOLF, PLATE, 16670].sort((a, b) => a - b));
+  assert.equal(rows.get(RIFTER).owned, true);
+  assert.equal(rows.get(RIFTER).buildableRuns, 0);
+  assert.equal(rows.get(PLATE).owned, false);
+  assert.equal(rows.get(PLATE).buildableRuns, null);
+  assert.equal(rows.get(PLATE).me, 10);
+  assert.equal(rows.get(WOLF).me, 2);
+  assert.equal(rows.get(WOLF).blueprintSource, 'invention');
+  // A copy that isn't sold as an original can't be researched
+  const plate = list({ unsold: new Set([17322]) }).get(PLATE);
+  assert.equal(plate.blueprintSource, 'unknown');
+  assert.equal(plate.me, 0);
+  // A lone absurd sell order doesn't make a profit, but says nothing about buy orders
+  const usualPrices = new Map([[RIFTER, 1000]]);
+  const odd = list({}, {}, { usualPrices }).get(RIFTER);
+  assert.equal(odd.usualPrice, 1000);
+  near(odd.profit, 1000 * (1 - 0.04875) - odd.buildCost);
+  assert.equal(list({}, { productPrice: 'buy' }, { usualPrices }).get(RIFTER).usualPrice, null);
 });

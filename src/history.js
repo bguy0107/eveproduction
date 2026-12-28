@@ -2,7 +2,7 @@ import { Worker } from 'node:worker_threads';
 import { transaction } from './db.js';
 import { THE_FORGE } from './market.js';
 import { atMost } from './patience.js';
-import { isListed } from './inventory.js';
+import { buildableTypes, isListed } from './inventory.js';
 
 const DAY_MS = 24 * 3600_000;
 // EVE publishes each finished day at about 11:05 UTC on the next one.
@@ -57,9 +57,9 @@ export function saveHistory(db, typeId, rows, now, refreshAfter) {
  * How items traded over the last `period` days: average price, sales per day, and how the price moved.
  * Over a week, that is the last 7 days against the period's average. Up to a week, it is the period against
  * the same number of days before it, because 7 days can't be compared with themselves. A day nobody traded counts as zero sales; a day we have no data for isn't counted.
+ * end: the last of those days, when that isn't the newest one EVE has published
  */
-export function compare(db, typeIds, period, now) {
-  const end = lastPublishedDay(now);
+export function compare(db, typeIds, period, now, end = lastPublishedDay(now)) {
   const start = end - period + 1;
   const ids = JSON.stringify([...typeIds]);
   const archived = db.prepare('SELECT day FROM history_files WHERE day BETWEEN ? AND ? ORDER BY day').all(start, end)
@@ -199,6 +199,58 @@ export function priceChanges(db, typeIds, period, now, jitaPrices = new Map(), r
   return out;
 }
 
+// How many items are looked up in one go. Other requests wait meanwhile, so this is kept short.
+const TYPES_PER_READ = 200;
+
+/**
+ * Reads how everything that can be built has traded. Most of it is only known from the archives, which change about
+ * once a day, so that part is worked out once and shared by everyone until they do.
+ */
+export function createBuildableTrades(db) {
+  const kept = new Map(); // what was worked out -> { version, promise }
+  function once(key, version, work) {
+    const known = kept.get(key);
+    if (known && known.version.every((v, i) => v === version[i])) return known.promise;
+    const entry = { version, promise: work() };
+    kept.set(key, entry);
+    entry.promise.catch(() => { if (kept.get(key) === entry) kept.delete(key); });
+    return entry.promise;
+  }
+  /** Goes through the items in portions, and lets other requests in between. */
+  async function inPortions(typeIds, read) {
+    const out = new Map();
+    for (let i = 0; i < typeIds.length; i += TYPES_PER_READ) {
+      if (i) await new Promise((r) => setImmediate(r));
+      for (const [id, value] of read(typeIds.slice(i, i + TYPES_PER_READ))) out.set(id, value);
+    }
+    return out;
+  }
+  const archives = () => db.prepare('SELECT MAX(day) AS newest, COUNT(*) AS files, TOTAL(total) AS size FROM history_files').get();
+
+  return {
+    /** Same answers as compare(). Items only known from the archives count back from the newest day those have. */
+    async compare(data, period, now) {
+      const { newest, files, size } = archives();
+      const published = lastPublishedDay(now);
+      const end = Math.min(newest ?? published, published);
+      const types = buildableTypes(data);
+      const archived = await once(`trades/${period}`, [data, end, files, size], () =>
+        inPortions(types, (ids) => compare(db, ids, period, now, end)));
+      // Items read from EVE itself are few, and can have newer days.
+      const newer = new Set(db.prepare('SELECT type_id FROM history_types WHERE covered_to >= ?').all(end).map((r) => r.type_id));
+      return new Map([...archived, ...compare(db, types.filter((id) => newer.has(id)), period, now)]);
+    },
+    /** Same answers as overpriced(). */
+    async overpriced(data, prices, now) {
+      const { files, size } = archives();
+      return once('usual', [data, prices, lastPublishedDay(now), files, size], () => {
+        const read = tradeReader(db, now);
+        return inPortions(buildableTypes(data), (ids) => overpriced(db, ids, now, prices, read));
+      });
+    },
+  };
+}
+
 /**
  * The periods worth offering: those that start on a day we have prices for, for at least half of the items. Newer
  * items never have older prices, so asking for all of them would hide a period forever.
@@ -301,7 +353,7 @@ export function createHistory({ db, esi, now = Date.now, gapMs = REQUEST_GAP_MS,
 
 const followed = (data, typeId) => isListed(data.types.get(typeId)) && Boolean(data.types.get(typeId).marketGroupId);
 
-/** What people here could build and what they hold. Buildable items go first, because "What to build" needs those. */
+/** What people here could build and what they hold. Buildable items go first, because What To Build shows those too. */
 export function typesToFollow(db, data) {
   const fromBlueprints = db.prepare('SELECT DISTINCT type_id FROM blueprints').all()
     .map((b) => data.recipes.get(b.type_id)?.productId).filter(Boolean);
