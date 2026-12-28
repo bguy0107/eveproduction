@@ -7,6 +7,7 @@ const menu = document.querySelector('#menu');
 const MENU_PAGES = { assets: 'Assets', blueprints: 'What to build' };
 const BANNER_PAGES = { settings: 'Settings', characters: 'Characters' };
 const PAGES = { ...MENU_PAGES, ...BANNER_PAGES };
+const ITEM_TAB = 'Item Details';
 const PAGE_SIZE = 150;
 let me = null;
 let owner = 'all';
@@ -152,7 +153,8 @@ const scrolled = new Map(); // history entry -> how far down it was
 let here = null;            // { id, hash, title, from } of the open history entry
 let target = null;          // { y, at }: where to scroll once the page is drawn, and where that got to so far
 
-const setTitle = (title) => { here.title = title; document.title = `${title} · EVE Production Manager`; };
+/** title: names this page in a link back to it */
+const setTitle = (title, tab = `${title} · EVE Production Manager`) => { here.title = title; document.title = tab; };
 
 /** Notes which history entry is open now. A new one remembers the page it was opened from. */
 function enter() {
@@ -172,10 +174,12 @@ function returnToPlace() {
   target.at = window.scrollY;
 }
 
+/** Leads back to the page this one was opened from. A new tab has none. */
 function backLink() {
-  const from = here.from ?? { hash: '#assets', title: PAGES.assets };
+  const { from } = here;
+  if (!from) return null;
   return h('a', { class: 'back', href: from.hash, onclick: (e) => {
-    if (!here.from || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
     history.back();
   } }, `← ${from.title || 'Back'}`);
@@ -349,8 +353,9 @@ function table(columns, rows, sort, emptyText) {
   return { box, filter(rowsNow) { current = rowsNow; sort.limit = PAGE_SIZE; draw(); } };
 }
 
-const itemCell = (row, note, whose = owner) => h('div', { class: 'item' }, icon(row.typeId),
-  h('div', {}, h('a', { href: `#item/${row.typeId}${whose === 'all' ? '' : `/${whose}`}` }, row.name),
+/** Tables open items in a new tab. Materials on an item's page stay in that tab, so tabs don't pile up. */
+const itemCell = (row, note, { whose = owner, newTab = true } = {}) => h('div', { class: 'item' }, icon(row.typeId),
+  h('div', {}, h('a', { href: `#item/${row.typeId}${whose === 'all' ? '' : `/${whose}`}`, target: newTab && '_blank' }, row.name),
     note && h('small', {}, note)));
 
 /** A Jita price, marked when it is only the EVE-wide average. */
@@ -626,7 +631,7 @@ function buildBreakdown(d, whose) {
     h('div', { class: 'scroll' }, h('table', {},
       h('thead', {}, h('tr', {}, ['Material', 'Needed', 'You have', 'Each', 'Total'].map((t) => h('th', { scope: 'col' }, t)))),
       h('tbody', {}, d.materials.map((m) => h('tr', {},
-        h('td', {}, itemCell(m, m.build && 'Cheaper to build, priced that way', whose)),
+        h('td', {}, itemCell(m, m.build && 'Cheaper to build, priced that way', { whose, newTab: false })),
         h('td', {}, whole.format(m.quantity)),
         h('td', { class: m.held < m.quantity ? 'quiet' : '' }, whole.format(m.held)),
         h('td', {}, isk(m.each)), h('td', {}, isk(m.total))))))));
@@ -638,12 +643,12 @@ async function showItem(typeId, asked) {
   let d;
   try { d = await pageData(`/items/${typeId}?owner=${whose}`); } catch (err) {
     if (me && !(err instanceof LeftPage)) {
-      setTitle('Item');
+      setTitle('Item', ITEM_TAB);
       fill(main, backLink(), h('div', { class: 'empty', role: 'alert' }, err.message));
     }
     return;
   }
-  setTitle(d.name);
+  setTitle(d.name, ITEM_TAB);
   const job = d.kind && `${d.kind === 'reaction' ? 'Reaction' : `ME ${d.me}`}, ${d.runs} run${d.runs > 1 ? 's' : ''}, makes ${whole.format(d.units)}`;
   fill(main, backLink(),
     h('div', { class: 'heading' }, icon(typeId),
