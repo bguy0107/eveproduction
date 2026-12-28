@@ -649,10 +649,15 @@ function historySection(typeId, units) {
 const sumList = (sums) => h('dl', { class: 'sums' }, sums.flatMap(([label, text, sum]) =>
   [h('dt', { class: sum && 'sum' }, label), h('dd', { class: sum && 'sum' }, text)]));
 
-// Items whose materials are unfolded, so they still are after opening a material and coming back
+// The lists that are unfolded, so they still are after opening a material and coming back
 const unfolded = new Set();
 
-/** What building it costs, line by line. The materials are folded into their line. */
+/** A line of the breakdown that unfolds into a list. */
+const fold = (key, label, value, list) => h('details', { open: unfolded.has(key),
+  ontoggle: (e) => unfolded[e.target.open ? 'add' : 'delete'](key) },
+h('summary', {}, label, h('span', {}, value)), list);
+
+/** What building it costs, line by line. The materials and blueprints are folded into their lines. */
 function buildBreakdown(d, whose) {
   const print = {
     owned: ['Blueprint', 'You own it'],
@@ -661,12 +666,11 @@ function buildBreakdown(d, whose) {
     'invention-ignored': ['Invention', 'Not included, by your settings'],
     invention: ['Invention', d.blueprint.unknown ? 'Not included: a datacore or relic has no Jita price' : isk(d.blueprint.perRun * d.runs)],
   }[d.blueprint.source];
+  const count = d.blueprints.reduce((sum, b) => sum + b.count, 0);
   return h('div', { class: 'breakdown' },
-    h('details', { open: unfolded.has(d.productId),
-      ontoggle: (e) => unfolded[e.target.open ? 'add' : 'delete'](d.productId) },
-    h('summary', {}, h('span', { title: 'Total volume of everything in the list, with ships packaged' },
+    fold(`materials/${d.productId}`, h('span', { title: 'Total volume of everything in the list, with ships packaged' },
       `Materials (${d.materials.length})${d.materialVolume === null ? '' : ` · ${cubic(d.materialVolume)}`}`),
-      h('span', {}, isk(d.materialTotal) + (d.missing.length ? ', without the ones that have no price' : ''))),
+    isk(d.materialTotal) + (d.missing.length ? ', without the ones that have no price' : ''),
     h('div', { class: 'scroll' }, h('table', {},
       h('thead', {}, h('tr', {}, ['Material', 'Needed', 'You have', 'Each', 'Total'].map((t) => h('th', { scope: 'col' }, t)))),
       h('tbody', {}, d.materials.map((m) => h('tr', {},
@@ -676,7 +680,10 @@ function buildBreakdown(d, whose) {
         h('td', {}, isk(m.each)), h('td', {}, isk(m.total)))))))),
     sumList([
       [`Job fees in ${d.facility.system}`, isk(d.jobFee)],
-      print,
+      ...(count && d.blueprint.source === 'owned' ? [] : [print]),
+    ]),
+    count > 0 && fold(`blueprints/${d.productId}`, h('span', {}, `Blueprints (${whole.format(count)})`), 'You own it', blueprintList(d.blueprints)),
+    sumList([
       ['Total', isk(d.total), true],
       ['Build cost for one', isk(d.buildCost)],
       [d.estimate ? 'Average price across EVE (none for sale in Jita)' : 'Jita price for one', isk(d.jita)],
@@ -685,20 +692,19 @@ function buildBreakdown(d, whose) {
 }
 
 /** Where the blueprints for this item are, for the ones this person can see. */
-function blueprintSection(prints) {
+function blueprintList(prints) {
   const owners = new Map(ownerOptions());
-  return h('section', { class: 'blueprints' }, h('h2', {}, 'Your blueprints'),
-    h('div', { class: 'scroll' }, h('table', {},
-      h('thead', {}, h('tr', {}, ['Location', 'Owner', 'Blueprint', 'ME', 'TE'].map((t, i) =>
-        h('th', { scope: 'col', class: i < 3 && 'text' }, t)))),
-      h('tbody', {}, prints.map((b) => h('tr', {},
-        h('td', { class: 'where' }, b.place, b.container &&
-          h('small', { title: b.container.type }, `in ${b.container.name ?? b.container.type}`)),
-        h('td', { class: 'text' }, owners.get(b.owner) ?? ''),
-        h('td', { class: 'text' }, b.original
-          ? b.count > 1 ? `${whole.format(b.count)} originals` : 'Original'
-          : `${b.count > 1 ? `${whole.format(b.count)} copies` : 'Copy'}, ${whole.format(b.runs)} run${b.runs > 1 ? 's' : ''}`),
-        h('td', {}, b.me), h('td', {}, b.te)))))));
+  return h('div', { class: 'scroll blueprints' }, h('table', {},
+    h('thead', {}, h('tr', {}, ['Location', 'Owner', 'Blueprint', 'ME', 'TE'].map((t, i) =>
+      h('th', { scope: 'col', class: i < 3 && 'text' }, t)))),
+    h('tbody', {}, prints.map((b) => h('tr', {},
+      h('td', { class: 'where' }, b.place, b.container &&
+        h('small', { title: b.container.type }, `in ${b.container.name ?? b.container.type}`)),
+      h('td', { class: 'text' }, owners.get(b.owner) ?? ''),
+      h('td', { class: 'text' }, b.original
+        ? b.count > 1 ? `${whole.format(b.count)} originals` : 'Original'
+        : `${b.count > 1 ? `${whole.format(b.count)} copies` : 'Copy'}, ${whole.format(b.runs)} run${b.runs > 1 ? 's' : ''}`),
+      h('td', {}, b.me), h('td', {}, b.te))))));
 }
 
 async function showItem(typeId, asked) {
@@ -722,7 +728,6 @@ async function showItem(typeId, asked) {
       ['Jita buy price', isk(d.buy)],
       ['You have', whole.format(d.held)],
     ]),
-    d.blueprints?.length > 0 && blueprintSection(d.blueprints),
     historySection(typeId, d.units));
 }
 
