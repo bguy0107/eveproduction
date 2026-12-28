@@ -11,7 +11,7 @@ each item costs to build, and compares that with current Jita 4-4 prices.
   blueprints you own, and whether it sells enough to be worth building. Compare prices and sales over 1 day
   to 3 years. Only time frames this server has the data for are listed, so longer ones turn up as its history grows.
 - **Margin Finder**: every item with a buy and a sell order in Jita 4-4 that sells at least once a day, highest margin first, after
-  broker fees and sales tax. Set a minimum and a maximum margin to narrow it down.
+  broker fees and sales tax. It starts with margins from 15% to 100%, and you can change or empty both.
 - **Jobs**: the industry jobs of your characters and corporation that are running, paused or ready to deliver. The menu shows
   how many are ready, and tiles at the top count the running ones by activity.
 - **Contracts**: item exchanges, couriers and auctions your characters and corporation issued, accepted or were offered, in every
@@ -192,7 +192,7 @@ The margin is what is left when you buy with a buy order at the highest buy pric
 your settings.
 
 - **Sold per day** covers The Forge, over the period you pick. Items below 1 a day, and items whose sales history hasn't loaded yet, are left out.
-- **Very high margins** usually come from a 0.01 ISK buy order or a lone overpriced sell order. A maximum margin hides them.
+- **Very high margins** usually come from a 0.01 ISK buy order or a lone overpriced sell order. The maximum margin hides them.
 - **Unit price** is the highest buy order. Price and profit per day are the unit price and the profit each, times sold per day. They
   count everything sold across The Forge, so they are the most there is to make, not what one trader can expect.
 - **Blueprints** aren't listed, because the app keeps no sales history for them.
