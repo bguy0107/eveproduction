@@ -973,8 +973,11 @@ function jobTimeLeft(ms) {
   return hours ? `${hours} h ${minutes % 60} min` : `${minutes} min`;
 }
 
-/** How long ago something was: "3 h 12 min ago", or only the days after the first one. */
-const timeAgo = (at) => `${jobTimeLeft(Math.max(0, Date.now() + clock.ahead - at)).replace(/ \d+ h$/, '')} ago`;
+/** How long ago something was, in its largest unit: "45 min ago", "9 h ago" or "3 d ago". */
+function timeAgo(at) {
+  const minutes = Math.max(0, Math.floor((Date.now() + clock.ahead - at) / 60_000));
+  return `${minutes < 60 ? `${minutes} min` : minutes < 1440 ? `${Math.floor(minutes / 60)} h` : `${Math.floor(minutes / 1440)} d`} ago`;
+}
 
 /** Says which logins or refusals keep jobs, contracts, market orders or wallets from showing, and what to do about each. */
 function readProblems({ logins, waiting, errors, reading }, noun) {
@@ -1249,13 +1252,13 @@ async function showOrders() {
       cell: (o) => o.rival === null ? h('span', { class: 'quiet' }, compared(o) ? 'No other orders' : '–') : h('div', {}, exact(o.rival), h('small', {}, gapNote(o))) },
     { key: 'left', label: 'Left', help: 'Units still to be sold or bought', value: (o) => o.left, cell: (o) => h('div', {}, whole.format(o.left), h('small', {}, `of ${whole.format(o.total)}`)) },
     { key: 'worth', label: 'ISK left', help: 'What is left, at your price', value: (o) => o.left * o.price, cell: (o) => isk(o.left * o.price) },
+    { key: 'modified', label: 'Modified', help: 'Time since you placed the order or last changed it. Point at one for the date and when it expires.', value: (o) => -o.modifiedAt,
+      cell: (o) => h('span', { 'data-since': o.modifiedAt, title: `${time(o.modifiedAt)}. Expires ${time(o.expiresAt)}.` }, timeAgo(o.modifiedAt)) },
     { key: 'location', label: 'Location', text: true, rising: true, value: (o) => o.location,
-      cell: (o) => h('div', { class: 'place', title: o.location }, o.location ?? 'Unknown location') },
+      cell: (o) => h('div', { class: 'place short', title: o.location }, o.location ?? 'Unknown location') },
     { key: 'owner', label: 'For', help: 'The character or corporation the order belongs to', text: true, rising: true, value: (o) => owners.get(o.owner),
       cell: (o) => h('div', {}, owners.get(o.owner)?.replace(' (corporation)', ''),
         o.owner.startsWith('corp:') ? h('small', {}, `Placed by ${o.issuer ?? 'someone unknown'}`) : o.forCorporation && h('small', {}, 'For the corporation')) },
-    { key: 'modified', label: 'Last modified', help: 'Time since you placed the order or last changed it. Point at one for the date and when it expires.', value: (o) => -o.modifiedAt,
-      cell: (o) => h('span', { 'data-since': o.modifiedAt, title: `${time(o.modifiedAt)}. Expires ${time(o.expiresAt)}.` }, timeAgo(o.modifiedAt)) },
   ];
   // Jita is always there, so the page can start on it.
   const stations = new Map([[JITA_STATION, 'Jita IV - Moon 4 - Caldari Navy Assembly Plant'], ...rows.map((o) => [String(o.locationId), o.location ?? `Unknown location ${o.locationId}`])]);
