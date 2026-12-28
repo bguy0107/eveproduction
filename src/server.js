@@ -20,6 +20,9 @@ import { readProblems, readsVersion } from './reads.js';
 const SESSION_COOKIE = 'session';
 const STATE_COOKIE = 'login_state';
 
+// The price changes shown next to an item's name, in days
+const HEADLINE_PERIODS = [3, 7, 30];
+
 // The background jobs whose next run the pages count down to
 export const PRICE_JOB = 'Jita price update';
 export const ASSET_JOB = 'Asset sync';
@@ -313,7 +316,12 @@ export function createServer({ db, config, sso, accounts, sync, jobs, contracts,
     try {
       const item = await history.item(typeId);
       const filling = config.historyDays ? Math.min(JITA_DAYS, config.jitaKeepDays) : 0;
-      res.json({ ...item, jita: jitaItem(db, typeId, Date.now(), filling) });
+      const now = Date.now();
+      const trades = tradeReader(db, now);
+      // Worked out like the value change on Assets, so both pages give the same figure.
+      const changes = HEADLINE_PERIODS.map((period) =>
+        ({ period, changePct: priceChanges(db, [typeId], period, now, market().prices, trades).get(typeId) ?? null }));
+      res.json({ ...item, changes, jita: jitaItem(db, typeId, now, filling) });
     } catch (err) {
       console.error(`Market history failed for type ${typeId}: ${err.message}`);
       throw new HttpError(503, 'EVE’s market history isn’t available right now. Try again in a few minutes.');

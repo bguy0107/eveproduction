@@ -6,6 +6,7 @@ import { createEsi } from '../src/esi.js';
 import { createAccounts } from '../src/accounts.js';
 import { createSync } from '../src/sync.js';
 import { ASSET_JOB, createServer, PRICE_JOB } from '../src/server.js';
+import { createHistory } from '../src/history.js';
 import { createSchedule } from '../src/schedule.js';
 import { createProgress } from '../src/progress.js';
 import { loadStaticData } from '../src/sde.js';
@@ -118,7 +119,7 @@ async function startApp(t, overrides = {}, eve = fakeEve) {
   const sync = createSync({ db, esi, accounts, names, progress, minIntervalMs: 3600_000, log: () => {} });
   const data = loadStaticData(db);
   const schedule = createSchedule();
-  const server = createServer({ db, config: { baseUrl: 'http://localhost', demo: false }, sso, accounts, sync, jobs, contracts, schedule, progress, getStaticData: () => data })
+  const server = createServer({ db, config: { baseUrl: 'http://localhost', demo: false }, sso, accounts, sync, jobs, contracts, history: createHistory({ db, esi }), schedule, progress, getStaticData: () => data })
     .listen(0);
   await new Promise((resolve) => server.once('listening', resolve));
   t.after(() => server.close());
@@ -220,6 +221,18 @@ test('every item has a page, with a cost breakdown when it can be built', async 
   for (const id of [691, 999_999]) {
     assert.equal((await pilot.send(`/api/items/${id}`)).status, 404);
     assert.equal((await pilot.send(`/api/history/${id}`)).status, 404);
+  }
+});
+
+test('the price changes on an item page match the ones on Assets', async (t) => {
+  const { browser } = await startApp(t);
+  const pilot = browser();
+  await pilot.signIn('1-basic');
+  const { changes } = await pilot.get('/history/34');
+  assert.deepEqual(changes.map((c) => c.period), [3, 7, 30]);
+  for (const { period, changePct } of changes) {
+    assert.equal(typeof changePct, 'number');
+    assert.equal(changePct, (await pilot.get(`/items?period=${period}`)).rows.find((r) => r.typeId === 34).changePct);
   }
 });
 
