@@ -1134,8 +1134,8 @@ function buildBreakdown(d, whose) {
   }[d.blueprint.source];
   const count = d.blueprints.reduce((sum, b) => sum + b.count, 0);
   const copies = d.copies && copyList(d.productId, d.copies);
-  // Contracts only matter when NPCs don't sell the original, or for Tech II the one to invent from.
-  if (copies && d.buyBlueprint) copies.hidden = true;
+  // Contracts only matter when NPCs don't sell this blueprint. What they sell for Tech II is only the one to invent from.
+  if (copies && d.buyBlueprint && !d.buyBlueprint.invent) copies.hidden = true;
   return h('div', { class: 'breakdown' },
     fold(`materials/${d.productId}`, h('span', { title: 'Total volume of everything in the list, with ships packaged' },
       `Materials (${d.materials.length})${d.materialVolume === null ? '' : ` · ${cubic(d.materialVolume)}`}`),
@@ -1152,6 +1152,8 @@ function buildBreakdown(d, whose) {
       ...(count && d.blueprint.source === 'owned' ? [] : [print]),
     ]),
     count > 0 && fold(`blueprints/${d.productId}`, h('span', {}, `Blueprints (${whole.format(count)})`), 'You own it', blueprintList(d.blueprints)),
+    d.buyBlueprint?.invent && h('p', { class: 'advice' }, h('strong', {}, 'Recommended: '),
+      `buy the original ${d.buyBlueprint.name} (Tech I). You can copy it and invent this item’s blueprint as often as you like.`),
     d.buyBlueprint && whereToBuy(d.productId, d.buyBlueprint, () => { if (copies) copies.hidden = false; }),
     copies,
     sumList([
@@ -1180,9 +1182,7 @@ const jumpsCell = ({ jumps, safeJumps }) => h('td', {}, jumps === null ? '–' :
 function whereToBuy(typeId, { name, invent }, onNone) {
   const cheapest = h('span', { class: 'quiet' }, 'Loading…');
   const list = h('div', { class: 'offers' }, h('p', { class: 'quiet small' }, 'Loading…'));
-  const intro = h('p', { class: 'quiet small' }, invent
-    ? `This item’s own blueprint isn’t sold. You invent it from copies of the ${name}, which NPCs sell here at a fixed price.`
-    : `NPCs sell the original ${name} here, at a fixed price.`);
+  const intro = h('p', { class: 'quiet small' }, `NPCs sell the original ${name} here, at a fixed price.`);
   api(`/items/${typeId}/blueprint-offers`).then((offers) => {
     if (!offers.length) onNone();
     cheapest.className = '';

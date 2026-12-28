@@ -300,8 +300,8 @@ files start in February 2022.
 
 - The price of faction, storyline and other blueprint copies when no public contract sells one. These show as "+ copy". An
   item's page lists the copies in public contracts, which the app reads from EVE Ref once an hour (about 6 MB each time). Contracts
-  that also hold something else are left out, and so are all of them when NPCs sell the original,
-  or the one a Tech II blueprint is invented from.
+  that also hold something else are left out, and so are all of them when NPCs sell the original.
+  For Tech II items the page lists the copies and recommends buying the Tech I original to invent from, unless you have it.
 - Hauling, decryptors, and the alpha clone surcharge.
 - Rigs apply to everything you build, though in game each rig covers certain categories.
 - Only orders in Jita 4-4 itself count. Wider-range buy orders placed elsewhere in The Forge don't.

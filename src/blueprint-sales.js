@@ -41,16 +41,16 @@ export async function updateBlueprintSales(db, esi, data, now = Date.now()) {
 
 /**
  * Which blueprint someone without one for this item could buy: its own, or the original it is invented from. Null when
- * they have it, or when neither is sold on the market.
- * have: Set(blueprint types), unsold: Set(blueprint types nobody sells)
+ * they have it, or the original to invent it from, or when neither is sold on the market.
+ * mine: { any, originals }, Sets of the blueprint types they have, unsold: Set(blueprint types nobody sells)
  */
-export function blueprintToBuy(data, productId, have, unsold = new Set()) {
+export function blueprintToBuy(data, productId, mine, unsold = new Set()) {
   const id = data.recipeByProduct.get(productId)?.blueprintId;
-  if (!id || have.has(id)) return null;
+  if (!id || mine.any.has(id)) return null;
   const sold = (typeId) => data.recipes.has(typeId) && Boolean(data.types.get(typeId)?.marketGroupId) && !unsold.has(typeId);
   const inventedFrom = data.inventions.get(id)?.map((i) => i.sourceId);
   if (!inventedFrom) return sold(id) ? { typeId: id, invent: false } : null;
-  if (inventedFrom.some((source) => have.has(source))) return null;
+  if (inventedFrom.some((source) => mine.originals.has(source))) return null;
   const source = inventedFrom.find(sold);
   return source ? { typeId: source, invent: true } : null;
 }

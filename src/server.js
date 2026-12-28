@@ -300,8 +300,12 @@ export function createServer({ db, config, sso, accounts, sync, jobs, contracts,
     });
   });
 
-  /** The blueprints this person can use, no matter whose assets the page shows. */
-  const usableBlueprints = (req) => new Set(readOwned(db, visibleOwners(req.user.id)).blueprints.map((b) => b.type_id));
+  /** The types of the blueprints this person can use, no matter whose assets the page shows. any includes copies. */
+  const usableBlueprints = (req) => {
+    const { blueprints } = readOwned(db, visibleOwners(req.user.id));
+    return { any: new Set(blueprints.map((b) => b.type_id)),
+      originals: new Set(blueprints.filter((b) => b.runs === -1).map((b) => b.type_id)) };
+  };
 
   /**
    * Adds the system and its distance from Jita to offers, and puts the closest first. Offers at the same distance keep
@@ -314,10 +318,10 @@ export function createServer({ db, config, sso, accounts, sync, jobs, contracts,
       jumps: data.jitaJumps.get(systemId) ?? null, safeJumps: data.jitaSafeJumps.get(systemId) ?? null };
   }).sort((a, b) => (a.jumps ?? Infinity) === (b.jumps ?? Infinity) ? 0 : (a.jumps ?? Infinity) - (b.jumps ?? Infinity));
 
-  /** Copies of an item's blueprint in public contracts, unless this person has it or can invent it. Null while they haven't been read. */
-  function blueprintCopies(data, blueprintId, have) {
-    const inventable = data.inventions.get(blueprintId)?.some((i) => have.has(i.sourceId));
-    const copies = have.has(blueprintId) || inventable ? null : copiesForSale(db, blueprintId);
+  /** Copies of an item's blueprint in public contracts, unless this person has it or the original to invent it from. Null while they haven't been read. */
+  function blueprintCopies(data, blueprintId, mine) {
+    const inventable = data.inventions.get(blueprintId)?.some((i) => mine.originals.has(i.sourceId));
+    const copies = mine.any.has(blueprintId) || inventable ? null : copiesForSale(db, blueprintId);
     return copies && { ...copies, offers: byDistance(data, copies.offers) };
   }
 
@@ -334,8 +338,8 @@ export function createServer({ db, config, sso, accounts, sync, jobs, contracts,
     if (!result || result.blueprint.source === 'none') {
       return res.json({ kind: null, name: name(typeId), changes, held: stock.get(typeId) ?? 0, ...calculator.jitaPrice(typeId) });
     }
-    const have = usableBlueprints(req);
-    const toBuy = blueprintToBuy(data, typeId, have, market().unsold);
+    const mine = usableBlueprints(req);
+    const toBuy = blueprintToBuy(data, typeId, mine, market().unsold);
     const locationName = db.prepare('SELECT name FROM locations WHERE id = ?');
     const volumes = result.materials.map((m) => data.types.get(m.typeId)?.volume ?? null);
     res.json({
@@ -347,7 +351,7 @@ export function createServer({ db, config, sso, accounts, sync, jobs, contracts,
           container: containerTypeId && { name: containerName, type: data.types.get(containerTypeId)?.name ?? 'Container' },
           place: placeName(data, b.location, locationName.get(b.location)?.name) })),
       buyBlueprint: toBuy && { name: name(toBuy.typeId), invent: toBuy.invent },
-      copies: blueprintCopies(data, recipe.blueprintId, have),
+      copies: blueprintCopies(data, recipe.blueprintId, mine),
       materials: result.materials.map((m) => ({ ...m, name: name(m.typeId), held: stock.get(m.typeId) ?? 0 })),
     });
   });
