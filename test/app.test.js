@@ -111,14 +111,20 @@ function fakeEve(path, init) {
       { ...o, order_id: 33, type_id: 34, price: 5, location_id: STRUCTURE }, { ...shared, is_corporation: true }]
       : [{ ...shared, issued_by: 1 }, { ...o, order_id: 35, type_id: 587, price: 690_000, issued_by: 2 }]);
   }
+  if ((m = /^\/(characters|corporations)\/\d+\/wallets?(?:\/(\d))?\/transactions$/.exec(route))) {
+    // 5 transactions in answers of 2, newest first
+    const before = Number(url.searchParams.get('from_id') ?? 1e9);
+    return json(m[2] === '2' ? [] : [105, 104, 103, 102, 101].filter((id) => id < before).slice(0, 2).map((transaction_id) => ({ transaction_id, date: new Date(JOBS_FROM - 3600_000).toISOString(),
+      location_id: STATION, type_id: 587, unit_price: 700_000, quantity: 3, client_id: 3, is_buy: transaction_id === 101, journal_ref_id: transaction_id === 102 ? -1 : 9, ...(!m[2] && { is_personal: true }) })));
+  }
   if ((m = /^\/characters\/(\d+)\/wallet(\/journal)?$/.exec(route))) {
-    return json(m[2] ? [{ id: 1, date: new Date(JOBS_FROM - 30 * 3600_000).toISOString(), amount: 40, balance: 100 }] : 100);
+    return json(m[2] ? [{ id: 1, ref_type: 'player_donation', description: 'Gift', date: new Date(JOBS_FROM - 30 * 3600_000).toISOString(), amount: 40, balance: 100 }] : 100);
   }
   if ((m = /^\/corporations\/(\d+)\/wallets(?:\/(\d)\/journal)?$/.exec(route))) {
     if (PEOPLE[token.split('-')[1]].refused) return json({ error: 'Forbidden' }, {}, 403);
     if (!m[2]) return json([{ division: 1, balance: 5000 }, { division: 2, balance: 1000 }]);
     if (m[2] === '2') return json([]);
-    const line = (id, hoursAgo, amount, balance) => ({ id, date: new Date(JOBS_FROM - hoursAgo * 3600_000).toISOString(), amount, balance });
+    const line = (id, hoursAgo, amount, balance) => ({ id, ref_type: 'market_escrow', description: 'Escrow', date: new Date(JOBS_FROM - hoursAgo * 3600_000).toISOString(), amount, balance });
     return json(page === 1 ? [line(9, 10, 1000, 5000)] : [line(8, 50, -500, 4000)], { 'x-pages': '2' });
   }
   if (route === '/markets/10000002/orders') {
@@ -1141,7 +1147,7 @@ test('corporation wallets are only for directors and people they approve, and ol
   await director.send(`/api/corporations/${HOME}/viewers/2`, { method: 'PUT', body: '{"approved":true}' });
   assert.equal((await member.get('/dashboard?whose=corporation')).wallet.value, 6000);
   await member.send('/api/characters/2', { method: 'DELETE' });
-  for (const table of ['wallets', 'wallet_reads', 'value_points']) assert.equal(db.prepare(`SELECT count(*) AS n FROM ${table} WHERE owner = 'char:2'`).get().n, 0);
+  for (const table of ['wallets', 'wallet_reads', 'wallet_journal', 'wallet_transactions', 'value_points']) assert.equal(db.prepare(`SELECT count(*) AS n FROM ${table} WHERE owner = 'char:2'`).get().n, 0);
 });
 
 test('totals over time: a character added later is no profit, and a gap in the notes gives no change', () => {
@@ -1159,9 +1165,49 @@ test('totals over time: a character added later is no profit, and a gap in the n
 });
 
 test('a wallet journal tells the balance at any time it covers', () => {
-  const at = (t) => new Date(t).toISOString();
-  const rows = [{ id: 3, date: at(3000), amount: 5, balance: 25 }, { id: 2, date: at(2000), amount: -1, balance: 19 }, { id: 1, date: at(2000), amount: 10, balance: 20 }];
-  assert.deepEqual(balancesAt([1000, 2000, 2500, 3000], { rows, from: 0 }, 25), [10, 19, 19, 25]);
-  assert.deepEqual(balancesAt([1000, 2500], { rows, from: 1500 }, 25), [null, 19]);
-  assert.deepEqual(balancesAt([1000], { rows: [], from: 0 }, 7), [7]);
+  const lines = [{ id: 3, at: 3000, amount: 5, balance: 25 }, { id: 2, at: 2000, amount: -1, balance: 19 }, { id: 1, at: 2000, amount: 10, balance: 20 }];
+  assert.deepEqual(balancesAt([1000, 2000, 2500, 3000], lines, 25), [10, 19, 19, 25]);
+  assert.deepEqual(balancesAt([1000], [], 7), [7]);
+});
+
+test('wallet journals and transactions are kept, and later reads only ask for what is new', async (t) => {
+  let extra = false, broken = true;
+  const asked = [];
+  const eve = async (path, init) => {
+    const { pathname, search, searchParams } = new URL(path);
+    if (!/wallets\/1\/(journal|transactions)/.test(pathname)) return fakeEve(path, init);
+    asked.push(pathname.split('/').at(-1) + search);
+    // The second page fails the first time, after the first one was read.
+    if (broken && searchParams.get('page') === '2') return new Response('{"error":"down"}', { status: 400 });
+    const line = (id) => ({ id, date: new Date(JOBS_FROM - (100 - id) * 60_000).toISOString(), ref_type: 'market_transaction', description: `Line ${id}`, amount: 1, balance: id });
+    if (pathname.endsWith('/journal')) {
+      const lines = extra ? [6, 5, 4, 3, 2, 1] : [4, 3, 2, 1];
+      const page = Number(searchParams.get('page'));
+      return new Response(JSON.stringify(lines.slice(page * 2 - 2, page * 2).map(line)), { headers: { 'x-pages': String(lines.length / 2) } });
+    }
+    return fakeEve(path, init);
+  };
+  const { db, wallets, accounts, browser } = await startApp(t, {}, eve);
+  const count = (table) => db.prepare(`SELECT count(*) AS n FROM ${table} WHERE owner = 'corp:${HOME}' AND division = 1`).get().n;
+  const pilot = browser();
+  await pilot.signIn('1-corp');
+  assert.deepEqual([count('wallet_journal'), (await pilot.get('/dashboard?whose=corporation')).wallet.value], [0, 6000]); // not half of it
+  broken = false;
+  /** As after a restart, when nothing is known about when to read again */
+  const readAgain = async () => {
+    asked.length = 0;
+    await createWalletSync({ db, accounts, esi: createEsi({ contact: '', wait: async () => {}, fetch: eve }), log: () => {} }).sync();
+  };
+  await readAgain();
+  assert.deepEqual([count('wallet_journal'), count('wallet_transactions')], [4, 5]);
+  assert.deepEqual(asked, ['journal?page=1', 'journal?page=2', 'transactions', 'transactions?from_id=104', 'transactions?from_id=102', 'transactions?from_id=101']);
+  extra = true;
+  await readAgain();
+  assert.equal(count('wallet_journal'), 6);
+  assert.deepEqual(asked, ['journal?page=1', 'journal?page=2', 'transactions']);
+  const { journal_id, buy, personal } = db.prepare(`SELECT * FROM wallet_transactions WHERE owner = 'corp:${HOME}' AND id = 102`).get();
+  assert.deepEqual([journal_id, buy, personal], [null, 0, null]);
+  asked.length = 0;
+  await wallets.sync();
+  assert.deepEqual(asked, []); // the app itself waits after a failure
 });

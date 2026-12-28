@@ -199,6 +199,8 @@ The app notes every character's and corporation's totals once an hour, and compa
   first reading fills in the past week.
 - **History:** EVE doesn't tell what assets and orders were worth earlier. Their first daily change shows a day after the update, and the weekly one
   after a week. Hours when the app was off are missing, except for wallets. The totals only exist in the app's database, so [back it up](#update-and-back-up).
+- **Transactions:** the app also saves every line of each wallet's journal and every market sale and purchase, once an hour. EVE only keeps
+  about a month of those. No page shows them yet. They stay in the database for good, except that removing a character deletes its own.
 - **Characters added later** count with their first known total for the time before, so adding one doesn't look like a profit.
 
 The same people can see the corporation's totals who can see its assets.

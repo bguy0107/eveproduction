@@ -131,6 +131,19 @@ CREATE TABLE IF NOT EXISTS market_books (
 CREATE TABLE IF NOT EXISTS wallets (
   owner TEXT NOT NULL, division INTEGER NOT NULL, balance REAL NOT NULL, PRIMARY KEY (owner, division));
 CREATE TABLE IF NOT EXISTS wallet_reads (owner TEXT PRIMARY KEY, read_at INTEGER, changed_at INTEGER, error TEXT);
+-- Every time ISK moved in a wallet and why, and what was bought and sold on the market. EVE only keeps about a month of these, so
+-- they are never deleted, except when their character is removed. The id is EVE's. An owner's own wallets can share one, for a transfer between them.
+CREATE TABLE IF NOT EXISTS wallet_journal (
+  owner TEXT NOT NULL, division INTEGER NOT NULL, id INTEGER NOT NULL, at INTEGER NOT NULL, type TEXT NOT NULL, amount REAL, balance REAL,
+  first_party_id INTEGER, second_party_id INTEGER, context_id INTEGER, context_type TEXT, description TEXT, reason TEXT,
+  tax REAL, tax_receiver_id INTEGER, PRIMARY KEY (owner, division, id));
+CREATE INDEX IF NOT EXISTS wallet_journal_at ON wallet_journal (owner, division, at);
+-- personal is 0 for what a character traded for its corporation, and empty in a corporation's own list. journal_id is the line with the payment.
+CREATE TABLE IF NOT EXISTS wallet_transactions (
+  owner TEXT NOT NULL, division INTEGER NOT NULL, id INTEGER NOT NULL, at INTEGER NOT NULL, type_id INTEGER NOT NULL,
+  quantity INTEGER NOT NULL, unit_price REAL NOT NULL, buy INTEGER NOT NULL, personal INTEGER, client_id INTEGER, location_id INTEGER,
+  journal_id INTEGER, PRIMARY KEY (owner, division, id));
+CREATE INDEX IF NOT EXISTS wallet_transactions_at ON wallet_transactions (owner, division, at);
 -- What each owner's 'assets', 'orders' and 'wallet' were worth, about once an hour. EVE can't tell this afterwards.
 CREATE TABLE IF NOT EXISTS value_points (
   owner TEXT NOT NULL, kind TEXT NOT NULL, at INTEGER NOT NULL, value REAL NOT NULL, PRIMARY KEY (owner, kind, at)) WITHOUT ROWID;
