@@ -1258,3 +1258,16 @@ test('wallet journals and transactions are kept, and later reads only ask for wh
   await wallets.sync();
   assert.deepEqual(asked, []); // the app itself waits after a failure
 });
+
+test('a wallet total is noted for the moment the wallet was read', async (t) => {
+  const { db, data, browser } = await startApp(t);
+  await browser().signIn('1-basic');
+  const newest = () => db.prepare("SELECT max(at) AS at FROM value_points WHERE owner = 'char:1' AND kind = 'wallet'").get().at;
+  const readAt = Date.now() - 20 * 60_000;
+  db.prepare('UPDATE wallet_reads SET read_at = ?').run(readAt);
+  recordTotals(db, data, loadMarket(db));
+  assert.equal(newest(), readAt);
+  db.prepare('UPDATE wallet_reads SET read_at = ?').run(readAt + 60_000);
+  recordTotals(db, data, loadMarket(db));
+  assert.equal(newest(), readAt); // too soon for another
+});

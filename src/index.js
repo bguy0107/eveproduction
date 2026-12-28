@@ -124,7 +124,7 @@ if (!demo) {
   // Each round only asks EVE about the items it may have something newer for. Every item runs out at its own moment, so
   // shorter rounds would make the page change all the time.
   repeat(ORDER_JOB, 60_000, () => orders.sync());
-  repeat(WALLET_JOB, 5 * 60_000, () => wallets.sync());
+  repeat(WALLET_JOB, 3600_000, () => wallets.sync());
   // Looks often, so a total that couldn't be noted is as soon as it can. Each is only noted once an hour.
   repeat('Dashboard history', 5 * 60_000, async () => {
     await whenStaticDataReady;

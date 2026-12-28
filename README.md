@@ -195,7 +195,7 @@ The app notes every character's and corporation's totals once an hour, and compa
 - **Assets** count at the Jita sell price, the same way as on the Assets page, so blueprints aren't included. The change covers both prices
   that moved and items that came or went. On the Assets page, it only covers prices.
 - **Market orders** count what is left in open sell and buy orders at your price. An order placed for the corporation is the corporation's, not personal.
-- **Liquid ISK** adds up all seven corporation wallets, your characters' wallets, or both. EVE keeps a month of wallet history, so the
+- **Liquid ISK** is read every hour. It adds up all seven corporation wallets, your characters' wallets, or both. EVE keeps a month of wallet history, so the
   first reading fills in the past week.
 - **History:** EVE doesn't tell what assets and orders were worth earlier. Their first daily change shows a day after the update, and the weekly one
   after a week. Hours when the app was off are missing, except for wallets. The totals only exist in the app's database, so [back it up](#update-and-back-up).

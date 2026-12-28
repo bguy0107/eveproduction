@@ -73,8 +73,10 @@ export function recordTotals(db, data, market, { now = Date.now(), maxPriceAgeMs
       const { selling, buying } = orderValue(db, owner, now);
       addPoints(db, owner, 'orders', [{ at: now, value: selling + buying }]);
     }
-    if (fresh(readAt(db, 'wallet_reads', owner)) && due(owner, 'wallet')) {
-      addPoints(db, owner, 'wallet', [{ at: now, value: walletValue(db, owner) }]);
+    // Wallets are only read once an hour, so their total belongs to that moment. Reads that follow each other closely give one point.
+    const walletAt = readAt(db, 'wallet_reads', owner);
+    if (walletAt !== null && walletAt > (last.get(owner, 'wallet').at ?? 0) + HOUR / 2) {
+      addPoints(db, owner, 'wallet', [{ at: walletAt, value: walletValue(db, owner) }]);
     }
   }
 }
