@@ -16,6 +16,7 @@ import { seedSampleMarket } from '../src/demo.js';
 import { createJobSync } from '../src/jobs.js';
 import { createContractSync } from '../src/contracts.js';
 import { createNames } from '../src/names.js';
+import { createBlueprintOffers } from '../src/blueprint-sales.js';
 import { CORPORATION_SCOPES, LoginExpiredError, loginScopes, PERSONAL_SCOPES } from '../src/sso.js';
 
 const HOME = 98_000_001, OTHER = 98_000_002, STATION = 60003760, STRUCTURE = 1_030_000_000_001;
@@ -121,7 +122,7 @@ async function startApp(t, overrides = {}, eve = fakeEve) {
   const sync = createSync({ db, esi, accounts, names, progress, minIntervalMs: 3600_000, log: () => {} });
   const data = loadStaticData(db);
   const schedule = createSchedule();
-  const server = createServer({ db, config: { baseUrl: 'http://localhost', demo: false }, sso, accounts, sync, jobs, contracts, schedule, progress, getStaticData: () => data })
+  const server = createServer({ db, config: { baseUrl: 'http://localhost', demo: false }, sso, accounts, sync, jobs, contracts, blueprintOffers: createBlueprintOffers({ db, esi, names }), schedule, progress, getStaticData: () => data })
     .listen(0);
   await new Promise((resolve) => server.once('listening', resolve));
   t.after(() => server.close());
@@ -226,6 +227,44 @@ test('every item has a page, with a cost breakdown when it can be built', async 
     assert.equal((await pilot.send(`/api/items/${id}`)).status, 404);
     assert.equal((await pilot.send(`/api/history/${id}`)).status, 404);
   }
+});
+
+test('someone without a blueprint is shown where it is sold, cheapest place first', async (t) => {
+  let asked = 0;
+  let down = false;
+  const { db, browser } = await startApp(t, {}, (path, init) => {
+    const url = new URL(path);
+    const m = /^\/markets\/(\d+)\/orders$/.exec(url.pathname);
+    if (!m) return fakeEve(path, init);
+    asked++;
+    if (down) return new Response('{}', { status: 403 });
+    const order = (location_id, system_id, price, volume_remain) => ({ location_id, system_id, price, volume_remain });
+    return new Response(JSON.stringify(url.searchParams.get('type_id') !== '17322' && url.searchParams.get('type_id') !== '691' ? []
+      : m[1] === '10000002' ? [order(STATION, 30000142, 900, 1), order(STATION, 30000142, 700, 2)]
+      : m[1] === '10000043' ? [order(STRUCTURE, 30000144, 500, 4)] : []));
+  });
+  const pilot = browser();
+  await pilot.signIn('1-basic');
+  assert.deepEqual((await pilot.get('/items/11545')).buyBlueprint, { name: 'Sample Armor Plate Blueprint', invent: false });
+  const offers = await pilot.get('/items/11545/blueprint-offers');
+  assert.deepEqual(offers.map((o) => [o.place, o.structure, o.system, o.region, o.price, o.quantity]),
+    [[null, true, 'Perimeter', 'Domain', 500, 4], ['Jita 4-4', false, 'Jita', 'The Forge', 700, 3]]);
+  const before = asked;
+  await pilot.get('/items/11545/blueprint-offers');
+  assert.equal(asked, before); // remembered
+
+  // The pilot has a Rifter blueprint, which the Wolf is invented from
+  for (const id of [587, 11371]) {
+    assert.equal((await pilot.get(`/items/${id}`)).buyBlueprint, null);
+    assert.equal((await pilot.send(`/api/items/${id}/blueprint-offers`)).status, 404);
+  }
+  db.exec('DELETE FROM blueprints');
+  assert.deepEqual((await pilot.get('/items/11371')).buyBlueprint, { name: 'Rifter Blueprint', invent: true });
+  t.mock.method(console, 'error', () => {});
+  down = true;
+  assert.equal((await pilot.send('/api/items/11371/blueprint-offers')).status, 503);
+  down = false;
+  assert.equal((await pilot.get('/items/11371/blueprint-offers')).length, 2); // a failure isn't remembered
 });
 
 test('an item shows where its blueprints are, only to people who can see them', async (t) => {

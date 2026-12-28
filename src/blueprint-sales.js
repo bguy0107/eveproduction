@@ -1,10 +1,17 @@
 import { setMeta } from './db.js';
 import { THE_FORGE } from './market.js';
+import { FIRST_STRUCTURE_ID } from './names.js';
+import { sharedRuns } from './patience.js';
 
-// The Forge, Domain, Sinq Laison, The Citadel, Metropolis, Lonetrek, Heimatar and The Bleak Lands. NPCs sell each
-// ordinary blueprint original in at least one of these, so finding none means it isn't sold.
-const REGIONS = [THE_FORGE, 10000043, 10000032, 10000033, 10000042, 10000016, 10000030, 10000038];
+// NPCs sell each ordinary blueprint original in at least one of these, so finding none means it isn't sold.
+const REGIONS = new Map([[THE_FORGE, 'The Forge'], [10000043, 'Domain'], [10000032, 'Sinq Laison'], [10000033, 'The Citadel'],
+  [10000042, 'Metropolis'], [10000016, 'Lonetrek'], [10000030, 'Heimatar'], [10000038, 'The Bleak Lands'],
+  [10000057, 'Outer Ring']]); // where the mining ships come from
 const RECHECK_MS = 7 * 24 * 3600_000;
+const KEEP_OFFERS_MS = 30 * 60_000;
+
+const sellOrders = async (esi, region, typeId) =>
+  (await esi.request(`/markets/${region}/orders?order_type=sell&type_id=${typeId}`)).data;
 
 /**
  * Finds out which blueprints are really for sale. Being listed in EVE's market tree isn't enough: some only exist as
@@ -18,12 +25,54 @@ export async function updateBlueprintSales(db, esi, data, now = Date.now()) {
     (checked.get(id) ?? 0) <= now - RECHECK_MS);
   for (const id of due) {
     let onSale = inJita.has(id);
-    for (const region of onSale ? [] : REGIONS) {
-      const { data: orders } = await esi.request(`/markets/${region}/orders?order_type=sell&type_id=${id}`);
+    for (const region of onSale ? [] : REGIONS.keys()) {
+      const orders = await sellOrders(esi, region, id);
       if (orders.length) { onSale = true; break; }
     }
     save.run(id, onSale ? 1 : 0, now);
   }
   if (due.length) setMeta(db, 'blueprint_sales_at', now);
   return due.length;
+}
+
+/**
+ * Which blueprint someone without one for this item could buy: its own, or the original it is invented from. Null when
+ * they have it, or when neither is sold on the market.
+ * have: Set(blueprint types), unsold: Set(blueprint types nobody sells)
+ */
+export function blueprintToBuy(data, productId, have, unsold = new Set()) {
+  const id = data.recipeByProduct.get(productId)?.blueprintId;
+  if (!id || have.has(id)) return null;
+  const sold = (typeId) => data.recipes.has(typeId) && Boolean(data.types.get(typeId)?.marketGroupId) && !unsold.has(typeId);
+  const inventedFrom = data.inventions.get(id)?.map((i) => i.sourceId);
+  if (!inventedFrom) return sold(id) ? { typeId: id, invent: false } : null;
+  if (inventedFrom.some((source) => have.has(source))) return null;
+  const source = inventedFrom.find(sold);
+  return source ? { typeId: source, invent: true } : null;
+}
+
+/** Finds out where a blueprint original is for sale, and remembers it for a while. */
+export function createBlueprintOffers({ db, esi, names, now = Date.now }) {
+  const kept = new Map(); // blueprint type -> { at, offers }
+  const once = sharedRuns();
+
+  async function read(typeId) {
+    const orders = (await Promise.all([...REGIONS].map(async ([id, region]) =>
+      (await sellOrders(esi, id, typeId)).map((o) => ({ ...o, region }))))).flat();
+    // Structures are left without a name, because only people who can dock there may read it.
+    await names.locations(orders.map((o) => o.location_id).filter((id) => id < FIRST_STRUCTURE_ID));
+    const nameOf = db.prepare('SELECT name FROM locations WHERE id = ?');
+    // The cheapest order at each place, with everything on sale there
+    return [...Map.groupBy(orders, (o) => o.location_id)].map(([location, there]) => ({
+      place: nameOf.get(location)?.name ?? null, structure: location >= FIRST_STRUCTURE_ID,
+      systemId: there[0].system_id, region: there[0].region,
+      price: Math.min(...there.map((o) => o.price)), quantity: there.reduce((sum, o) => sum + o.volume_remain, 0),
+    })).sort((a, b) => a.price - b.price);
+  }
+
+  return (typeId) => once(typeId, async () => {
+    for (const [id, k] of kept) if (k.at <= now() - KEEP_OFFERS_MS) kept.delete(id);
+    if (!kept.has(typeId)) kept.set(typeId, { offers: await read(typeId), at: now() });
+    return kept.get(typeId).offers;
+  });
 }

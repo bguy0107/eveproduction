@@ -1036,12 +1036,45 @@ function buildBreakdown(d, whose) {
       ...(count && d.blueprint.source === 'owned' ? [] : [print]),
     ]),
     count > 0 && fold(`blueprints/${d.productId}`, h('span', {}, `Blueprints (${whole.format(count)})`), 'You own it', blueprintList(d.blueprints)),
+    d.buyBlueprint && whereToBuy(d.productId, d.buyBlueprint),
     sumList([
       ['Total', isk(d.total), true],
       ['Build cost for one', isk(d.buildCost)],
       [d.estimate ? 'Average price across EVE (none for sale in Jita)' : 'Jita price for one', isk(d.jita)],
       ['Profit for one, after fees', signed(d.profit)],
     ]));
+}
+
+/** The way EVE shows security: one decimal, and never 0.0 for low security. */
+const security = (n) => (n > 0 && n < 0.05 ? 0.1 : Math.round(n * 10) / 10).toFixed(1);
+const OFFERS_SHOWN = 10;
+
+/** Where the missing blueprint is for sale, cheapest first. Loads on its own, so the costs show at once. */
+function whereToBuy(typeId, { name, invent }) {
+  const cheapest = h('span', { class: 'quiet' }, 'Loading…');
+  const list = h('div', { class: 'offers' }, h('p', { class: 'quiet small' }, 'Loading…'));
+  const intro = h('p', { class: 'quiet small' }, invent
+    ? `This item’s own blueprint isn’t sold. You invent it from copies of the ${name}, which is sold here.`
+    : `The ${name} is sold as an original here.`);
+  api(`/items/${typeId}/blueprint-offers`).then((offers) => {
+    cheapest.className = '';
+    cheapest.textContent = offers.length ? `from ${isk(offers[0].price)}` : 'None for sale';
+    const draw = (shown) => fill(list, offers.length ? intro : h('p', { class: 'quiet small' }, `Nobody is selling the ${name} in the main trade regions right now.`),
+      offers.length > 0 && h('div', { class: 'scroll' }, h('table', {},
+        h('thead', {}, h('tr', {}, ['Location', 'Region', 'Security', 'For sale', 'Price'].map((t, i) => h('th', { scope: 'col', class: i < 2 && 'text' }, t)))),
+        h('tbody', {}, offers.slice(0, shown).map((o) => h('tr', {},
+          h('td', { class: 'where' }, o.place ?? `${o.structure ? 'Player structure' : 'Station'} in ${o.system ?? 'an unknown system'}`),
+          h('td', { class: 'text' }, o.region),
+          h('td', {}, o.security === null ? '–' : security(o.security)),
+          h('td', {}, whole.format(o.quantity)), h('td', {}, isk(o.price)))))),
+      offers.length > shown && h('div', { class: 'more' }, h('button', { onclick: () => draw(offers.length) }, `Show all ${offers.length} places`))));
+    draw(OFFERS_SHOWN);
+  }).catch((err) => {
+    if (!me) return;
+    cheapest.textContent = 'Not available';
+    fill(list, h('p', { class: 'bad small' }, err.message));
+  });
+  return fold(`offers/${typeId}`, h('span', {}, `Where to buy the ${invent ? name : 'blueprint'}`), cheapest, list);
 }
 
 /** Where the blueprints for this item are, for the ones this person can see. */

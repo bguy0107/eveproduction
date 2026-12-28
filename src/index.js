@@ -13,7 +13,7 @@ import { createSchedule } from './schedule.js';
 import { createProgress } from './progress.js';
 import { loadStaticData, updateStaticData } from './sde.js';
 import { updateIndustryData, updateJitaPrices } from './market.js';
-import { updateBlueprintSales } from './blueprint-sales.js';
+import { createBlueprintOffers, updateBlueprintSales } from './blueprint-sales.js';
 import { createHistory, importArchives, tradedTypes, typesToFollow } from './history.js';
 import { dropOldJitaDays, importJitaDays, JITA_DAYS } from './jita-history.js';
 import { createSalesTracker, saveSales } from './jita-sales.js';
@@ -41,6 +41,7 @@ const sync = createSync({ db, esi, accounts, names, progress, minIntervalMs: con
 const jobs = createJobSync({ db, esi, accounts, names });
 const contracts = createContractSync({ db, esi, accounts, names });
 const history = createHistory({ db, esi });
+const blueprintOffers = createBlueprintOffers({ db, esi, names });
 
 let staticData = loadStaticData(db);
 // On a first start, jobs that need the item list wait for this.
@@ -91,7 +92,7 @@ if (demo) {
   seedDemoAccount(db);
 }
 
-const server = createServer({ db, config, sso, accounts, sync, jobs, contracts, history, schedule, progress, getStaticData: () => staticData })
+const server = createServer({ db, config, sso, accounts, sync, jobs, contracts, history, blueprintOffers, schedule, progress, getStaticData: () => staticData })
   .listen(config.port, () => console.log(`Open ${config.baseUrl}${demo ? ' (sample data)' : ''}`));
 
 // Docker sends SIGTERM to stop a container.

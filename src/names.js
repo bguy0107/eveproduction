@@ -1,5 +1,5 @@
 // Player structures have ids from here up; stations and systems are far below.
-const FIRST_STRUCTURE_ID = 1_000_000_000_000;
+export const FIRST_STRUCTURE_ID = 1_000_000_000_000;
 const NAMES_PER_REQUEST = 1000;
 const RECHECK_MS = 7 * 24 * 3600_000;
 

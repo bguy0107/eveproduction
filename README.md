@@ -303,7 +303,7 @@ With [Node.js](https://nodejs.org) 22.13 or newer you can also run it without Do
 | --- | --- |
 | `src/costs.js` | Build cost rules |
 | `src/market.js`, `src/sde.js` | Jita prices, cost indices and EVE's static data |
-| `src/blueprint-sales.js` | Which blueprints are really for sale |
+| `src/blueprint-sales.js` | Which blueprints are really for sale, and where |
 | `src/history.js`, `src/archive*.js` | Market history from EVE and EVE Ref |
 | `src/jita-history.js`, `src/jita-sales.js` | Daily Jita prices from EVE Ref, and the sales estimate |
 | `src/progress.js` | How long running loads will still take, for the warning at the top |

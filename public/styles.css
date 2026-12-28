@@ -156,6 +156,8 @@ td progress { display: block; width: 8rem; height: .35rem; margin-top: .3rem; ac
 .structures summary strong { color: var(--text); font-weight: 600; }
 .structures summary small { display: block; color: var(--quiet); }
 .structures .scroll { margin: 0; border-width: 1px 0 0; border-radius: 0 0 8px 8px; }
+.breakdown details + details { margin-top: .35rem; }
+.offers p { margin: .4rem 0 0 1.25rem; }
 .where { min-width: 14rem; white-space: normal; }
 .sums { display: grid; grid-template-columns: 1fr auto; gap: .35rem 0; margin: 1.25rem 0; max-width: 34rem; font-variant-numeric: tabular-nums; }
 .sums dt { color: var(--quiet); }

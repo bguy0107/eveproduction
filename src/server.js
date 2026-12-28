@@ -4,6 +4,7 @@ import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
 import { ROOT } from './config.js';
 import { getMeta } from './db.js';
+import { blueprintToBuy } from './blueprint-sales.js';
 import { loadMarket } from './market.js';
 import { createCalculator, readSettings } from './costs.js';
 import { bestBlueprints, blueprintPlaces, blueprintRows, isListed, itemRows, readOwned } from './inventory.js';
@@ -42,7 +43,7 @@ class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
-export function createServer({ db, config, sso, accounts, sync, jobs, contracts, history, schedule, progress, getStaticData }) {
+export function createServer({ db, config, sso, accounts, sync, jobs, contracts, history, blueprintOffers, schedule, progress, getStaticData }) {
   const app = express();
   app.disable('x-powered-by');
   const cookieOptions = {
@@ -296,6 +297,12 @@ export function createServer({ db, config, sso, accounts, sync, jobs, contracts,
     });
   });
 
+  /** The blueprint to buy for an item, unless this person can already use one. Whose assets the page shows doesn't matter. */
+  function missingBlueprint(req, data, typeId) {
+    const have = new Set(readOwned(db, visibleOwners(req.user.id)).blueprints.map((b) => b.type_id));
+    return blueprintToBuy(data, typeId, have, market().unsold);
+  }
+
   api.get('/items/:typeId', (req, res) => {
     const { data, prices, holdings, calculator } = context(req);
     const typeId = Number(req.params.typeId);
@@ -309,6 +316,7 @@ export function createServer({ db, config, sso, accounts, sync, jobs, contracts,
     if (!result || result.blueprint.source === 'none') {
       return res.json({ kind: null, name: name(typeId), changes, held: stock.get(typeId) ?? 0, ...calculator.jitaPrice(typeId) });
     }
+    const toBuy = missingBlueprint(req, data, typeId);
     const locationName = db.prepare('SELECT name FROM locations WHERE id = ?');
     const volumes = result.materials.map((m) => data.types.get(m.typeId)?.volume ?? null);
     res.json({
@@ -319,8 +327,24 @@ export function createServer({ db, config, sso, accounts, sync, jobs, contracts,
         .map(({ containerTypeId, containerName, ...b }) => ({ ...b,
           container: containerTypeId && { name: containerName, type: data.types.get(containerTypeId)?.name ?? 'Container' },
           place: placeName(data, b.location, locationName.get(b.location)?.name) })),
+      buyBlueprint: toBuy && { name: name(toBuy.typeId), invent: toBuy.invent },
       materials: result.materials.map((m) => ({ ...m, name: name(m.typeId), held: stock.get(m.typeId) ?? 0 })),
     });
+  });
+
+  api.get('/items/:typeId/blueprint-offers', async (req, res) => {
+    const data = staticData();
+    const toBuy = missingBlueprint(req, data, Number(req.params.typeId));
+    if (!toBuy) throw new HttpError(404, 'There is no blueprint to buy for this item.');
+    try {
+      res.json((await blueprintOffers(toBuy.typeId)).map(({ systemId, ...o }) => {
+        const system = data.systems.get(systemId);
+        return { ...o, system: system?.name ?? null, security: system?.security ?? null };
+      }).sort((a, b) => a.price - b.price || b.security - a.security)); // NPCs ask the same price everywhere
+    } catch (err) {
+      console.error(`Blueprint offers failed for type ${toBuy.typeId}: ${err.message}`);
+      throw new HttpError(503, 'EVE’s market isn’t available right now. Try again in a few minutes.');
+    }
   });
 
   api.get('/history/:typeId', async (req, res) => {
