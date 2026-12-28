@@ -87,8 +87,8 @@ tbody tr + tr td { border-top: 1px solid var(--line); }
 tbody tr:hover td { background: color-mix(in srgb, var(--accent) 6%, transparent); }
 .item { display: flex; align-items: center; gap: .7rem; min-width: 13rem; max-width: 18rem; white-space: normal; }
 .item img { width: 32px; height: 32px; border-radius: 4px; background: var(--ground); flex: none; }
-.item button { border: 0; background: none; padding: 0; text-align: left; font-weight: 550; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
-.item button:hover { text-decoration-color: currentColor; }
+.item a { color: inherit; font-weight: 550; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
+.item a:hover { text-decoration-color: currentColor; }
 .build { color: var(--build); }
 .buy { color: var(--buy); }
 .verdict { font-weight: 600; }
@@ -107,27 +107,29 @@ tbody tr:hover td { background: color-mix(in srgb, var(--accent) 6%, transparent
 .person .end { margin-left: auto; }
 .actions { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 1rem; align-items: center; }
 
-dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 0; width: min(54rem, calc(100vw - 2rem)); max-height: calc(100vh - 3rem); }
-dialog::backdrop { background: rgb(4 10 12 / .6); }
-.detail { padding: 1.5rem; }
-.detail .top { display: flex; gap: 1rem; align-items: flex-start; }
-.detail .top button { margin-left: auto; }
-.sums { display: grid; grid-template-columns: 1fr auto; gap: .35rem 0; margin: 1.25rem 0; font-variant-numeric: tabular-nums; }
+.back { display: inline-block; margin-bottom: 1rem; text-decoration: none; }
+.back:hover { text-decoration: underline; }
+.heading { display: flex; gap: 1rem; align-items: center; }
+.heading p { margin: 0; }
+.breakdown { display: grid; grid-template-columns: minmax(20rem, 26rem) minmax(0, 1fr); gap: 0 2rem; align-items: start; }
+.breakdown .scroll { margin: 1.25rem 0; }
+.sums { display: grid; grid-template-columns: 1fr auto; gap: .35rem 0; margin: 1.25rem 0; max-width: 34rem; font-variant-numeric: tabular-nums; }
 .sums dt { color: var(--quiet); }
 .sums dd { margin: 0; padding-left: 1.5rem; text-align: right; }
 .sums .sum { border-top: 1px solid var(--line); padding-top: .35rem; font-weight: 600; color: var(--text); }
 
 .history { margin-top: 1.75rem; }
+.history h2 { margin: 0; }
 .history h3 { margin: 0; font-size: 1rem; }
-.history h4 { margin: 0; font-size: .95rem; }
 .history .scroll { margin: .75rem 0; }
-.history .top { margin-top: 1.25rem; }
 .history p { margin: .4rem 0; }
-.history .top { align-items: center; }
+.history .top { display: flex; gap: 1rem; align-items: center; margin-top: 1.25rem; }
 .history .top select { margin-left: auto; }
 .history summary { cursor: pointer; margin: .5rem 0; }
 .tall { max-height: 18rem; overflow-y: auto; }
 .chart { position: relative; margin-top: .75rem; }
+/* Holds its place until it is drawn, so scrolling back to it works. */
+.chart:empty { min-height: 280px; }
 .chart svg { display: block; touch-action: pan-y; }
 .chart text { fill: var(--quiet); font-size: 12px; font-variant-numeric: tabular-nums; }
 .chart .grid { stroke: var(--line); }
@@ -146,6 +148,9 @@ dialog::backdrop { background: rgb(4 10 12 / .6); }
   #menu { flex-direction: row; position: static; padding: 0 .75rem; }
   #menu a { padding: .7rem .75rem; border-left: 0; border-bottom: 2px solid transparent; border-radius: 0; }
   #menu a[aria-current] { background: none; border-color: var(--accent); }
+}
+@media (max-width: 1100px) {
+  .breakdown { display: block; }
 }
 @media (max-width: 640px) {
   main { padding: 1rem; }

@@ -3,7 +3,6 @@ import { historyChart } from './chart.js';
 const main = document.querySelector('#main');
 const header = document.querySelector('#header');
 const menu = document.querySelector('#menu');
-const dialog = document.querySelector('#detail');
 
 const MENU_PAGES = { assets: 'Assets', blueprints: 'What to build' };
 const BANNER_PAGES = { settings: 'Settings', characters: 'Characters' };
@@ -60,7 +59,6 @@ const icon = (id, kind = 'icon') => h('img', { src: `https://images.evetech.net/
 function showSignIn() {
   fill(header);
   fill(menu);
-  dialog.close();
   const error = {
     corporation: 'That character isn’t in a corporation that can use this app.',
     login: 'EVE sign-in didn’t finish. Try again.',
@@ -116,8 +114,15 @@ async function pageData(path) {
   return data;
 }
 
+/** Which page the address asks for. Items have #item/<type>, plus whose assets to count when that isn't everyone's. */
+function route() {
+  const [page, id, whose] = location.hash.slice(1).split('/');
+  if (page === 'item' && /^\d+$/.test(id)) return { page, id, whose };
+  return { page: Object.hasOwn(PAGES, page) ? page : 'assets' };
+}
+
 async function show() {
-  const page = PAGES[location.hash.slice(1)] ? location.hash.slice(1) : 'assets';
+  const { page, id, whose } = route();
   const mine = ++opened;
   try {
     if (me) drawNavigation(page); // answers the click at once, even if the data takes a moment
@@ -126,16 +131,54 @@ async function show() {
     me = latest;
     startTimers(me, page);
     drawNavigation(page);
-    document.title = `${PAGES[page]} · EVE Production Manager`;
+    if (PAGES[page]) setTitle(PAGES[page]);
     if (!me.ready && page !== 'characters') {
       fill(main, h('div', { class: 'empty' }, 'Downloading EVE data and Jita prices. The first time takes a few minutes. This page updates by itself.'));
       setTimeout(() => { if (me && !me.ready) show(); }, 10_000);
       return;
     }
-    await { assets: showAssets, blueprints: showBlueprints, settings: showSettings, characters: showCharacters }[page]();
+    await { assets: showAssets, blueprints: showBlueprints, settings: showSettings, characters: showCharacters, item: () => showItem(id, whose) }[page]();
+    returnToPlace();
   } catch (err) {
     if (me && mine === opened) fill(main, h('div', { class: 'empty', role: 'alert' }, err.message));
   }
+}
+
+// ---- Going back ----
+
+// Pages are drawn after their data arrives, which is too late for the browser to scroll back by itself.
+history.scrollRestoration = 'manual';
+const scrolled = new Map(); // history entry -> how far down it was
+let here = null;            // { id, hash, title, from } of the open history entry
+let target = null;          // { y, at }: where to scroll once the page is drawn, and where that got to so far
+
+const setTitle = (title) => { here.title = title; document.title = `${title} · EVE Production Manager`; };
+
+/** Notes which history entry is open now. A new one remembers the page it was opened from. */
+function enter() {
+  if (here) scrolled.set(here.id, window.scrollY);
+  if (!history.state?.id) {
+    history.replaceState({ id: Date.now(), from: here && { hash: here.hash, title: here.title } }, '');
+  }
+  const { id, from } = history.state;
+  here = { id, from, hash: location.hash || '#assets', title: '' };
+  target = { y: scrolled.get(id) ?? 0, at: null };
+}
+
+/** Scrolls to where this page was left, or to the top of a new one. Called again when a late part makes it longer. */
+function returnToPlace() {
+  if (!target || (target.at !== null && target.at !== window.scrollY)) return; // someone scrolled meanwhile
+  window.scrollTo(0, target.y);
+  target.at = window.scrollY;
+}
+
+function backLink() {
+  const from = here.from ?? { hash: '#assets', title: PAGES.assets };
+  return h('a', { class: 'back', href: from.hash, onclick: (e) => {
+    if (!here.from || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    history.back();
+  } }, `← ${from.title || 'Back'}`);
 }
 
 // ---- Refresh timers ----
@@ -274,7 +317,7 @@ const select = (label, options, value, onchange) => {
 
 /** A sortable, filterable table. columns: { key, label, cell(row), value(row) } */
 function table(columns, rows, sort, emptyText) {
-  let limit = PAGE_SIZE;
+  sort.limit ??= PAGE_SIZE; // kept with the sort order, so coming back to a long table finds the same rows
   let current = rows;
   const box = h('div', { class: 'scroll' });
   const value = (row) => columns.find((c) => c.key === sort.key).value(row);
@@ -298,17 +341,17 @@ function table(columns, rows, sort, emptyText) {
             draw();
           } }, c.label, active ? (sort.down ? ' ↓' : ' ↑') : ''));
       }))),
-      h('tbody', {}, sorted.slice(0, limit).map((row) => h('tr', {}, columns.map((c) => h('td', { class: c.text && 'text' }, c.cell(row))))))),
-    sorted.length > limit && h('div', { class: 'more' },
-      h('button', { onclick: () => { limit += PAGE_SIZE; draw(); } }, `Show more (${sorted.length - limit} left)`)));
+      h('tbody', {}, sorted.slice(0, sort.limit).map((row) => h('tr', {}, columns.map((c) => h('td', { class: c.text && 'text' }, c.cell(row))))))),
+    sorted.length > sort.limit && h('div', { class: 'more' },
+      h('button', { onclick: () => { sort.limit += PAGE_SIZE; draw(); } }, `Show more (${sorted.length - sort.limit} left)`)));
   };
   draw();
-  return { box, filter(rowsNow) { current = rowsNow; limit = PAGE_SIZE; draw(); } };
+  return { box, filter(rowsNow) { current = rowsNow; sort.limit = PAGE_SIZE; draw(); } };
 }
 
-const itemCell = (row, note) => h('div', { class: 'item' }, icon(row.typeId),
-  h('div', {}, row.kind ? h('button', { onclick: () => showDetail(row.typeId) }, row.name) : row.name,
-    h('small', {}, note)));
+const itemCell = (row, note, whose = owner) => h('div', { class: 'item' }, icon(row.typeId),
+  h('div', {}, h('a', { href: `#item/${row.typeId}${whose === 'all' ? '' : `/${whose}`}` }, row.name),
+    note && h('small', {}, note)));
 
 /** A Jita price, marked when it is only the EVE-wide average. */
 const priceCell = (row) => row.estimate
@@ -515,12 +558,15 @@ async function showBlueprints() {
 const archiveNote = (a) => a && a.days < a.wanted * 0.95 && h('p', { class: 'small' },
   `Older market history is still loading${a.oldest ? ` and is complete back to ${a.oldest}` : ''}. Longer time frames appear in the list as their data comes in.`);
 
-// ---- Item breakdown ----
+// ---- Item page ----
 
-/** Price and sales history for the open item. Loads on its own, so the costs show at once. */
+/**
+ * Price and sales history for the open item. Loads on its own, so the costs show at once.
+ * units: what one job makes, for items that can be built
+ */
 function historySection(typeId, units) {
-  const section = h('section', { class: 'history' }, h('h3', {}, 'Market history in The Forge'), h('p', { class: 'quiet small' }, 'Loading…'));
-  const title = () => h('h3', {}, 'Market history in The Forge');
+  const section = h('section', { class: 'history' }, h('h2', {}, 'Market history in The Forge'), h('p', { class: 'quiet small' }, 'Loading…'));
+  const title = () => h('h2', {}, 'Market history in The Forge');
   api(`/history/${typeId}`).then(({ days, periods, lastDay }) => {
     if (!days.length) return fill(section, title(), h('p', { class: 'quiet small' }, 'No trades on record in The Forge.'));
     const chart = h('div');
@@ -530,11 +576,11 @@ function historySection(typeId, units) {
     const month = periods.find((p) => p.period === 30);
     const week = periods.find((p) => p.period === 7);
     // How long one job's output would last if you were the only seller
-    const wait = month.dailyVolume ? Math.ceil(units / month.dailyVolume) : null;
+    const wait = units && month.dailyVolume ? Math.ceil(units / month.dailyVolume) : null;
     fill(section, title(),
       h('p', { class: 'small' }, wait
         ? `One job makes ${whole.format(units)}. Everyone together sells that many in ${wait === 1 ? 'a day or less' : `about ${whole.format(wait)} days`}. `
-        : 'No sales in the last 30 days. ',
+        : !month.dailyVolume && 'No sales in the last 30 days. ',
       week.average !== null && `Average price over the last 7 days: ${isk(week.average)}. `,
       `EVE’s latest day is ${lastDay}.`),
       h('div', { class: 'scroll' }, h('table', {},
@@ -543,28 +589,23 @@ function historySection(typeId, units) {
           h('td', {}, lastPeriod(p.period), p.days < p.period * 0.95 && h('div', { class: 'quiet small' }, `Only ${p.days} days on record`)),
           h('td', {}, isk(p.average)), h('td', {}, percent(p.changePct), p.changePct !== null && h('div', { class: 'quiet small' }, `vs ${comparedWith(p.period)}`)), h('td', {}, isk(p.lowest)), h('td', {}, isk(p.highest)), h('td', {}, perDay(p.dailyVolume))))))),
       h('p', { class: 'quiet small' }, 'From 30 days up, the price change compares the last 7 days with the average for that period.'),
-      h('div', { class: 'top' }, h('h4', {}, 'Price and sales over time'), select('Period to chart', charted, charted.at(-1)[0] < 90 ? charted.at(-1)[0] : '90', drawChart)),
+      h('div', { class: 'top' }, h('h3', {}, 'Price and sales over time'), select('Period to chart', charted, charted.at(-1)[0] < 90 ? charted.at(-1)[0] : '90', drawChart)),
       h('p', { class: 'quiet small' }, 'The line is the average price in ISK. The shaded area runs from the lowest to the highest sale.'),
       chart,
       h('details', {}, h('summary', {}, 'Show every day as a table'), h('div', { class: 'scroll tall' }, h('table', {},
         h('thead', {}, h('tr', {}, ['Day', 'Average', 'Lowest', 'Highest', 'Sold'].map((t) => h('th', { scope: 'col' }, t)))),
         h('tbody', {}, [...days].reverse().map((d) => h('tr', {}, h('td', {}, d.date), [d.average, d.lowest, d.highest].map((n) => h('td', {}, isk(n))), h('td', {}, whole.format(d.volume)))))))));
     drawChart(Math.min(90, charted.at(-1)[0]));
-  }).catch((err) => { if (me) fill(section, h('h3', {}, 'Market history in The Forge'), h('p', { class: 'bad small' }, err.message)); });
+  }).catch((err) => { if (me) fill(section, title(), h('p', { class: 'bad small' }, err.message)); })
+    .finally(() => { if (section.isConnected) returnToPlace(); });
   return section;
 }
 
-async function showDetail(typeId) {
-  let d;
-  try { d = await api(`/items/${typeId}?owner=${owner}`); } catch (err) {
-    if (!me) return;
-    d = { failed: err.message };
-  }
-  const close = h('button', { onclick: () => dialog.close() }, 'Close');
-  if (d.failed) {
-    fill(dialog, h('div', { class: 'detail' }, h('div', { class: 'top' }, h('p', { id: 'detail-title' }, d.failed), close)));
-    return dialog.showModal();
-  }
+const sumList = (sums) => h('dl', { class: 'sums' }, sums.flatMap(([label, text, sum]) =>
+  [h('dt', { class: sum && 'sum' }, label), h('dd', { class: sum && 'sum' }, text)]));
+
+/** What building it costs, line by line, next to the materials it takes. */
+function buildBreakdown(d, whose) {
   const print = {
     owned: ['Blueprint', 'You own it'],
     market: ['Blueprint', 'Not included: you’d need to buy the original'],
@@ -572,33 +613,48 @@ async function showDetail(typeId) {
     'invention-ignored': ['Invention', 'Not included, by your settings'],
     invention: ['Invention', d.blueprint.unknown ? 'Not included: a datacore or relic has no Jita price' : isk(d.blueprint.perRun * d.runs)],
   }[d.blueprint.source];
-  const sums = [
-    ['Materials', isk(d.materialTotal) + (d.missing.length ? ', without the ones that have no price' : '')],
-    [`Job fees in ${d.facility.system}`, isk(d.jobFee)],
-    print,
-    ['Total', isk(d.total), true],
-    ['Build cost for one', isk(d.buildCost)],
-    [d.estimate ? 'Average price across EVE (none for sale in Jita)' : 'Jita price for one', isk(d.jita)],
-    ['Profit for one, after fees', signed(d.profit)],
-  ];
-  fill(dialog, h('div', { class: 'detail' },
-    h('div', { class: 'top' }, icon(d.productId),
-      h('div', {}, h('h2', { id: 'detail-title' }, d.name),
-        h('p', { class: 'quiet small' }, `${d.kind === 'reaction' ? 'Reaction' : `ME ${d.me}`}, ${d.runs} run${d.runs > 1 ? 's' : ''}, makes ${whole.format(d.units)}`)),
-      close),
-    h('dl', { class: 'sums' }, sums.flatMap(([label, text, sum]) =>
-      [h('dt', { class: sum && 'sum' }, label), h('dd', { class: sum && 'sum' }, text)])),
+  return h('div', { class: 'breakdown' },
+    sumList([
+      ['Materials', isk(d.materialTotal) + (d.missing.length ? ', without the ones that have no price' : '')],
+      [`Job fees in ${d.facility.system}`, isk(d.jobFee)],
+      print,
+      ['Total', isk(d.total), true],
+      ['Build cost for one', isk(d.buildCost)],
+      [d.estimate ? 'Average price across EVE (none for sale in Jita)' : 'Jita price for one', isk(d.jita)],
+      ['Profit for one, after fees', signed(d.profit)],
+    ]),
     h('div', { class: 'scroll' }, h('table', {},
       h('thead', {}, h('tr', {}, ['Material', 'Needed', 'You have', 'Each', 'Total'].map((t) => h('th', { scope: 'col' }, t)))),
       h('tbody', {}, d.materials.map((m) => h('tr', {},
-        h('td', {}, h('div', { class: 'item' }, icon(m.typeId), h('div', {}, m.name, m.build && h('small', {}, 'Cheaper to build, priced that way')))),
+        h('td', {}, itemCell(m, m.build && 'Cheaper to build, priced that way', whose)),
         h('td', {}, whole.format(m.quantity)),
         h('td', { class: m.held < m.quantity ? 'quiet' : '' }, whole.format(m.held)),
-        h('td', {}, isk(m.each)), h('td', {}, isk(m.total))))))),
-    historySection(typeId, d.units)));
-  dialog.showModal();
+        h('td', {}, isk(m.each)), h('td', {}, isk(m.total))))))));
 }
-dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.close(); });
+
+async function showItem(typeId, asked) {
+  // A link from a corpmate may name a character or corporation that this person can't see.
+  const whose = ownerOptions().some(([value]) => value === asked) ? asked : 'all';
+  let d;
+  try { d = await pageData(`/items/${typeId}?owner=${whose}`); } catch (err) {
+    if (me && !(err instanceof LeftPage)) {
+      setTitle('Item');
+      fill(main, backLink(), h('div', { class: 'empty', role: 'alert' }, err.message));
+    }
+    return;
+  }
+  setTitle(d.name);
+  const job = d.kind && `${d.kind === 'reaction' ? 'Reaction' : `ME ${d.me}`}, ${d.runs} run${d.runs > 1 ? 's' : ''}, makes ${whole.format(d.units)}`;
+  fill(main, backLink(),
+    h('div', { class: 'heading' }, icon(typeId),
+      h('div', {}, h('h1', {}, d.name), h('p', { class: 'quiet small' }, job ?? 'Can’t be built'))),
+    d.kind ? buildBreakdown(d, whose) : sumList([
+      d.estimate ? ['Average price across EVE (none for sale in Jita)', isk(d.jita)] : ['Jita sell price', isk(d.sell)],
+      ['Jita buy price', isk(d.buy)],
+      ['You have', whole.format(d.held)],
+    ]),
+    historySection(typeId, d.units));
+}
 
 // ---- Settings ----
 
@@ -713,5 +769,6 @@ async function showCharacters() {
     !me.corporations.length && h('p', { class: 'quiet' }, 'To see corporation assets, a Director or the CEO has to connect them, or a director has to approve you.'));
 }
 
-window.addEventListener('hashchange', show);
+window.addEventListener('hashchange', () => { enter(); show(); });
+enter();
 show();

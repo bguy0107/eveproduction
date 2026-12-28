@@ -156,6 +156,23 @@ test('each asset has one row that lists its locations, with the value change for
   assert.equal(await change(8), tritanium[0].changePct); // not a period on offer, so the usual week
 });
 
+test('every item has a page, with a cost breakdown when it can be built', async (t) => {
+  const { browser } = await startApp(t);
+  const pilot = browser();
+  await pilot.signIn('1-basic');
+  const rifter = await pilot.get('/items/587');
+  assert.equal(rifter.name, 'Rifter');
+  assert.equal(rifter.kind, 'manufacturing');
+  assert.equal(rifter.materials.find((m) => m.typeId === 34).held, 500);
+  assert.deepEqual(await pilot.get('/items/34'),
+    { kind: null, name: 'Tritanium', held: 500, sell: 4.2, buy: 3.9, estimate: false, jita: 4.2 });
+  // Blueprints and items that don't exist have none
+  for (const id of [691, 999_999]) {
+    assert.equal((await pilot.send(`/api/items/${id}`)).status, 404);
+    assert.equal((await pilot.send(`/api/history/${id}`)).status, 404);
+  }
+});
+
 test('people outside the first corporation are refused', async (t) => {
   const { browser } = await startApp(t);
   await browser().signIn('1-basic');

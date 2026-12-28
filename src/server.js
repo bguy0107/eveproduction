@@ -4,7 +4,7 @@ import { ROOT } from './config.js';
 import { getMeta } from './db.js';
 import { loadMarket } from './market.js';
 import { createCalculator, readSettings } from './costs.js';
-import { bestBlueprints, blueprintRows, itemRows, readOwned } from './inventory.js';
+import { bestBlueprints, blueprintRows, isListed, itemRows, readOwned } from './inventory.js';
 import {
   archiveProgress, availablePeriods, closestPeriod, compare, historyPending, overpriced, PERIODS, priceChanges, tradeReader, typesToFollow,
 } from './history.js';
@@ -223,15 +223,18 @@ export function createServer({ db, config, sso, accounts, sync, history, schedul
 
   api.get('/items/:typeId', (req, res) => {
     const { data, holdings, calculator } = context(req);
-    const recipe = data.recipeByProduct.get(Number(req.params.typeId));
-    if (!recipe) throw new HttpError(404, 'This item can’t be built.');
-    const result = calculator.evaluate(recipe);
-    if (result.blueprint.source === 'none') throw new HttpError(404, 'This item can’t be built.');
+    const typeId = Number(req.params.typeId);
+    const recipe = data.recipeByProduct.get(typeId);
+    if (!recipe && !isListed(data.types.get(typeId))) throw new HttpError(404, 'There is no page for this item.');
+    const result = recipe && calculator.evaluate(recipe);
     const stock = new Map();
     for (const a of holdings.assets) stock.set(a.type_id, (stock.get(a.type_id) ?? 0) + a.quantity);
     const name = (id) => data.types.get(id)?.name ?? `Type ${id}`;
+    if (!result || result.blueprint.source === 'none') {
+      return res.json({ kind: null, name: name(typeId), held: stock.get(typeId) ?? 0, ...calculator.jitaPrice(typeId) });
+    }
     res.json({
-      ...result, name: name(result.productId),
+      ...result, name: name(typeId), held: stock.get(typeId) ?? 0,
       facility: calculator.facilities[result.kind],
       materials: result.materials.map((m) => ({ ...m, name: name(m.typeId), held: stock.get(m.typeId) ?? 0 })),
     });
@@ -239,7 +242,8 @@ export function createServer({ db, config, sso, accounts, sync, history, schedul
 
   api.get('/history/:typeId', async (req, res) => {
     const typeId = Number(req.params.typeId);
-    if (!staticData().recipeByProduct.has(typeId)) throw new HttpError(404, 'This item can’t be built.');
+    const { types, recipeByProduct } = staticData();
+    if (!recipeByProduct.has(typeId) && !isListed(types.get(typeId))) throw new HttpError(404, 'There is no page for this item.');
     try {
       res.json(await history.item(typeId));
     } catch (err) {
