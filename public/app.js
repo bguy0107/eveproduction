@@ -1133,6 +1133,9 @@ function buildBreakdown(d, whose) {
     invention: ['Invention', d.blueprint.unknown ? 'Not included: a datacore or relic has no Jita price' : isk(d.blueprint.perRun * d.runs)],
   }[d.blueprint.source];
   const count = d.blueprints.reduce((sum, b) => sum + b.count, 0);
+  const copies = d.copies && copyList(d.productId, d.copies);
+  // With NPCs selling the original, nobody needs a copy. Tech II blueprints can't be bought from them, only what to invent from.
+  if (copies && d.buyBlueprint && !d.buyBlueprint.invent) copies.hidden = true;
   return h('div', { class: 'breakdown' },
     fold(`materials/${d.productId}`, h('span', { title: 'Total volume of everything in the list, with ships packaged' },
       `Materials (${d.materials.length})${d.materialVolume === null ? '' : ` · ${cubic(d.materialVolume)}`}`),
@@ -1149,8 +1152,8 @@ function buildBreakdown(d, whose) {
       ...(count && d.blueprint.source === 'owned' ? [] : [print]),
     ]),
     count > 0 && fold(`blueprints/${d.productId}`, h('span', {}, `Blueprints (${whole.format(count)})`), 'You own it', blueprintList(d.blueprints)),
-    d.buyBlueprint && whereToBuy(d.productId, d.buyBlueprint),
-    d.copies && copyList(d.productId, d.copies),
+    d.buyBlueprint && whereToBuy(d.productId, d.buyBlueprint, () => { if (copies) copies.hidden = false; }),
+    copies,
     sumList([
       ['Total', isk(d.total), true],
       ['Build cost for one', isk(d.buildCost)],
@@ -1170,14 +1173,18 @@ const lowest = (offers, key) => isk(Math.min(...offers.map((o) => o[key])));
 const jumpsCell = ({ jumps, safeJumps }) => h('td', {}, jumps === null ? '–' : whole.format(jumps),
   safeJumps !== null && safeJumps > jumps && h('small', { title: 'The shortest way that stays in high security space' }, `${safeJumps} in high sec`));
 
-/** Where the missing blueprint is for sale, closest to Jita first. Loads on its own, so the costs show at once. */
-function whereToBuy(typeId, { name, invent }) {
+/**
+ * Where the missing blueprint is for sale, closest to Jita first. Loads on its own, so the costs show at once.
+ * onNone is called when it turns out that no NPC sells it.
+ */
+function whereToBuy(typeId, { name, invent }, onNone) {
   const cheapest = h('span', { class: 'quiet' }, 'Loading…');
   const list = h('div', { class: 'offers' }, h('p', { class: 'quiet small' }, 'Loading…'));
   const intro = h('p', { class: 'quiet small' }, invent
     ? `This item’s own blueprint isn’t sold. You invent it from copies of the ${name}, which NPCs sell here at a fixed price.`
     : `NPCs sell the original ${name} here, at a fixed price.`);
   api(`/items/${typeId}/blueprint-offers`).then((offers) => {
+    if (!offers.length) onNone();
     cheapest.className = '';
     cheapest.textContent = offers.length ? `from ${lowest(offers, 'price')}` : 'None for sale';
     const draw = (shown) => fill(list, offers.length ? intro : h('p', { class: 'quiet small' }, `No NPC is selling the ${name} in the regions the app looks in right now.`),
