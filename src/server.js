@@ -14,6 +14,10 @@ import { CORPORATION_SCOPES, PERSONAL_SCOPES } from './sso.js';
 const SESSION_COOKIE = 'session';
 const STATE_COOKIE = 'login_state';
 
+// The background jobs whose next run the pages count down to
+export const PRICE_JOB = 'Jita price update';
+export const ASSET_JOB = 'Asset sync';
+
 const cookie = (req, name) => {
   for (const part of (req.headers.cookie ?? '').split(';')) {
     const at = part.indexOf('=');
@@ -26,7 +30,7 @@ class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
-export function createServer({ db, config, sso, accounts, sync, history, getStaticData }) {
+export function createServer({ db, config, sso, accounts, sync, history, schedule, getStaticData }) {
   const app = express();
   app.disable('x-powered-by');
   const cookieOptions = {
@@ -158,14 +162,17 @@ export function createServer({ db, config, sso, accounts, sync, history, getStat
   api.get('/me', (req, res) => {
     const corporations = accounts.visibleCorporations(req.user.id);
     res.json({
+      now: Date.now(),
       demo: config.demo,
       sampleMarket: getMeta(db, 'sample_market') === '1',
       pricesAt: Number(getMeta(db, 'prices_at')) || null,
+      pricesIn: schedule.msUntil(PRICE_JOB),
       ready: Boolean(getStaticData()?.types.size && getMeta(db, 'prices_at') && getMeta(db, 'industry_at')),
       characters: accounts.userCharacters(req.user.id).map((c) => ({
         id: c.id, name: c.name, corporationId: c.corporation_id,
         corporation: db.prepare('SELECT name FROM corporations WHERE id = ?').get(c.corporation_id)?.name ?? null,
         syncedAt: c.synced_at, error: c.sync_error,
+        refreshIn: c.refresh_token ? schedule.msUntil(ASSET_JOB, c.sync_after) : null,
         needsLogin: !c.refresh_token && !config.demo, director: Boolean(c.is_director),
         // Corporation access was granted in the login, but the character lacks the role in game.
         missingDirector: accounts.wantsCorporation(c) && !c.is_director && c.roles_checked_at !== null,
@@ -174,6 +181,8 @@ export function createServer({ db, config, sso, accounts, sync, history, getStat
       })),
       corporations: corporations.map((c) => ({
         id: c.id, name: c.name, syncedAt: c.synced_at, error: c.sync_error, director: Boolean(c.director),
+        // Without a director who is still signed in to EVE, nothing reads it.
+        refreshIn: accounts.hasReader(c.id) ? schedule.msUntil(ASSET_JOB, c.sync_after) : null,
         members: c.director ? accounts.corporationMembers(c.id) : undefined,
       })),
     });

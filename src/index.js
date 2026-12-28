@@ -5,7 +5,8 @@ import { createEsi } from './esi.js';
 import { createSso } from './sso.js';
 import { createAccounts } from './accounts.js';
 import { createSync } from './sync.js';
-import { createServer } from './server.js';
+import { ASSET_JOB, createServer, PRICE_JOB } from './server.js';
+import { createSchedule } from './schedule.js';
 import { loadStaticData, updateStaticData } from './sde.js';
 import { updateIndustryData, updateJitaPrices } from './market.js';
 import { updateBlueprintSales } from './blueprint-sales.js';
@@ -37,18 +38,8 @@ let staticDataReady;
 const whenStaticDataReady = new Promise((resolve) => { staticDataReady = resolve; });
 if (staticData.types.size) staticDataReady();
 
-/** Runs a job now and then again after each interval, never overlapping itself. */
-async function repeat(name, intervalMs, job, retryMs = 60_000) {
-  let failed = false;
-  try {
-    await job();
-  } catch (err) {
-    failed = true;
-    console.error(`${name} failed: ${err.message}`);
-  }
-  setTimeout(repeat, failed ? Math.min(retryMs, intervalMs) : intervalMs,
-    name, intervalMs, job, failed ? retryMs * 2 : 60_000);
-}
+const schedule = createSchedule();
+const { repeat } = schedule;
 
 const refreshStaticData = async () => {
   if (await updateStaticData(db, config)) staticData = loadStaticData(db);
@@ -77,7 +68,7 @@ if (demo) {
   seedDemoAccount(db);
 }
 
-const server = createServer({ db, config, sso, accounts, sync, history, getStaticData: () => staticData })
+const server = createServer({ db, config, sso, accounts, sync, history, schedule, getStaticData: () => staticData })
   .listen(config.port, () => console.log(`Open ${config.baseUrl}${demo ? ' (sample data)' : ''}`));
 
 // Docker sends SIGTERM to stop a container.
@@ -91,10 +82,10 @@ for (const signal of ['SIGTERM', 'SIGINT']) {
 
 if (!demo) {
   repeat('Static data update', 24 * 3600_000, refreshStaticData);
-  repeat('Jita price update', config.marketRefreshMs, refreshPrices);
+  repeat(PRICE_JOB, config.marketRefreshMs, refreshPrices);
   repeat('Industry cost update', 3600_000, () => updateIndustryData(db, esi));
   // Checks often, but each character or corporation is only read when it is due.
-  repeat('Asset sync', 5 * 60_000, () => sync.syncDue());
+  repeat(ASSET_JOB, 5 * 60_000, () => sync.syncDue());
 }
 if (!getMeta(db, 'sample_market')) {
   repeat('Blueprint sales check', 3600_000, async () => {

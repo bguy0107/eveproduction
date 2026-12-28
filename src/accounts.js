@@ -194,6 +194,10 @@ export function createAccounts({ db, vault, sso, esi, allowedCorporations = [],
   const isDirector = (userId, corporationId) => Boolean(db.prepare(
     'SELECT 1 FROM characters WHERE user_id = ? AND corporation_id = ? AND is_director = 1').get(userId, corporationId));
 
+  /** Whether any director's EVE login still works for reading the corporation's assets. */
+  const hasReader = (corporationId) => Boolean(db.prepare(
+    'SELECT 1 FROM characters WHERE corporation_id = ? AND is_director = 1 AND refresh_token IS NOT NULL').get(corporationId));
+
   /** Signed-in members of a corporation, for a director deciding who sees its assets. */
   function corporationMembers(corporationId) {
     return db.prepare(`SELECT c.id, c.name, c.is_director AS director, v.character_id IS NOT NULL AS approved
@@ -214,7 +218,7 @@ export function createAccounts({ db, vault, sso, esi, allowedCorporations = [],
 
   return {
     completeLogin, accessToken, userCharacters, userHasAccess, refreshMembership, visibleCorporations,
-    isDirector, corporationMembers, setViewer,
+    isDirector, hasReader, corporationMembers, setViewer,
 
     wantsCorporation: (row) => hasAll(row.scopes.split(' '), CORPORATION_SCOPES),
 

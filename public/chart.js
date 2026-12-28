@@ -58,7 +58,7 @@ export function historyChart(allDays, lastDay, range, format, count) {
     box.textContent = 'No sales in this period.';
     return box;
   }
-  const date = (at, options) => new Date(at).toLocaleDateString([], { timeZone: 'UTC', ...options });
+  const date = (at, options) => new Date(at).toLocaleDateString('en', { timeZone: 'UTC', ...options });
 
   function draw(width) {
     const inner = width - PAD.left - PAD.right;

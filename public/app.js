@@ -46,7 +46,9 @@ const short = new Intl.NumberFormat('en', { notation: 'compact', minimumFraction
 const isk = (n) => n === null || n === undefined ? '–' : Math.abs(n) >= 1e6 ? short.format(n) : Math.abs(n) >= 1000 ? whole.format(n) : cents.format(n);
 const signed = (n) => n === null || n === undefined ? '–' : (n > 0 ? '+' : '') + isk(n);
 const percent = (n) => n === null || n === undefined ? '–' : `${n > 0 ? '+' : ''}${n.toFixed(1)}%`;
-const time = (ms) => ms ? new Date(ms).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : 'not yet';
+// Every time in the app is EVE time, which is UTC on a 24-hour clock.
+const eveClock = (ms) => new Date(ms).toISOString().slice(11, 16);
+const time = (ms) => ms ? `${new Date(ms).toISOString().slice(0, 10)} ${eveClock(ms)} EVE time` : 'not yet';
 const icon = (id, kind = 'icon') => h('img', { src: `https://images.evetech.net/types/${id}/${kind}?size=32`, alt: '', loading: 'lazy',
   onerror: (e) => { e.target.style.visibility = 'hidden'; } });
 
@@ -73,7 +75,8 @@ function drawHeader(page) {
       h('span', { class: 'brand' }, 'EVE Production Manager'),
       h('nav', { 'aria-label': 'Pages' }, Object.entries(PAGES).map(([key, label]) =>
         h('a', { href: `#${key}`, 'aria-current': key === page && 'page' }, label))),
-      h('button', { class: 'end', onclick: async () => { await api('/logout', { method: 'POST' }); location.href = '/'; } }, 'Sign out')),
+      h('div', { class: 'end' }, timers,
+        h('button', { onclick: async () => { await api('/logout', { method: 'POST' }); location.href = '/'; } }, 'Sign out'))),
     me.demo && h('div', { class: 'notice' }, me.sampleMarket
       ? 'Sample data. The pilot, assets and prices are all made up.'
       : 'Sample data. The pilot and assets are made up. Prices are live from Jita.'));
@@ -83,6 +86,7 @@ async function show() {
   const page = PAGES[location.hash.slice(1)] ? location.hash.slice(1) : 'assets';
   try {
     me = await api('/me');
+    startTimers(me, page);
     drawHeader(page);
     document.title = `${PAGES[page]} · EVE Production Manager`;
     if (!me.ready && page !== 'characters') {
@@ -95,6 +99,87 @@ async function show() {
     if (me) fill(main, h('div', { class: 'empty', role: 'alert' }, err.message));
   }
 }
+
+// ---- Refresh timers ----
+
+const POLL_MS = 10_000;
+const timers = h('div', { class: 'timers' });
+let clock = null; // { page, shown, latest, ahead, prices, assets, askedAt }
+
+/** Tells whether the server has read anything since. */
+const dataVersion = (m) => JSON.stringify([m.pricesAt, [...m.characters, ...m.corporations].map((x) => [x.id, x.syncedAt])]);
+
+/** Turns the waiting times from the server into moments on this computer's clock, which may run ahead or behind. */
+function setClock(m) {
+  clock.ahead = m.now - Date.now();
+  const at = (ms) => ms === null ? null : Date.now() + ms;
+  clock.prices = at(m.pricesIn);
+  clock.assets = [...m.characters, ...m.corporations].map((x) => ({ name: x.name, at: at(x.refreshIn) }));
+  clock.latest = dataVersion(m);
+  clock.askedAt = Date.now();
+}
+
+function startTimers(m, page) {
+  clock = { page, shown: dataVersion(m) };
+  setClock(m);
+  drawTimers();
+}
+
+const nextAssets = () => clock.assets.filter((a) => a.at !== null).sort((a, b) => a.at - b.at);
+
+function countdown(at) {
+  const seconds = Math.ceil((at - Date.now()) / 1000);
+  if (seconds <= 0) return 'now…';
+  const pad = (n) => String(n).padStart(2, '0');
+  const hours = Math.floor(seconds / 3600), rest = `${pad(Math.floor(seconds / 60) % 60)}:${pad(seconds % 60)}`;
+  return hours ? `${hours}:${rest}` : rest;
+}
+
+const assetTimes = () => h('table', {}, h('tbody', {},
+  [...nextAssets(), ...clock.assets.filter((a) => a.at === null)].map((a) =>
+    h('tr', {}, h('td', {}, a.name), h('td', {}, a.at === null ? 'Needs a new EVE sign-in' : a.at <= Date.now() ? 'now' : `${eveClock(a.at + clock.ahead)} EVE time`)))));
+
+const timer = (label) => {
+  const value = h('strong');
+  return { el: h('span', {}, `${label} `, value), value };
+};
+const priceTimer = timer('Prices refresh');
+const assetTimer = timer('Assets refresh');
+assetTimer.el.tabIndex = 0;
+assetTimer.el.setAttribute('aria-describedby', 'hover-card');
+const eveTimer = timer('EVE time');
+const newData = h('button', { class: 'small', onclick: () => show() }, 'Show new data');
+
+function drawTimers() {
+  const [next] = nextAssets();
+  eveTimer.value.textContent = eveClock(Date.now() + clock.ahead);
+  if (next) assetTimer.value.textContent = countdown(next.at);
+  if (clock.prices !== null) priceTimer.value.textContent = countdown(clock.prices);
+  const parts = visible([
+    // Reloading by itself would lose someone's place in a long table.
+    clock.latest !== clock.shown && clock.page !== 'settings' && newData,
+    next && assetTimer.el,
+    clock.prices !== null && priceTimer.el,
+    eveTimer.el,
+  ]);
+  // Only touches the page when a part comes or goes, so focus and the hover card stay put.
+  if (parts.length !== timers.children.length || parts.some((p, i) => p !== timers.children[i])) fill(timers, parts);
+}
+
+setInterval(async () => {
+  if (!me || !clock) return;
+  drawTimers();
+  const due = [clock.prices, nextAssets()[0]?.at].some((at) => at !== null && at !== undefined && at <= Date.now());
+  if (!due || document.hidden || Date.now() - clock.askedAt < POLL_MS) return;
+  clock.askedAt = Date.now();
+  const asked = clock;
+  try {
+    const latest = await api('/me');
+    if (clock !== asked) return; // another page was opened meanwhile
+    setClock(latest);
+    drawTimers();
+  } catch { /* The server may be restarting. The next round asks again. */ }
+}, 1000);
 
 // ---- Tables ----
 
@@ -216,6 +301,8 @@ function withCard(el, content) {
   for (const event of ['mouseleave', 'focusout']) el.addEventListener(event, hideCard);
   return el;
 }
+
+withCard(assetTimer.el, assetTimes);
 
 let assetFilter = { text: '', verdict: '', location: '', period: '7' };
 const assetSort = { key: 'worth', down: true };

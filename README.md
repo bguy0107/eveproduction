@@ -112,6 +112,11 @@ Keep `.env` with the backup: the EVE logins in the database can only be read wit
 
 Items nobody is selling in Jita, such as capital ships, use the average price across EVE and are marked with `~`.
 
+## Times
+
+Every time and date in the app is EVE time (UTC). The banner shows it, next to how long until prices and assets are read
+again. With several characters or corporations, it counts down to the first one. Point at it to see them all.
+
 ## Market history
 
 History covers The Forge, the region around Jita, because EVE doesn't offer it per station. "Sold per day" counts days
@@ -184,5 +189,6 @@ With [Node.js](https://nodejs.org) 22.13 or newer you can also run it without Do
 | `src/blueprint-sales.js` | Which blueprints are really for sale |
 | `src/history.js`, `src/archive*.js` | Market history from EVE and EVE Ref |
 | `src/sync.js` | Reads assets and blueprints |
+| `src/schedule.js` | Runs the background jobs and knows when each is next |
 | `src/accounts.js`, `src/sso.js` | EVE login, and who can see what |
 | `src/server.js`, `public/` | Web API and pages |

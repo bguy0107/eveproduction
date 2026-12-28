@@ -5,7 +5,8 @@ import { createVault } from '../src/secrets.js';
 import { createEsi } from '../src/esi.js';
 import { createAccounts } from '../src/accounts.js';
 import { createSync } from '../src/sync.js';
-import { createServer } from '../src/server.js';
+import { ASSET_JOB, createServer, PRICE_JOB } from '../src/server.js';
+import { createSchedule } from '../src/schedule.js';
 import { loadStaticData } from '../src/sde.js';
 import { seedSampleMarket } from '../src/demo.js';
 import { CORPORATION_SCOPES, LoginExpiredError, PERSONAL_SCOPES } from '../src/sso.js';
@@ -71,7 +72,8 @@ async function startApp(t, overrides = {}, eve = fakeEve) {
   const accounts = createAccounts({ db, sso, esi, vault: createVault('x'.repeat(32)), patienceMs: 100 });
   const sync = createSync({ db, esi, accounts, minIntervalMs: 3600_000, log: () => {} });
   const data = loadStaticData(db);
-  const server = createServer({ db, config: { baseUrl: 'http://localhost', demo: false }, sso, accounts, sync, getStaticData: () => data })
+  const schedule = createSchedule();
+  const server = createServer({ db, config: { baseUrl: 'http://localhost', demo: false }, sso, accounts, sync, schedule, getStaticData: () => data })
     .listen(0);
   await new Promise((resolve) => server.once('listening', resolve));
   t.after(() => server.close());
@@ -101,7 +103,7 @@ async function startApp(t, overrides = {}, eve = fakeEve) {
       },
     };
   }
-  return { db, sync, accounts, browser };
+  return { db, sync, accounts, schedule, browser };
 }
 
 test('signing in reads all pages of assets and finds the build costs', async (t) => {
@@ -299,6 +301,46 @@ test('an expired EVE login asks to sign in again and keeps the old assets', asyn
   await sync.syncDue();
   assert.equal((await pilot.get('/me')).characters[0].needsLogin, true);
   assert.ok((await pilot.get('/items')).rows.length);
+});
+
+test('pages can count down to the next price and asset refresh', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+  const { db, schedule, browser } = await startApp(t);
+  const director = browser();
+  await director.signIn('1-corp');
+  let me = await director.get('/me');
+  assert.equal(me.pricesIn, null); // nothing scheduled, as with sample data
+  assert.equal(me.characters[0].refreshIn, null);
+
+  const minute = 60_000;
+  await schedule.repeat(PRICE_JOB, 30 * minute, async () => {});
+  await schedule.repeat(ASSET_JOB, 5 * minute, async () => {});
+  db.prepare('UPDATE characters SET sync_after = ?').run(Date.now() + 12 * minute);
+  db.prepare('UPDATE corporations SET sync_after = ?').run(Date.now() - minute);
+  me = await director.get('/me');
+  assert.equal(me.pricesIn, 30 * minute);
+  // Due in 12 minutes, and looked at every 5, so it is read after 15.
+  assert.equal(me.characters[0].refreshIn, 15 * minute);
+  assert.equal(me.corporations[0].refreshIn, 5 * minute);
+
+  db.prepare('UPDATE characters SET refresh_token = NULL').run();
+  me = await director.get('/me');
+  assert.equal(me.characters[0].refreshIn, null);
+  assert.equal(me.corporations[0].refreshIn, null);
+});
+
+test('a failed job counts down to its retry, and a running one is due now', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1e12 });
+  t.mock.method(console, 'error', () => {});
+  const schedule = createSchedule();
+  let finish;
+  const run = schedule.repeat('Job', 600_000, () => new Promise((resolve, reject) => { finish = reject; }));
+  t.mock.timers.setTime(1e12 + 5000);
+  assert.equal(schedule.msUntil('Job'), 0);
+  finish(new Error('EVE is down'));
+  await run;
+  assert.equal(schedule.msUntil('Job'), 60_000);
+  assert.equal(schedule.msUntil('Other'), null);
 });
 
 test('the EVE client waits when told to slow down and retries server errors', async () => {
