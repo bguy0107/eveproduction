@@ -12,13 +12,15 @@ const FIELDS = ['order_id', 'type_id', 'is_buy_order', 'is_corporation', 'issued
   'range', 'escrow', 'region_id', 'location_id', 'issued', 'duration'];
 
 const MINUTE = 60_000;
-// EVE repeats an answer about a market for 5 minutes.
-const BOOK_AGE_MS = 4.5 * MINUTE;
+// EVE says how long it keeps giving the same answer, 5 minutes for markets and 20 for someone's own orders. This is for when it doesn't.
+const USUAL_WAIT_MS = 5 * MINUTE;
+const nextRead = (freshFor) => Date.now() + (freshFor || USUAL_WAIT_MS) + 1000;
 const REFUSED_RETRY_MS = 60 * MINUTE;
 // Older prices than this say too little about who is the cheapest now.
 const STALE_MS = 60 * MINUTE;
 // EVE allows 12,000 tokens in 15 minutes for region markets, 2 for each answer. The Jita prices need some of those too.
-const ITEMS_PER_RUN = 800;
+const WINDOW_MS = 15 * MINUTE;
+const ITEMS_PER_WINDOW = 2400;
 const AT_ONCE = 10;
 // An order missing from its market this long after it was placed has sold out or was cancelled.
 const SETTLED_MS = 10 * MINUTE;
@@ -50,17 +52,25 @@ export function saveOrders(db, owner, orders) {
   });
 }
 
-/** Saves every order for an item at one place. orders: null when EVE won't show that market */
-export function saveBook(db, locationId, typeId, orders, at = Date.now()) {
+/** Saves every order for an item at one place. orders: null when EVE won't show that market, dueAt: when to read it again */
+export function saveBook(db, locationId, typeId, orders, { at = Date.now(), dueAt = at + USUAL_WAIT_MS } = {}) {
   const book = orders?.map((o) => ({ id: o.order_id, buy: Boolean(o.is_buy_order), price: o.price, left: o.volume_remain, min: o.min_volume ?? 1 }));
-  db.prepare('INSERT OR REPLACE INTO market_books VALUES (?, ?, ?, ?)').run(locationId, typeId, at, book ? JSON.stringify(book) : null);
+  db.prepare('INSERT OR REPLACE INTO market_books VALUES (?, ?, ?, ?, ?)').run(locationId, typeId, at, book ? JSON.stringify(book) : null, dueAt);
 }
 
 /** Reads open market orders from EVE, then every other order for the same items at the same places. */
 export function createOrderSync({ db, esi, accounts, names, log = console.log }) {
-  const readLists = createReader({ db, accounts, log, kind: ORDERS, async read(owner, path, token) {
+  const listDue = new Map(); // `${owner}/${character that reads it}` -> when EVE may have a newer list
+  const asked = []; // when each item was asked for, for the last 15 minutes
+  let pausedUntil = 0; // after a failure
+
+  const readLists = createReader({ db, accounts, log, kind: ORDERS, async read(owner, path, token, characterId) {
+    const key = `${owner}/${characterId}`;
+    if (listDue.get(key) > Date.now()) return;
+    listDue.set(key, Date.now() + USUAL_WAIT_MS); // in case it fails
     // Only the list for a corporation comes in pages.
-    const { data } = path.startsWith('/corporations/') ? await esi.all(`${path}/orders`, { token, concurrency: 5 }) : await esi.request(`${path}/orders`, { token });
+    const { data, freshFor } = path.startsWith('/corporations/') ? await esi.all(`${path}/orders`, { token, concurrency: 5 }) : await esi.request(`${path}/orders`, { token });
+    listDue.set(key, nextRead(freshFor));
     try {
       await names.locations(data.map((o) => o.location_id), token);
       await names.characters(data.map((o) => o.issued_by).filter(Boolean));
@@ -76,31 +86,34 @@ export function createOrderSync({ db, esi, accounts, names, log = console.log })
     const owners = userId === null ? null : [...accounts.userCharacters(userId).map((c) => `char:${c.id}`),
       ...accounts.visibleCorporations(userId).map((c) => `corp:${c.id}`)];
     return db.prepare(`SELECT data ->> '$.location_id' AS location, data ->> '$.type_id' AS type, data ->> '$.region_id' AS region,
-        json_group_array(DISTINCT owner) AS owners, coalesce(read_at, 0) AS readAt, read_at IS NOT NULL AND orders IS NULL AS refused
+        json_group_array(DISTINCT owner) AS owners, coalesce(due_at, 0) AS dueAt
       FROM market_orders LEFT JOIN market_books ON location_id = data ->> '$.location_id' AND type_id = data ->> '$.type_id'
-      ${owners ? `WHERE owner IN (${marks(owners)})` : ''} GROUP BY location, type ORDER BY readAt`).all(...owners ?? [])
-      .filter((b) => b.readAt <= now - (b.refused ? REFUSED_RETRY_MS : BOOK_AGE_MS))
+      ${owners ? `WHERE owner IN (${marks(owners)})` : ''} GROUP BY location, type HAVING dueAt <= ? ORDER BY dueAt`).all(...owners ?? [], now)
       .map((b) => ({ ...b, owners: JSON.parse(b.owners) }));
   }
 
   /** Stations: EVE gives everyone the orders for one item in a whole region. */
   async function readStations(books) {
-    const queue = [...Map.groupBy(books, (b) => `${b.region}/${b.type}`).values()].slice(0, ITEMS_PER_RUN);
+    while (asked[0] < Date.now() - WINDOW_MS) asked.shift();
+    const queue = [...Map.groupBy(books, (b) => `${b.region}/${b.type}`).values()].slice(0, Math.max(0, ITEMS_PER_WINDOW - asked.length));
     let failed = null;
     const worker = async () => {
       while (queue.length && !failed) {
         const same = queue.shift();
         const [{ region, type }] = same;
         try {
-          const { data } = await esi.all(`/markets/${region}/orders?order_type=all&type_id=${type}`);
-          for (const b of same) saveBook(db, b.location, type, data.filter((o) => o.location_id === b.location));
+          asked.push(Date.now());
+          const { data, freshFor } = await esi.all(`/markets/${region}/orders?order_type=all&type_id=${type}`);
+          for (const b of same) saveBook(db, b.location, type, data.filter((o) => o.location_id === b.location), { dueAt: nextRead(freshFor) });
         } catch (err) {
           failed = err;
         }
       }
     };
     await Promise.all(Array.from({ length: AT_ONCE }, worker));
-    if (failed) log(`Comparing market orders failed: ${failed.message}`);
+    if (!failed) return;
+    pausedUntil = Date.now() + MINUTE;
+    log(`Comparing market orders failed: ${failed.message}`);
   }
 
   /** Characters whose login may show the market of a structure, because these orders are theirs or their corporation's. */
@@ -111,33 +124,45 @@ export function createOrderSync({ db, esi, accounts, names, log = console.log })
   /** Structures: only for characters who can use that market, and only everything in it at once. */
   async function readStructure(location, books) {
     const wanted = new Map(books.map((b) => [b.type, []]));
-    const save = (orders) => transaction(db, () => { for (const type of wanted.keys()) saveBook(db, location, type, orders?.get(type) ?? null); });
+    const save = (orders, dueAt) => transaction(db, () => { for (const type of wanted.keys()) saveBook(db, location, type, orders?.get(type) ?? null, { dueAt }); });
     for (const { id } of visitors([...new Set(books.flatMap((b) => b.owners))])) {
       try {
         const token = await accounts.accessToken(id);
         for (const list of wanted.values()) list.length = 0;
-        await esi.eachPage(`/markets/structures/${location}`, { token, concurrency: 5 }, (orders) => {
+        const { freshFor } = await esi.eachPage(`/markets/structures/${location}`, { token, concurrency: 5 }, (orders) => {
           for (const o of orders) wanted.get(o.type_id)?.push(o);
         });
-        return save(wanted);
+        return save(wanted, nextRead(freshFor));
       } catch (err) {
         if (![401, 403, 404].includes(err.status)) {
+          pausedUntil = Date.now() + MINUTE;
           log(`Reading the market of structure ${location} failed: ${err.message}`);
           return; // what was known stays until the next try
         }
       }
     }
-    save(null);
+    save(null, Date.now() + REFUSED_RETRY_MS);
   }
 
+  /** Asks only for what EVE may have something newer about, so this can run often. */
   return { async sync(userId = null) {
+    // Someone who signs in again or asks for updates doesn't have to wait after an earlier refusal.
+    if (userId !== null) for (const { id } of accounts.userCharacters(userId)) for (const key of listDue.keys()) if (key.endsWith(`/${id}`)) listDue.delete(key);
     await readLists(userId);
+    if (pausedUntil > Date.now()) return;
     const books = dueBooks(userId);
     await readStations(books.filter((b) => b.location < FIRST_STRUCTURE_ID));
     for (const [location, there] of Map.groupBy(books.filter((b) => b.location >= FIRST_STRUCTURE_ID), (b) => b.location)) {
       await readStructure(location, there);
     }
   } };
+}
+
+/** Milliseconds until EVE may have newer prices for any of these owners' orders, or null without orders. */
+export function untilNewPrices(db, owners, now) {
+  const { due } = db.prepare(`SELECT min(coalesce(due_at, 0)) AS due FROM market_orders LEFT JOIN market_books
+    ON location_id = data ->> '$.location_id' AND type_id = data ->> '$.type_id' WHERE owner IN (${marks(owners)})`).get(...owners);
+  return due === null ? null : Math.max(0, due - now);
 }
 
 /**

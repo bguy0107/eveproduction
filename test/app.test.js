@@ -918,7 +918,7 @@ test('a structure that refuses is not compared, and old logins are asked to sign
   await orders.sync();
   assert.equal(await version(), known);
   delete PEOPLE[1].noDocking;
-  db.exec('UPDATE market_books SET read_at = 1');
+  db.exec('UPDATE market_books SET read_at = 1, due_at = 1');
   assert.equal(states((await pilot.get('/orders')).rows)[35], 'pending'); // too old to say anything
   await orders.sync();
   assert.equal(states((await pilot.get('/orders')).rows)[33], 'beaten');
@@ -946,6 +946,28 @@ test('an order that left the market is not called the best, unless it is too new
   assert.equal(compareOrder(order, book, new Set([1]), now + 2 * 3600_000).state, 'gone'); // also when the prices are old
   const fresh = compareOrder({ ...order, issuedAt: now - 60_000 }, book, new Set([1]), now);
   assert.deepEqual([fresh.state, fresh.rival], ['best', null]);
+});
+
+test('market orders are read again as soon as EVE may have something newer, and not before', async (t) => {
+  const asked = [];
+  let fresh = 300_000;
+  const { db, orders, browser } = await startApp(t, {}, async (path, init) => {
+    const res = await fakeEve(path, init);
+    if (!/orders|structures/.test(path)) return res;
+    asked.push(new URL(path).pathname);
+    const date = Date.now() + 7200_000; // EVE's clock is 2 hours ahead of the server's
+    return new Response(await res.text(), { status: res.status, headers: { ...Object.fromEntries(res.headers), date: new Date(date).toUTCString(), expires: new Date(date + fresh).toUTCString() } });
+  });
+  const pilot = browser();
+  await pilot.signIn('1-basic');
+  const due = db.prepare('SELECT due_at - read_at AS wait FROM market_books').all().map((b) => b.wait);
+  assert.ok(due.length === 4 && due.every((ms) => ms > 299_000 && ms < 303_000), due.join());
+  asked.length = 0;
+  await orders.sync();
+  assert.deepEqual(asked, []);
+  db.exec('UPDATE market_books SET due_at = 1 WHERE type_id = 587');
+  await orders.sync();
+  assert.deepEqual(asked, ['/markets/10000002/orders']); // one item, and not the list of own orders
 });
 
 test('with several orders for one item, the best one covers the others of its kind at that station', () => {

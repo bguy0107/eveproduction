@@ -70,6 +70,8 @@ export function createEsi({ contact, fetch = globalThis.fetch, wait = sleep }) {
           data: res.status === 204 ? null : await res.json(),
           pages: Number(res.headers.get('x-pages')) || 1,
           expires: Date.parse(res.headers.get('expires') ?? '') || 0,
+          // How long EVE keeps giving this same answer, by its own clock. Zero when it doesn't say.
+          freshFor: Math.max(0, Date.parse(res.headers.get('expires') ?? '') - Date.parse(res.headers.get('date') ?? '')) || 0,
         };
       }
 
@@ -113,13 +115,13 @@ export function createEsi({ contact, fetch = globalThis.fetch, wait = sleep }) {
       }
     };
     await Promise.all(Array.from({ length: Math.min(concurrency, first.pages - 1) }, worker));
-    return { expires: first.expires };
+    return { expires: first.expires, freshFor: first.freshFor };
   }
 
   async function all(path, options) {
     const rows = [];
-    const { expires } = await eachPage(path, options, (page) => { for (const r of page) rows.push(r); });
-    return { data: rows, expires };
+    const { expires, freshFor } = await eachPage(path, options, (page) => { for (const r of page) rows.push(r); });
+    return { data: rows, expires, freshFor };
   }
 
   return { request, eachPage, all };

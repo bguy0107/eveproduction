@@ -123,7 +123,9 @@ CREATE TABLE IF NOT EXISTS market_orders (
 CREATE TABLE IF NOT EXISTS order_reads (owner TEXT PRIMARY KEY, read_at INTEGER, changed_at INTEGER, error TEXT);
 -- Everyone's orders for the same items at the same places, to compare with. orders is empty when EVE won't show that market.
 CREATE TABLE IF NOT EXISTS market_books (
-  location_id INTEGER NOT NULL, type_id INTEGER NOT NULL, read_at INTEGER NOT NULL, orders TEXT, PRIMARY KEY (location_id, type_id));
+  location_id INTEGER NOT NULL, type_id INTEGER NOT NULL, read_at INTEGER NOT NULL, orders TEXT,
+  -- When EVE may have something newer
+  due_at INTEGER, PRIMARY KEY (location_id, type_id));
 `;
 
 /**
@@ -145,7 +147,7 @@ export function openDb(file) {
   const added = [['characters', 'roles_checked_at', 'INTEGER'], ['history_files', 'all_items', 'INTEGER NOT NULL DEFAULT 0'],
     ['types', 'volume', 'REAL'], ['blueprints', 'root_location_id', 'INTEGER'],
     ['blueprints', 'container_id', 'INTEGER'], ['blueprints', 'container_type_id', 'INTEGER'], ['blueprints', 'container_name', 'TEXT'],
-    ['assets', 'hangar', 'INTEGER'], ['assets', 'assembled', 'INTEGER']];
+    ['assets', 'hangar', 'INTEGER'], ['assets', 'assembled', 'INTEGER'], ['market_books', 'due_at', 'INTEGER']];
   for (const [table, column, type] of added) {
     const columns = db.prepare('SELECT name FROM pragma_table_info(?)').all(table).map((c) => c.name);
     if (columns.includes(column)) continue;

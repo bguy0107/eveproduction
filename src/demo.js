@@ -221,7 +221,7 @@ export function seedDemoAccount(db) {
     const mine = { order_id: orderId++, type_id, is_buy_order: side === 'buy', price: price(share), volume_remain, volume_total, min_volume: 1,
       range: side === 'buy' ? 'station' : 'region', region_id: 10000002, location_id: JITA_4_4, issued: at(-days), duration: 90, ...more };
     saveBook(db, mine.location_id, type_id, rivals && [mine, ...rivals.map(([s, units]) =>
-      ({ order_id: orderId++, is_buy_order: mine.is_buy_order, price: price(s), volume_remain: units }))], Number.MAX_SAFE_INTEGER);
+      ({ order_id: orderId++, is_buy_order: mine.is_buy_order, price: price(s), volume_remain: units }))], { at: Number.MAX_SAFE_INTEGER, dueAt: Number.MAX_SAFE_INTEGER });
     return mine;
   };
   const priced = (rows) => rows.filter(([id, side]) => priceOf.get(id)?.[side]);

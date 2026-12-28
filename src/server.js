@@ -17,7 +17,7 @@ import { NotAllowedError } from './accounts.js';
 import { LoginExpiredError, loginScopes } from './sso.js';
 import { JOBS, jobRows, jobWaits } from './jobs.js';
 import { contractDetails, contractRows, CONTRACTS, openContracts } from './contracts.js';
-import { comparedOrders, orderRows, ORDERS } from './orders.js';
+import { comparedOrders, orderRows, ORDERS, untilNewPrices } from './orders.js';
 import { readProblems, readsVersion } from './reads.js';
 import { sha256 } from './secrets.js';
 import { CourierError } from './courier.js';
@@ -215,7 +215,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
       contractsIn: schedule.msUntil(CONTRACT_JOB),
       contractsVersion: readsVersion(db, CONTRACTS, visibleOwners(req.user.id)),
       beatenOrders: compared.filter((o) => o.state === 'beaten').length,
-      ordersIn: schedule.msUntil(ORDER_JOB),
+      ordersIn: schedule.msUntil(ORDER_JOB) === null ? null : untilNewPrices(db, visible, Date.now()),
       // Not every change in a market matters, only those in how these orders compare.
       ordersVersion: sha256(JSON.stringify(compared.map((o) => [o.id, o.state, o.price, o.left, o.rival, o.ahead, o.also]))),
       structuresToShip: hangarCounts(db, corporationOwners(req.user.id)).get(settingsOf(req.user, null).shipHangar) ?? 0,

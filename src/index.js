@@ -118,8 +118,8 @@ if (!demo) {
   // EVE's own answers change at most every 5 minutes. Contracts don't need to be that fresh.
   repeat(INDUSTRY_JOB, 5 * 60_000, () => jobs.sync());
   repeat(CONTRACT_JOB, 15 * 60_000, () => contracts.sync());
-  // Someone else's lower price should show soon.
-  repeat(ORDER_JOB, 5 * 60_000, () => orders.sync());
+  // Looks often, but only asks EVE once it may have something newer, so someone else's lower price shows soon.
+  repeat(ORDER_JOB, 15_000, () => orders.sync());
 }
 if (!getMeta(db, 'sample_market')) {
   repeat('Blueprint sales check', 3600_000, async () => {
