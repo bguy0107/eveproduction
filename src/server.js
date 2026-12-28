@@ -310,12 +310,12 @@ export function createServer({ db, config, sso, accounts, sync, jobs, contracts,
   /**
    * Adds the system and its distance from Jita to offers, and puts the closest first. Offers at the same distance keep
    * their order. EVE Ref doesn't know the systems of player structures, so those come last.
-   * jumps is the shortest way, safeJumps the shortest through high security space only.
+   * mapped is false while the map hasn't been downloaded. jumps is the shortest way, safeJumps the shortest through high security space only.
    */
   const byDistance = (data, offers) => offers.map(({ systemId, ...offer }) => {
     const system = data.systems.get(systemId);
     return { ...offer, system: system?.name ?? null, security: system?.security ?? null,
-      jumps: data.jitaJumps.get(systemId) ?? null, safeJumps: data.jitaSafeJumps.get(systemId) ?? null };
+      mapped: Boolean(data.jitaJumps), jumps: data.jitaJumps?.get(systemId) ?? null, safeJumps: data.jitaSafeJumps.get(systemId) ?? null };
   }).sort((a, b) => (a.jumps ?? Infinity) === (b.jumps ?? Infinity) ? 0 : (a.jumps ?? Infinity) - (b.jumps ?? Infinity));
 
   /** Copies of an item's blueprint in public contracts, unless this person has it or the original to invent it from. Null while they haven't been read. */

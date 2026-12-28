@@ -56,7 +56,7 @@ const schedule = createSchedule();
 const { repeat } = schedule;
 
 const refreshStaticData = async () => {
-  if (await updateStaticData(db, config)) staticData = loadStaticData(db);
+  await updateStaticData(db, { contact: config.contact, onStored: () => { staticData = loadStaticData(db); } });
   staticDataReady();
 };
 const refreshHistory = async () => {

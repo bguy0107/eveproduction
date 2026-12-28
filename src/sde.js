@@ -5,9 +5,14 @@ import { userAgent } from './esi.js';
 import { jumpsFrom } from './jumps.js';
 
 const LATEST_URL = 'https://sde.evetech.net/tranquility/latest/';
-// Raise this when more of the data is kept, so databases that lack it download it again.
-const FORMAT = 3;
-const TABLES = ['types', 'groups', 'blueprints', 'mapSolarSystems', 'mapStargates'];
+// Raise this when more of the items is kept, so databases that lack it download them again.
+const FORMAT = 2;
+// Each part is downloaded and stored on its own. The map is small, so it doesn't have to wait for the items.
+const PARTS = [
+  { tables: ['mapSolarSystems', 'mapStargates'], store: (db, [systems, stargates]) => storeMap(db, { systems, stargates }) },
+  { tables: ['types', 'groups', 'blueprints'], format: FORMAT,
+    store: (db, [types, groups, blueprints]) => storeItems(db, { types, groups, blueprints }) },
+];
 const JITA = 30000142;
 const HIGH_SECURITY = 0.45; // shown as 0.5 in the game
 
@@ -29,40 +34,57 @@ async function readTable(url, contact) {
   return rows;
 }
 
-/** Downloads EVE's static data if a table we use has changed. Returns true if it did. */
-export async function updateStaticData(db, { contact, log = console.log }) {
+/**
+ * Downloads the parts of EVE's static data that changed, or that we don't have yet. Calls onStored after each. Returns
+ * true if there were any.
+ */
+export async function updateStaticData(db, { contact, log = console.log, onStored = () => {} }) {
   const index = await (await get(LATEST_URL, contact, 30_000)).json();
-  const tables = Object.fromEntries(TABLES.map((name) => {
-    if (!index.tables?.[name]) throw new Error(`Static data has no "${name}" table any more`);
-    return [name, index.tables[name]];
-  }));
-  const version = [`format=${FORMAT}`, ...TABLES.map((name) => `${name}=${tables[name].version}`)].join(';');
-  if (getMeta(db, 'sde_version') === version) return false;
-
-  log(`Downloading EVE static data, release ${index.release}…`);
-  const [types, groups, blueprints, systems, stargates] = await Promise.all(
-    TABLES.map((name) => readTable(new URL(tables[name].jsonl.url, LATEST_URL), contact)),
-  );
-  storeStaticData(db, { types, groups, blueprints, systems, stargates });
-  setMeta(db, 'sde_version', version);
-  log(`Static data ready: ${types.length} types, ${blueprints.length} blueprints.`);
-  return true;
+  const have = Object.fromEntries((getMeta(db, 'sde_version') ?? '').split(';').map((entry) => entry.split('=')));
+  let changed = false;
+  for (const { tables, format = 0, store } of PARTS) {
+    const latest = tables.map((name) => {
+      if (!index.tables?.[name]) throw new Error(`Static data has no "${name}" table any more`);
+      return index.tables[name];
+    });
+    if (Number(have.format ?? 0) >= format && tables.every((name, i) => have[name] === String(latest[i].version))) continue;
+    if (!changed) log(`Downloading EVE static data, release ${index.release}…`);
+    store(db, await Promise.all(latest.map((table) => readTable(new URL(table.jsonl.url, LATEST_URL), contact))));
+    tables.forEach((name, i) => { have[name] = latest[i].version; });
+    if (format) have.format = format;
+    setMeta(db, 'sde_version', Object.entries(have).filter(([name]) => name).map((entry) => entry.join('=')).join(';'));
+    changed = true;
+    onStored();
+  }
+  if (changed) log('Static data ready.');
+  return changed;
 }
 
-export function storeStaticData(db, { types, groups, blueprints, systems, stargates }) {
+export function storeStaticData(db, data) {
+  storeMap(db, data);
+  storeItems(db, data);
+}
+
+function storeMap(db, { systems, stargates }) {
+  transaction(db, () => {
+    db.exec('DELETE FROM systems; DELETE FROM stargates;');
+    const addSystem = db.prepare('INSERT INTO systems VALUES (?, ?, ?)');
+    for (const s of systems) addSystem.run(s.solarSystemID, s.name?.en ?? String(s.name), s.securityStatus ?? 0);
+    const addGate = db.prepare('INSERT OR IGNORE INTO stargates VALUES (?, ?)');
+    for (const g of stargates) addGate.run(g.solarSystemID, g.destination.solarSystemID);
+  });
+}
+
+function storeItems(db, { types, groups, blueprints }) {
   const groupById = new Map(groups.map((g) => [g.groupID, g]));
   transaction(db, () => {
-    db.exec('DELETE FROM types; DELETE FROM systems; DELETE FROM stargates; DELETE FROM blueprint_defs;');
+    db.exec('DELETE FROM types; DELETE FROM blueprint_defs;');
     const addType = db.prepare('INSERT INTO types VALUES (?, ?, ?, ?, ?, ?)');
     for (const t of types) {
       const group = groupById.get(t.groupID);
       addType.run(t.typeID, t.name?.en ?? `Type ${t.typeID}`, group?.name?.en ?? null,
         group?.categoryID ?? null, t.marketGroupID ?? null, t.packagedVolume ?? t.volume ?? 0);
     }
-    const addSystem = db.prepare('INSERT INTO systems VALUES (?, ?, ?)');
-    for (const s of systems) addSystem.run(s.solarSystemID, s.name?.en ?? String(s.name), s.securityStatus ?? 0);
-    const addGate = db.prepare('INSERT OR IGNORE INTO stargates VALUES (?, ?)');
-    for (const g of stargates) addGate.run(g.solarSystemID, g.destination.solarSystemID);
 
     // Test and retired blueprints are left out, so they can't stand in for the real one.
     const published = new Set(types.filter((t) => t.published).map((t) => t.typeID));
@@ -89,7 +111,7 @@ export function loadStaticData(db) {
     gates.get(from).push(to);
   }
   // Missing where no stargates lead, such as in wormholes. The second only passes through high security systems.
-  const jitaJumps = jumpsFrom(gates, JITA);
+  const jitaJumps = gates.size ? jumpsFrom(gates, JITA) : null; // null until the map has been downloaded
   const jitaSafeJumps = jumpsFrom(gates, JITA, (id) => systems.get(id)?.security >= HIGH_SECURITY);
   const recipes = new Map();         // blueprint type -> recipe
   const recipeByProduct = new Map(); // product type -> recipe

@@ -1168,7 +1168,7 @@ const placeOf = (o) => o.place ?? `${o.structure ? 'Player structure' : 'Station
 
 const lowest = (offers, key) => isk(Math.min(...offers.map((o) => o[key])));
 /** The jumps from Jita, with the way around when the shortest one leaves high security space. */
-const jumpsCell = ({ jumps, safeJumps }) => h('td', {}, jumps === null ? '–' : whole.format(jumps),
+const jumpsCell = ({ mapped, jumps, safeJumps }) => h('td', {}, !mapped ? h('span', { class: 'quiet', title: 'The server is still downloading EVE’s map. Reload the page in a minute.' }, 'Loading…') : jumps === null ? '–' : whole.format(jumps),
   safeJumps !== null && safeJumps > jumps && h('small', { title: 'The shortest way that stays in high security space' }, `${safeJumps} in high sec`));
 
 /**
