@@ -1,10 +1,10 @@
-import { historyChart } from './chart.js';
+import { historyChart, valueChart } from './chart.js';
 
 const main = document.querySelector('#main');
 const header = document.querySelector('#header');
 const menu = document.querySelector('#menu');
 
-const MENU_PAGES = { assets: 'Assets', blueprints: 'What To Build', jobs: 'Jobs', contracts: 'Contracts', orders: 'Market Orders', shipping: 'Ready To Sell', courier: 'Shipping Calculator' };
+const MENU_PAGES = { dashboard: 'Dashboard', assets: 'Assets', blueprints: 'What To Build', jobs: 'Jobs', contracts: 'Contracts', orders: 'Market Orders', shipping: 'Ready To Sell', courier: 'Shipping Calculator' };
 const BANNER_PAGES = { settings: 'Settings', characters: 'Characters' };
 const PAGES = { ...MENU_PAGES, ...BANNER_PAGES };
 const ITEM_TAB = 'Item Details';
@@ -70,7 +70,7 @@ function showSignIn() {
     h('p', {}, 'See what your assets cost to build, what they sell for in Jita, and what you could build from the materials you already have.'),
     error && h('p', { class: 'bad', role: 'alert' }, error),
     h('a', { class: 'button primary', href: '/auth/login' }, 'Sign in with EVE Online'),
-    h('p', { class: 'quiet small' }, 'You sign in on EVE’s own site. The app can read your assets, blueprints, industry jobs, contracts and market orders. It can also open the market window in your game when you ask it to. It can’t change anything else in game.')));
+    h('p', { class: 'quiet small' }, 'You sign in on EVE’s own site. The app can read your assets, blueprints, industry jobs, contracts, market orders and wallets. It can also open the market window in your game when you ask it to. It can’t change anything else in game.')));
 }
 
 /** How many jobs are ready to deliver, contracts are open, orders are beaten and structures have items to ship, in the menu on every page. */
@@ -149,7 +149,7 @@ function route() {
   return { page: Object.hasOwn(PAGES, page) ? page : 'assets' };
 }
 
-const drawPage = ({ page, id, whose }) => ({ assets: showAssets, blueprints: showBlueprints, settings: showSettings, characters: showCharacters, jobs: showJobs, contracts: showContracts, orders: showOrders, shipping: showShipping, courier: showCourier, contract: () => showContract(id), item: () => showItem(id, whose) }[page]());
+const drawPage = ({ page, id, whose }) => ({ dashboard: showDashboard, assets: showAssets, blueprints: showBlueprints, settings: showSettings, characters: showCharacters, jobs: showJobs, contracts: showContracts, orders: showOrders, shipping: showShipping, courier: showCourier, contract: () => showContract(id), item: () => showItem(id, whose) }[page]());
 
 async function show() {
   const asked = route();
@@ -307,7 +307,7 @@ let clock = null; // { page, shown, latest, ahead, prices, assets, loads, askedA
 
 /** Tells whether the server has read anything since that the page shows. */
 /** Pages whose data has a timer of its own */
-const READ_FOR = { jobs: 'jobs', contracts: 'contracts', contract: 'contracts', orders: 'orders' };
+const READ_FOR = { jobs: 'jobs', contracts: 'contracts', contract: 'contracts', orders: 'orders', dashboard: 'dashboard' };
 const dataVersion = (m, page) => READ_FOR[page] ? m[`${READ_FOR[page]}Version`] : JSON.stringify([m.pricesAt, [...m.characters, ...m.corporations].map((x) => [x.id, x.syncedAt])]);
 
 /** Turns the waiting times from the server into moments on this computer's clock, which may run ahead or behind. */
@@ -317,7 +317,7 @@ function setClock(m) {
   clock.prices = at(m.pricesIn);
   clock.assets = [...m.characters, ...m.corporations].map((x) => ({ name: x.name, at: at(x.refreshIn) }));
   clock.loads = m.loads.map((l) => ({ kind: l.kind, at: at(l.msLeft) }));
-  clock.reads = { jobs: at(m.jobsIn), contracts: at(m.contractsIn), orders: at(m.ordersIn) };
+  clock.reads = { jobs: at(m.jobsIn), contracts: at(m.contractsIn), orders: at(m.ordersIn), dashboard: at(m.walletsIn) };
   clock.jobsReady = m.jobWaits.map(at);
   clock.contractsEnd = m.openContracts.map(at);
   clock.beaten = m.beatenOrders;
@@ -354,7 +354,7 @@ const priceTimer = timer('Prices refresh');
 const assetTimer = timer('Assets refresh');
 assetTimer.el.tabIndex = 0;
 assetTimer.el.setAttribute('aria-describedby', 'hover-card');
-const readTimers = { jobs: timer('Jobs refresh'), contracts: timer('Contracts refresh'), orders: timer('Market orders refresh') };
+const readTimers = { jobs: timer('Jobs refresh'), contracts: timer('Contracts refresh'), orders: timer('Market orders refresh'), dashboard: timer('Wallets refresh') };
 const eveTimer = timer('EVE time');
 
 const LOADS = {
@@ -628,6 +628,64 @@ withCard(assetTimer.el, assetTimes);
 let assetFilter = { text: '', verdict: '', location: '', period: '7' };
 const assetSort = { key: 'worth', down: true };
 
+const DASHBOARD_CARDS = [
+  { key: 'assets', title: 'Total asset value', note: () => 'At Jita sell prices, without blueprints' },
+  { key: 'orders', title: 'Total market order value', note: (d) => `Selling ${isk(d.selling)}, buying ${isk(d.buying)}` },
+  { key: 'wallet', title: 'Liquid ISK', note: () => dashboardView.whose === 'corporation' ? 'In all corporation wallets' : dashboardView.whose === 'personal' ? 'In your characters’ wallets' : 'In corporation and character wallets' },
+];
+const WHOSE = { corporation: 'Corporation', personal: 'Personal', all: 'Both together' };
+const dashboardView = { whose: null, days: 7 };
+const shortTime = (ms) => `${new Date(ms).toLocaleDateString('en', { timeZone: 'UTC', month: 'short', day: 'numeric' })}, ${eveClock(ms)}`;
+
+function changeLine({ days, isk: change, pct, from }) {
+  const label = days === 1 ? 'Past day' : 'Past week';
+  return h('div', {}, h('dt', {}, label), h('dd', {}, change === null
+    ? h('span', { class: 'quiet' }, from ? `Known from ${shortTime(from)}` : 'Nothing on record from then')
+    : [h('strong', { class: Math.abs(change) < 0.005 ? '' : change < 0 ? 'bad' : 'good' }, signed(change)), pct !== null && h('span', { class: 'quiet' }, ` ${percent(pct)}`)]));
+}
+
+function dashboardCard({ title, note }, d) {
+  if (!d) return h('section', { class: 'panel card' }, h('h2', {}, title), h('p', { class: 'quiet' }, 'Nothing to show yet.'));
+  const { days } = dashboardView;
+  const now = d.points.at(-1).at;
+  const points = d.points.filter((p) => p.at >= now - days * 86_400_000 - 1000);
+  // Once a day is enough for a week.
+  const listed = days === 1 ? points : points.filter((p) => Math.round((now - p.at) / 3600_000) % 24 === 0);
+  const owners = new Map(ownerOptions());
+  return h('section', { class: 'panel card' }, h('h2', {}, title),
+    h('div', { class: 'figure' }, isk(d.value), h('small', {}, ' ISK')),
+    h('p', { class: 'quiet small' }, note(d)),
+    h('dl', { class: 'changes' }, d.changes.map(changeLine)),
+    points.length > 1 ? [valueChart(points, { days, now, format: isk, label: title }),
+      h('details', {}, h('summary', { class: 'quiet small' }, 'Show the numbers'), h('div', { class: 'scroll tall' }, h('table', {},
+        h('thead', {}, h('tr', {}, h('th', {}, 'EVE time'), h('th', {}, 'ISK'))),
+        h('tbody', {}, listed.toReversed().map((p) => h('tr', {}, h('td', {}, shortTime(p.at)), h('td', {}, isk(p.value)))))))) ]
+      : h('p', { class: 'quiet small' }, 'The graph starts within a few hours, as the app notes this total every hour.'),
+    d.joined.map((j) => h('p', { class: 'quiet small' }, `${owners.get(j.owner)?.replace(' (corporation)', '') ?? 'One of them'} is known since ${shortTime(j.at)}, and counts with that first total before then.`)));
+}
+
+async function showDashboard() {
+  if (!dashboardView.whose || (dashboardView.whose !== 'personal' && !me.corporations.length)) dashboardView.whose = me.corporations.length ? 'corporation' : 'personal';
+  const data = await forThisPage(api(`/dashboard?whose=${dashboardView.whose}`));
+  const { wallets, orders } = data.problems;
+  // One new sign-in covers both, so ask for it once.
+  const asked = new Set(wallets?.logins.map((l) => l.name));
+  const cards = h('div', { class: 'cards' });
+  const drawCards = () => fill(cards, DASHBOARD_CARDS.map((c) => dashboardCard(c, data[c.key])));
+  drawCards();
+  fill(main,
+    h('h1', {}, 'Dashboard'),
+    h('p', { class: 'quiet' }, 'What everything is worth now, and how that changed over the past day and week.'),
+    wallets && readProblems(wallets, 'wallets'),
+    orders && readProblems({ ...orders, logins: orders.logins.filter((l) => !asked.has(l.name)) }, 'market orders'),
+    h('div', { class: 'filters' },
+      me.corporations.length > 0 && select('Whose totals', Object.entries(WHOSE), dashboardView.whose, (v) => { dashboardView.whose = v; show(); }),
+      select('Graphs show', [['1', 'Graphs: past day'], ['7', 'Graphs: past week']], String(dashboardView.days), (v) => { dashboardView.days = Number(v); drawCards(); })),
+    cards,
+    h('p', { class: 'quiet small' }, 'The app notes these totals every hour. EVE keeps a month of wallet history, so liquid ISK goes back further than the app does. Assets and market orders start when the app first read them. Changes count everything: prices that moved, and what you bought, sold, built or used. Items on the market count as orders, not as assets. An order you placed for the corporation counts as the corporation’s.'),
+    !me.corporations.length && h('p', { class: 'quiet small' }, 'Corporation totals show here once a Director or the CEO connects the corporation, or a director approves you. ', h('a', { href: '#characters' }, 'Go to Characters')));
+}
+
 async function showAssets() {
   const data = await pageData(`/items?owner=${owner}&location=${assetFilter.location}&period=${assetFilter.period}`);
   const { period } = data;
@@ -799,7 +857,7 @@ function jobTimeLeft(ms) {
   return hours ? `${hours} h ${minutes % 60} min` : `${minutes} min`;
 }
 
-/** Says which logins or refusals keep jobs, contracts or market orders from showing, and what to do about each. */
+/** Says which logins or refusals keep jobs, contracts, market orders or wallets from showing, and what to do about each. */
 function readProblems({ logins, waiting, errors, reading }, noun) {
   const and = (list) => list.filter(Boolean).join(' and ');
   return [
@@ -1600,7 +1658,7 @@ async function showCharacters() {
 
   fill(main, 
     h('h1', {}, 'Characters'),
-    h('p', { class: 'quiet' }, 'Assets are read about once an hour, which is as often as EVE updates them. Industry jobs and market prices are read every 5 minutes, and contracts every 15.'),
+    h('p', { class: 'quiet' }, 'Assets are read about once an hour, which is as often as EVE updates them. Industry jobs, wallets and market prices are read every 5 minutes, and contracts every 15.'),
     h('section', { class: 'panel' }, h('h2', {}, 'Your characters'),
       me.characters.map((c) => h('div', { class: 'person' },
         !me.demo && h('img', { src: `https://images.evetech.net/characters/${c.id}/portrait?size=64`, alt: '' }),
@@ -1617,11 +1675,11 @@ async function showCharacters() {
         }) }, 'Remove'))),
       !me.demo && h('div', { class: 'actions' },
         h('a', { class: 'button', href: '/auth/login' }, 'Add a character'),
-        h('a', { class: 'button', href: '/auth/login?corp=1' }, 'Connect corporation assets, jobs, contracts and orders'),
+        h('a', { class: 'button', href: '/auth/login?corp=1' }, 'Connect corporation assets, jobs, contracts, orders and wallets'),
         h('button', { onclick: act(() => api('/sync', { method: 'POST' })) }, 'Check for updates'))),
     me.corporations.map((corp) => h('section', { class: 'panel' }, h('h2', {}, corp.name), state(corp),
       corp.members ? [
-        h('p', {}, 'Choose who can see this corporation’s assets, blueprints, jobs, contracts and market orders. Directors who connect it always can. A corpmate shows up here after signing in once.'),
+        h('p', {}, 'Choose who can see this corporation’s assets, blueprints, jobs, contracts, market orders and wallet balances. Directors who connect it always can. A corpmate shows up here after signing in once.'),
         corp.members.map((m) => h('div', { class: 'person' }, h('label', { class: 'check' },
           h('input', { type: 'checkbox', checked: Boolean(m.director || m.approved), disabled: Boolean(m.director),
             onchange: act(() => api(`/corporations/${corp.id}/viewers/${m.id}`, { method: 'PUT', body: JSON.stringify({ approved: !m.approved }) })) }),

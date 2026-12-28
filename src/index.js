@@ -8,13 +8,15 @@ import { createSync } from './sync.js';
 import { createJobSync } from './jobs.js';
 import { createContractSync } from './contracts.js';
 import { createOrderSync } from './orders.js';
+import { createWalletSync } from './wallets.js';
+import { recordTotals } from './totals.js';
 import { createNames } from './names.js';
-import { ASSET_JOB, CONTRACT_JOB, createServer, INDUSTRY_JOB, ORDER_JOB, PRICE_JOB } from './server.js';
+import { ASSET_JOB, CONTRACT_JOB, createServer, INDUSTRY_JOB, ORDER_JOB, PRICE_JOB, WALLET_JOB } from './server.js';
 import { createCourier } from './courier.js';
 import { createSchedule } from './schedule.js';
 import { createProgress } from './progress.js';
 import { loadStaticData, updateStaticData } from './sde.js';
-import { updateIndustryData, updateJitaPrices } from './market.js';
+import { loadMarket, updateIndustryData, updateJitaPrices } from './market.js';
 import { createBlueprintOffers, updateBlueprintSales } from './blueprint-sales.js';
 import { namePlaces } from './blueprint-copies.js';
 import { createArchiveReader, createHistory, importArchives, tradedTypes, typesToFollow } from './history.js';
@@ -44,6 +46,7 @@ const sync = createSync({ db, esi, accounts, names, progress, minIntervalMs: con
 const jobs = createJobSync({ db, esi, accounts, names });
 const contracts = createContractSync({ db, esi, accounts, names });
 const orders = createOrderSync({ db, esi, accounts, names });
+const wallets = createWalletSync({ db, esi, accounts });
 const history = createHistory({ db, esi });
 const blueprintOffers = createBlueprintOffers({ db, esi, names });
 const courier = createCourier(config);
@@ -97,7 +100,7 @@ if (demo) {
   seedDemoAccount(db);
 }
 
-const server = createServer({ db, config, esi, sso, accounts, sync, jobs, contracts, orders, history, blueprintOffers, courier, schedule, progress, getStaticData: () => staticData })
+const server = createServer({ db, config, esi, sso, accounts, sync, jobs, contracts, orders, wallets, history, blueprintOffers, courier, schedule, progress, getStaticData: () => staticData })
   .listen(config.port, () => console.log(`Open ${config.baseUrl}${demo ? ' (sample data)' : ''}`));
 
 // Docker sends SIGTERM to stop a container.
@@ -120,6 +123,12 @@ if (!demo) {
   repeat(CONTRACT_JOB, 15 * 60_000, () => contracts.sync());
   // Looks often, but only asks EVE once it may have something newer, so someone else's lower price shows soon.
   repeat(ORDER_JOB, 15_000, () => orders.sync());
+  repeat(WALLET_JOB, 5 * 60_000, () => wallets.sync());
+  // Looks often, so a total that couldn't be noted is as soon as it can. Each is only noted once an hour.
+  repeat('Dashboard history', 5 * 60_000, async () => {
+    await whenStaticDataReady;
+    recordTotals(db, staticData, loadMarket(db), { maxPriceAgeMs: Math.max(3 * 3600_000, 2 * config.marketRefreshMs) });
+  });
 }
 if (!getMeta(db, 'sample_market')) {
   repeat('Blueprint sales check', 3600_000, async () => {

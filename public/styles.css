@@ -226,6 +226,22 @@ td button.small { padding: .15rem .6rem; }
 .tip { position: absolute; top: 2.5rem; pointer-events: none; background: var(--ground); border: 1px solid var(--line); border-radius: 6px; padding: .45rem .65rem; font-size: .85rem; white-space: nowrap; }
 .tip[hidden] { display: none; }
 
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr)); gap: 1.25rem; align-items: start; }
+.card { margin: 0; min-width: 0; }
+.card h2 { margin: 0; font-size: 1rem; font-weight: 550; color: var(--quiet); }
+.card .figure { font-size: 2.1rem; font-weight: 650; line-height: 1.3; }
+.card .figure small { font-size: 1rem; font-weight: 400; color: var(--quiet); }
+.card p { margin: 0 0 .5rem; }
+.card summary { cursor: pointer; margin-top: .5rem; }
+.card details .scroll { margin-top: .5rem; }
+.changes { display: grid; gap: .2rem; margin: .75rem 0; font-variant-numeric: tabular-nums; }
+.changes div { display: flex; gap: 1rem; }
+.changes dt { flex: 0 0 5rem; color: var(--quiet); }
+.changes dd { margin: 0; }
+.changes strong { font-weight: 600; }
+.value-chart { min-height: 200px; }
+.value-chart .tip { top: 0; }
+
 /* Narrow windows need the full width for tables, so the menu becomes a row under the banner. */
 @media (max-width: 900px) {
   .shell { display: block; }

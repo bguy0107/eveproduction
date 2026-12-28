@@ -126,6 +126,14 @@ CREATE TABLE IF NOT EXISTS market_books (
   location_id INTEGER NOT NULL, type_id INTEGER NOT NULL, read_at INTEGER NOT NULL, orders TEXT,
   -- When EVE may have something newer
   due_at INTEGER, PRIMARY KEY (location_id, type_id));
+
+-- Their wallets. A corporation has 7 divisions, a character only 1.
+CREATE TABLE IF NOT EXISTS wallets (
+  owner TEXT NOT NULL, division INTEGER NOT NULL, balance REAL NOT NULL, PRIMARY KEY (owner, division));
+CREATE TABLE IF NOT EXISTS wallet_reads (owner TEXT PRIMARY KEY, read_at INTEGER, changed_at INTEGER, error TEXT);
+-- What each owner's 'assets', 'orders' and 'wallet' were worth, about once an hour. EVE can't tell this afterwards.
+CREATE TABLE IF NOT EXISTS value_points (
+  owner TEXT NOT NULL, kind TEXT NOT NULL, at INTEGER NOT NULL, value REAL NOT NULL, PRIMARY KEY (owner, kind, at)) WITHOUT ROWID;
 `;
 
 /**

@@ -18,6 +18,8 @@ import { LoginExpiredError, loginScopes } from './sso.js';
 import { JOBS, jobRows, jobWaits } from './jobs.js';
 import { contractDetails, contractRows, CONTRACTS, openContracts } from './contracts.js';
 import { comparedOrders, orderRows, ORDERS, untilNewPrices } from './orders.js';
+import { WALLETS } from './wallets.js';
+import { dashboard, HOUR } from './totals.js';
 import { readProblems, readsVersion } from './reads.js';
 import { sha256 } from './secrets.js';
 import { CourierError } from './courier.js';
@@ -35,6 +37,7 @@ export const ASSET_JOB = 'Asset sync';
 export const INDUSTRY_JOB = 'Industry job sync';
 export const CONTRACT_JOB = 'Contract sync';
 export const ORDER_JOB = 'Market order sync';
+export const WALLET_JOB = 'Wallet sync';
 
 const cookie = (req, name) => {
   for (const part of (req.headers.cookie ?? '').split(';')) {
@@ -48,7 +51,7 @@ class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
-export function createServer({ db, config, esi, sso, accounts, sync, jobs, contracts, orders, history, blueprintOffers, courier, schedule, progress, getStaticData }) {
+export function createServer({ db, config, esi, sso, accounts, sync, jobs, contracts, orders, wallets, history, blueprintOffers, courier, schedule, progress, getStaticData }) {
   const app = express();
   app.disable('x-powered-by');
   const cookieOptions = {
@@ -74,6 +77,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     await jobs.sync(userId);
     await contracts.sync(userId);
     await orders.sync(userId);
+    await wallets.sync(userId);
   }
 
   app.get('/healthz', (req, res) => res.send('ok'));
@@ -202,6 +206,8 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     const corporations = accounts.visibleCorporations(req.user.id);
     const visible = visibleOwners(req.user.id);
     const compared = comparedOrders(db, visible, visible, Date.now());
+    // Not every change in a market matters, only those in how these orders compare.
+    const ordersVersion = sha256(JSON.stringify(compared.map((o) => [o.id, o.state, o.price, o.left, o.rival, o.ahead, o.also])));
     res.json({
       now: Date.now(),
       demo: config.demo,
@@ -216,8 +222,11 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
       contractsVersion: readsVersion(db, CONTRACTS, visibleOwners(req.user.id)),
       beatenOrders: compared.filter((o) => o.state === 'beaten').length,
       ordersIn: schedule.msUntil(ORDER_JOB) === null ? null : untilNewPrices(db, visible, Date.now()),
-      // Not every change in a market matters, only those in how these orders compare.
-      ordersVersion: sha256(JSON.stringify(compared.map((o) => [o.id, o.state, o.price, o.left, o.rival, o.ahead, o.also]))),
+      ordersVersion,
+      walletsIn: schedule.msUntil(WALLET_JOB),
+      // The graphs move on every hour, also when nothing else changed.
+      dashboardVersion: [getMeta(db, 'prices_at'), ...accounts.userCharacters(req.user.id).map((c) => c.synced_at), ...corporations.map((c) => c.synced_at),
+        ordersVersion, readsVersion(db, WALLETS, visible), Math.floor(Date.now() / HOUR)].join('/'),
       structuresToShip: hangarCounts(db, corporationOwners(req.user.id)).get(settingsOf(req.user, null).shipHangar) ?? 0,
       loads: progress.current(),
       ready: Boolean(getStaticData()?.types.size && getMeta(db, 'prices_at') && getMeta(db, 'industry_at')),
@@ -300,6 +309,13 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
       rows: orderRows(db, staticData(), ownersFor(req), visibleOwners(req.user.id), Date.now()),
       problems: config.demo ? null : readProblems(db, ORDERS, accounts, req.user.id),
     });
+  });
+
+  api.get('/dashboard', (req, res) => {
+    const whose = ['corporation', 'personal'].includes(req.query.whose) ? req.query.whose : 'all';
+    const owners = visibleOwners(req.user.id).filter((o) => whose === 'all' || o.startsWith('corp:') === (whose === 'corporation'));
+    const problems = (kind) => config.demo ? null : readProblems(db, kind, accounts, req.user.id, whose);
+    res.json({ ...dashboard(db, staticData(), market(), owners, Date.now()), problems: { wallets: problems(WALLETS), orders: problems(ORDERS) } });
   });
 
   api.get('/contracts/:id', (req, res) => {

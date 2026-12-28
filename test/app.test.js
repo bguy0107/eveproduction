@@ -16,6 +16,8 @@ import { seedSampleMarket } from '../src/demo.js';
 import { createJobSync } from '../src/jobs.js';
 import { createContractSync } from '../src/contracts.js';
 import { compareOrder, createOrderSync, leaveOutCovered } from '../src/orders.js';
+import { balancesAt, createWalletSync } from '../src/wallets.js';
+import { addPoints, overTime, recordTotals } from '../src/totals.js';
 import { createCourier } from '../src/courier.js';
 import { createNames } from '../src/names.js';
 import { createBlueprintOffers } from '../src/blueprint-sales.js';
@@ -109,6 +111,16 @@ function fakeEve(path, init) {
       { ...o, order_id: 33, type_id: 34, price: 5, location_id: STRUCTURE }, { ...shared, is_corporation: true }]
       : [{ ...shared, issued_by: 1 }, { ...o, order_id: 35, type_id: 587, price: 690_000, issued_by: 2 }]);
   }
+  if ((m = /^\/characters\/(\d+)\/wallet(\/journal)?$/.exec(route))) {
+    return json(m[2] ? [{ id: 1, date: new Date(JOBS_FROM - 30 * 3600_000).toISOString(), amount: 40, balance: 100 }] : 100);
+  }
+  if ((m = /^\/corporations\/(\d+)\/wallets(?:\/(\d)\/journal)?$/.exec(route))) {
+    if (PEOPLE[token.split('-')[1]].refused) return json({ error: 'Forbidden' }, {}, 403);
+    if (!m[2]) return json([{ division: 1, balance: 5000 }, { division: 2, balance: 1000 }]);
+    if (m[2] === '2') return json([]);
+    const line = (id, hoursAgo, amount, balance) => ({ id, date: new Date(JOBS_FROM - hoursAgo * 3600_000).toISOString(), amount, balance });
+    return json(page === 1 ? [line(9, 10, 1000, 5000)] : [line(8, 50, -500, 4000)], { 'x-pages': '2' });
+  }
   if (route === '/markets/10000002/orders') {
     const sell = (order_id, price, location_id = STATION) => ({ order_id, price, location_id, is_buy_order: false, volume_remain: 7, min_volume: 1 });
     const buy = (order_id, price, min_volume = 1) => ({ ...sell(order_id, price), is_buy_order: true, min_volume });
@@ -146,10 +158,11 @@ async function startApp(t, overrides = {}, eve = fakeEve, courier = createCourie
   const jobs = createJobSync({ db, esi, accounts, names, log: () => {} });
   const contracts = createContractSync({ db, esi, accounts, names, log: () => {} });
   const orders = createOrderSync({ db, esi, accounts, names, log: () => {} });
+  const wallets = createWalletSync({ db, esi, accounts, log: () => {} });
   const sync = createSync({ db, esi, accounts, names, progress, minIntervalMs: 3600_000, log: () => {} });
   const data = loadStaticData(db);
   const schedule = createSchedule();
-  const server = createServer({ db, config: { baseUrl: 'http://localhost', demo: false }, esi, sso, accounts, sync, jobs, contracts, orders, blueprintOffers: createBlueprintOffers({ db, esi, names }), courier, schedule, progress, getStaticData: () => data })
+  const server = createServer({ db, config: { baseUrl: 'http://localhost', demo: false }, esi, sso, accounts, sync, jobs, contracts, orders, wallets, blueprintOffers: createBlueprintOffers({ db, esi, names }), courier, schedule, progress, getStaticData: () => data })
     .listen(0);
   await new Promise((resolve) => server.once('listening', resolve));
   t.after(() => server.close());
@@ -178,11 +191,12 @@ async function startApp(t, overrides = {}, eve = fakeEve, courier = createCourie
         await jobs.sync();
         await contracts.sync();
         await orders.sync();
+        await wallets.sync();
         return res.headers.get('location');
       },
     };
   }
-  return { db, sync, jobs, contracts, orders, accounts, schedule, progress, browser };
+  return { db, data, sync, jobs, contracts, orders, wallets, accounts, schedule, progress, browser };
 }
 
 test('signing in reads all pages of assets and finds the build costs', async (t) => {
@@ -1081,4 +1095,73 @@ test('the shipping calculator checks the systems, and keeps the volume when Push
   refuse = true;
   const refused = await ask(pilot, { items: 'Rifter', from: 'Jita', to: 'Tama' });
   assert.deepEqual([refused.status, refused.volume, refused.quote, refused.quoteError], [200, 2500, null, 'PushX can’t take this: Too far.']);
+});
+
+const card = (c) => c && [c.value, ...c.changes.map((x) => x.isk)];
+
+test('the dashboard keeps corporation and personal totals apart, with wallet changes from before the app read them', async (t) => {
+  const { db, data, browser } = await startApp(t);
+  const pilot = browser();
+  await pilot.signIn('1-corp');
+  const corporation = await pilot.get('/dashboard?whose=corporation'), personal = await pilot.get('/dashboard?whose=personal');
+  // The second division has no journal lines, so it always held 1,000.
+  assert.deepEqual(card(corporation.wallet), [6000, 1000, 500]);
+  assert.deepEqual(card(personal.wallet), [100, 0, 40]);
+  assert.deepEqual(card((await pilot.get('/dashboard')).wallet), [6100, 1000, 540]);
+  // Order 34 is in both lists and is the corporation's. Order 31 is for sale at 695,000, which the market knows before EVE's list of own orders.
+  assert.deepEqual([corporation.orders.selling, corporation.orders.buying], [7 * 690_000 + 7 * 40_000, 0]);
+  assert.deepEqual([personal.orders.selling, personal.orders.buying], [7 * 695_000 + 5 * 5, 7 * 4]);
+  assert.equal(corporation.assets.value, 1_000_000 * 4.2);
+  assert.equal(corporation.assets.changes[0].isk, null);
+  assert.ok(corporation.assets.changes[0].from > Date.now());
+  recordTotals(db, data, loadMarket(db));
+  recordTotals(db, data, loadMarket(db)); // not again within the hour
+  assert.deepEqual({ ...db.prepare("SELECT count(*) AS n, max(value) AS value FROM value_points WHERE owner = ? AND kind = 'assets'").get(`corp:${HOME}`) }, { n: 1, value: 4_200_000 });
+});
+
+test('the total on the dashboard equals the one on the Assets page', async (t) => {
+  const { browser } = await startApp(t);
+  const pilot = browser();
+  await pilot.signIn('1-corp');
+  const { rows } = await pilot.get('/items');
+  const worth = rows.reduce((sum, r) => sum + r.quantity * (r.usualPrice ?? r.sell ?? (r.estimate ? r.jita : 0)), 0);
+  assert.ok(worth > 0 && Math.abs((await pilot.get('/dashboard')).assets.value - worth) < 1);
+});
+
+test('corporation wallets are only for directors and people they approve, and old logins are asked to sign in again', async (t) => {
+  const { db, browser } = await startApp(t);
+  const director = browser(), member = browser();
+  await director.signIn('1-oldcorp');
+  assert.equal((await director.get('/dashboard')).wallet, null);
+  assert.deepEqual((await director.get('/dashboard?whose=corporation')).problems.wallets.logins.map((l) => [l.name, l.own, l.corporation]), [['Director', false, `Corp ${HOME}`]]);
+  await director.signIn('1-corp');
+  await member.signIn('2-basic');
+  assert.equal((await member.get('/dashboard?whose=corporation')).wallet, null);
+  assert.equal((await member.get('/dashboard')).wallet.value, 100);
+  await director.send(`/api/corporations/${HOME}/viewers/2`, { method: 'PUT', body: '{"approved":true}' });
+  assert.equal((await member.get('/dashboard?whose=corporation')).wallet.value, 6000);
+  await member.send('/api/characters/2', { method: 'DELETE' });
+  for (const table of ['wallets', 'wallet_reads', 'value_points']) assert.equal(db.prepare(`SELECT count(*) AS n FROM ${table} WHERE owner = 'char:2'`).get().n, 0);
+});
+
+test('totals over time: a character added later is no profit, and a gap in the notes gives no change', () => {
+  const db = openDb(':memory:'), H = 3600_000, now = Date.now();
+  const hours = (from, to, value) => Array.from({ length: from - to + 1 }, (_, i) => ({ at: now - (from - i) * H, value }));
+  addPoints(db, 'char:1', 'wallet', [...hours(170, 100, 50), ...hours(10, 1, 80)]);
+  addPoints(db, 'char:2', 'wallet', hours(5, 1, 1000));
+  const total = overTime(db, 'wallet', new Map([['char:1', 90], ['char:2', 1010]]), now);
+  assert.equal(total.value, 1100);
+  assert.deepEqual(total.changes.map((c) => c.isk), [null, 50]); // the app was off a day ago
+  assert.equal(total.changes[0].from, null);
+  assert.equal(total.points[0].value, 1050);
+  assert.deepEqual(total.joined.map((j) => j.owner), ['char:2']);
+  assert.equal(overTime(db, 'wallet', new Map(), now), null);
+});
+
+test('a wallet journal tells the balance at any time it covers', () => {
+  const at = (t) => new Date(t).toISOString();
+  const rows = [{ id: 3, date: at(3000), amount: 5, balance: 25 }, { id: 2, date: at(2000), amount: -1, balance: 19 }, { id: 1, date: at(2000), amount: 10, balance: 20 }];
+  assert.deepEqual(balancesAt([1000, 2000, 2500, 3000], { rows, from: 0 }, 25), [10, 19, 19, 25]);
+  assert.deepEqual(balancesAt([1000, 2500], { rows, from: 1500 }, 25), [null, 19]);
+  assert.deepEqual(balancesAt([1000], { rows: [], from: 0 }, 7), [7]);
 });

@@ -3,6 +3,8 @@
 A web app for you and your corpmates. It reads your EVE Online assets and blueprints, works out what
 each item costs to build, and compares that with current Jita 4-4 prices.
 
+- **Dashboard**: the total value of assets, of open market orders and of wallets, how much each changed over the past day and week,
+  and a graph of both. Switch between corporation totals, personal totals, or both together.
 - **Assets**: every item you own and where it is (point at one kept in several places to see them all), how its value moved over a period you pick, and whether it's cheaper
   to build or buy right now. Blueprints are under What To Build.
 - **What To Build**: profit on every item in the game that can be built, how many runs your materials already cover for the
@@ -56,12 +58,14 @@ reached; the bar at the top says which. Nothing is kept after you stop it.
   - `esi-markets.read_character_orders.v1`
   - `esi-markets.structure_markets.v1`
   - `esi-ui.open_window.v1`
+  - `esi-wallet.read_character_wallet.v1`
   - `esi-assets.read_corporation_assets.v1`
   - `esi-corporations.read_blueprints.v1`
   - `esi-characters.read_corporation_roles.v1`
   - `esi-industry.read_corporation_jobs.v1`
   - `esi-contracts.read_corporation_contracts.v1`
   - `esi-markets.read_corporation_orders.v1`
+  - `esi-wallet.read_corporation_wallets.v1`
 
 **3. Fill in the settings.** Run `cp .env.example .env`, then set `BASE_URL` to the address from step 1, the client ID
 and secret from step 2, and an `APP_SECRET` made with `openssl rand -hex 32`. Keep `.env` private.
@@ -88,9 +92,9 @@ the background for [about 2 hours](#the-first-load-takes-a-while), and 2 and 3 y
 Keep the app running from then on. The estimate of what sells in Jita needs that, and its first figures take
 [a day or two](#why-the-server-has-to-keep-running).
 
-**5. Connect corporation assets.** On the Characters page, choose "Connect corporation assets, jobs, contracts and orders" and sign in with a
+**5. Connect corporation assets.** On the Characters page, choose "Connect corporation assets, jobs, contracts, orders and wallets" and sign in with a
 character that is the CEO or has the **Director** role. EVE doesn't share these assets with any lesser role. Nobody else sees
-the assets, jobs, contracts or orders until you tick their name on that page.
+the assets, jobs, contracts, orders or wallet balances until you tick their name on that page.
 
 If EVE refuses a callback URL with a local address, use `http://localhost:3000` in both places, and open a tunnel from
 your own computer with `ssh -L 3000:localhost:3000 you@your-vm`.
@@ -129,9 +133,10 @@ To avoid typing both files each time, add `COMPOSE_FILE=docker-compose.yml:docke
 
 ## Update and back up
 
-**From a version without the Jobs, Contracts or Market Orders page, or without the Open market in game button:** add the scopes that part needs to your application at
+**From a version without the Dashboard, Jobs, Contracts or Market Orders page, or without the Open market in game button:** add the scopes that part needs to your application at
 https://developers.eveonline.com *before* you update:
 
+- Dashboard: `esi-wallet.read_character_wallet.v1` and `esi-wallet.read_corporation_wallets.v1`
 - Jobs: `esi-industry.read_character_jobs.v1` and `esi-industry.read_corporation_jobs.v1`
 - Contracts: `esi-contracts.read_character_contracts.v1` and `esi-contracts.read_corporation_contracts.v1`
 - Market Orders: `esi-markets.read_character_orders.v1`, `esi-markets.read_corporation_orders.v1` and `esi-markets.structure_markets.v1`
@@ -182,6 +187,21 @@ Items nobody is selling in Jita, such as capital ships, use the average price ac
 
 Every time and date in the app is EVE time (UTC). The banner shows it, next to how long until prices and assets are read
 again. With several characters or corporations, it counts down to the first one. Point at it to see them all.
+
+## Dashboard
+
+The app notes every character's and corporation's totals once an hour, and compares what they are now with a day and a week ago.
+
+- **Assets** count at the Jita sell price, the same way as on the Assets page, so blueprints aren't included. The change covers both prices
+  that moved and items that came or went. On the Assets page, it only covers prices.
+- **Market orders** count what is left in open sell and buy orders at your price. An order placed for the corporation is the corporation's, not personal.
+- **Liquid ISK** adds up all seven corporation wallets, your characters' wallets, or both. EVE keeps a month of wallet history, so the
+  first reading fills in the past week.
+- **History:** EVE doesn't tell what assets and orders were worth earlier. Their first daily change shows a day after the update, and the weekly one
+  after a week. Hours when the app was off are missing, except for wallets. The totals only exist in the app's database, so [back it up](#update-and-back-up).
+- **Characters added later** count with their first known total for the time before, so adding one doesn't look like a profit.
+
+The same people can see the corporation's totals who can see its assets.
 
 ## Jobs
 

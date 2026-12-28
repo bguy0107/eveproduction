@@ -203,9 +203,8 @@ export function leaveOutCovered(orders) {
 /**
  * The open orders of these owners, each compared with the others at the same place.
  * visible: every owner this person can see. Their orders don't compete with each other.
- * Leaves out the ones that another of these orders already covers.
  */
-export function comparedOrders(db, owners, visible, now) {
+export function openOrders(db, owners, visible, now) {
   const mine = new Set(db.prepare(`SELECT order_id FROM market_orders WHERE owner IN (${marks(visible)})`).all(...visible).map((r) => r.order_id));
   const readBook = db.prepare('SELECT read_at, orders FROM market_books WHERE location_id = ? AND type_id = ?');
   const books = new Map();
@@ -219,15 +218,18 @@ export function comparedOrders(db, owners, visible, now) {
   };
   const rows = db.prepare(`SELECT * FROM market_orders WHERE owner IN (${marks(owners)}) ORDER BY owner`).all(...owners);
   // An order placed for a corporation can be in the lists of both, and is the corporation's.
-  return leaveOutCovered([...new Map(rows.map((r) => [r.order_id, r])).values()].map((r) => {
+  return [...new Map(rows.map((r) => [r.order_id, r])).values()].map((r) => {
     const o = JSON.parse(r.data);
     const issuedAt = Date.parse(o.issued);
     const order = { id: o.order_id, owner: r.owner, typeId: o.type_id, buy: Boolean(o.is_buy_order), forCorporation: Boolean(o.is_corporation),
       issuerId: o.issued_by ?? null, price: o.price, left: o.volume_remain, total: o.volume_total, min: o.min_volume ?? 1, range: o.range,
       locationId: o.location_id, issuedAt, expiresAt: issuedAt + o.duration * 86_400_000 };
     return { ...order, ...compareOrder(order, bookOf(o.location_id, o.type_id), mine, now) };
-  }).filter((o) => o.expiresAt > now && o.state !== 'gone')); // EVE can go on listing those for 20 minutes
+  }).filter((o) => o.expiresAt > now && o.state !== 'gone'); // EVE can go on listing those for 20 minutes
 }
+
+/** The same, without the ones that another of these orders already covers. */
+export const comparedOrders = (db, owners, visible, now) => leaveOutCovered(openOrders(db, owners, visible, now));
 
 /** What the page lists, with names. */
 export function orderRows(db, { types, systems }, owners, visible, now) {

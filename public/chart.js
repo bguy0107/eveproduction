@@ -24,6 +24,90 @@ function ticks(low, high, count) {
 
 const mean = (list) => (list.length ? list.reduce((a, b) => a + b, 0) / list.length : null);
 
+/** One value over time as a line. points: [{ at, value }], oldest first. days: how far back the axis goes, also when the line is shorter */
+export function valueChart(points, { days, now, format, label }) {
+  const TOP = 12, BOTTOM = 172, TALL = 200, LEFT = 58, RIGHT = 14;
+  const box = document.createElement('div');
+  box.className = 'chart value-chart';
+  const tip = document.createElement('div');
+  tip.className = 'tip';
+  tip.hidden = true;
+  const start = now - days * DAY;
+  const shown = points.filter((p) => p.at >= start - 1000);
+  const text = (at, options) => new Date(at).toLocaleString('en', { timeZone: 'UTC', hourCycle: 'h23', ...options });
+
+  function draw(width) {
+    const x = (at) => LEFT + (at - start) / (now - start) * (width - LEFT - RIGHT);
+    const values = shown.map((p) => p.value);
+    let low = Math.min(...values), high = Math.max(...values);
+    // A line that hardly moves should look like it.
+    const room = Math.max((high - low) * 0.08, Math.abs(high) * 0.005, 1);
+    low = low >= 0 ? Math.max(0, low - room) : low - room;
+    high += room;
+    const y = (v) => TOP + (high - v) / (high - low) * (BOTTOM - TOP);
+    const svg = s('svg', { width, height: TALL, role: 'img', tabindex: 0,
+      'aria-label': `${label}, ${text(start, { dateStyle: 'medium' })} to ${text(now, { dateStyle: 'medium' })}. The same numbers are in the table below.` });
+    for (const v of ticks(low, high, 4)) {
+      svg.append(s('line', { class: 'grid', x1: LEFT, x2: width - RIGHT, y1: y(v), y2: y(v) }), s('text', { x: LEFT - 8, y: y(v) + 4, 'text-anchor': 'end' }, format(v)));
+    }
+    // Whole days for a week, and every 6 hours for a day
+    const step = days > 1 ? DAY : DAY / 4;
+    const every = Math.ceil(64 / ((width - LEFT - RIGHT) / ((now - start) / step)));
+    for (let at = Math.ceil(start / step) * step, i = 0; at <= now; at += step, i++) {
+      const px = x(at);
+      if (i % every || px < LEFT + 14 || px > width - 22) continue;
+      svg.append(s('text', { x: px, y: TALL - 8, 'text-anchor': 'middle' }, text(at, days > 1 ? { month: 'short', day: 'numeric' } : { hour: '2-digit', minute: '2-digit' })));
+    }
+    svg.append(s('path', { class: 'line', d: shown.map((p, i) => `${i ? 'L' : 'M'}${x(p.at).toFixed(1)} ${y(p.value).toFixed(1)}`).join('') }));
+    const last = shown.at(-1);
+    svg.append(s('circle', { class: 'dot', cx: x(last.at), cy: y(last.value), r: 4 }));
+    const cursor = s('line', { class: 'cursor', y1: TOP, y2: BOTTOM, visibility: 'hidden' });
+    const dot = s('circle', { class: 'dot', r: 4, visibility: 'hidden' });
+    svg.append(cursor, dot);
+
+    let at = -1;
+    const show = (i) => {
+      at = i;
+      const p = shown[i], px = x(p.at);
+      for (const [k, v] of [['x1', px], ['x2', px], ['visibility', 'visible']]) cursor.setAttribute(k, v);
+      for (const [k, v] of [['cx', px], ['cy', y(p.value)], ['visibility', 'visible']]) dot.setAttribute(k, v);
+      const value = document.createElement('strong'), when = document.createElement('div');
+      value.textContent = `${format(p.value)} ISK`;
+      when.textContent = text(p.at, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+      tip.replaceChildren(value, when);
+      tip.hidden = false;
+      tip.style.left = `${Math.max(0, Math.min(px + 12 + tip.offsetWidth > width ? px - 12 - tip.offsetWidth : px + 12, width - tip.offsetWidth))}px`;
+    };
+    const hide = () => {
+      at = -1;
+      tip.hidden = true;
+      for (const el of [cursor, dot]) el.setAttribute('visibility', 'hidden');
+    };
+    svg.addEventListener('pointermove', (e) => {
+      const px = e.clientX - svg.getBoundingClientRect().left;
+      let best = 0;
+      shown.forEach((p, i) => { if (Math.abs(x(p.at) - px) < Math.abs(x(shown[best].at) - px)) best = i; });
+      show(best);
+    });
+    svg.addEventListener('pointerleave', hide);
+    svg.addEventListener('blur', hide);
+    svg.addEventListener('keydown', (e) => {
+      const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      show(at < 0 ? shown.length - 1 : Math.max(0, Math.min(shown.length - 1, at + step)));
+    });
+    box.replaceChildren(svg, tip);
+  }
+
+  let last = 0;
+  new ResizeObserver(([entry]) => {
+    const width = Math.floor(entry.contentRect.width);
+    if (width && width !== last) { last = width; draw(width); }
+  }).observe(box);
+  return box;
+}
+
 /** Puts The Forge's sales and Jita's order prices of each day together. */
 function joinDays(forge, jita) {
   const days = new Map(forge.filter((d) => d.volume).map((d) => [d.date, { ...d, sell: null, buy: null }]));

@@ -1,10 +1,12 @@
 import { setMeta, transaction } from './db.js';
-import { JITA_4_4, saveIndustryData, savePrices } from './market.js';
+import { JITA_4_4, loadMarket, saveIndustryData, savePrices } from './market.js';
 import { saveHistory } from './history.js';
-import { storeStaticData } from './sde.js';
+import { loadStaticData, storeStaticData } from './sde.js';
 import { saveAssets } from './sync.js';
 import { saveJobs } from './jobs.js';
 import { saveBook, saveOrders } from './orders.js';
+import { saveWallets } from './wallets.js';
+import { addPoints, assetValue, dropPoints, HOUR, KEPT_FOR_GRAPHS_MS, orderValue, walletValue } from './totals.js';
 import { saveContractBids, saveContractItems, saveContracts } from './contracts.js';
 
 const PILOT = 1;
@@ -161,7 +163,6 @@ export function seedDemoAccount(db) {
     office(REFINERY, only([[16670, 120_000, 3], [36, 250_000, 2]]))), only([[691, -1, 8, 16, AMARR], [24699, -1, 10, 20], [23758, -1, 8, 16], [17322, -1, 10, 20], [46166, -1, 0, 0]]).map(print));
 
   let jobId = 1;
-  const HOUR = 3600_000;
   // The sample's own blueprint ids aren't all the real ones.
   const printFor = db.prepare(`SELECT id FROM blueprint_defs WHERE ? IN (data ->> '$.activities.manufacturing.products[0].typeID',
     data ->> '$.activities.reaction.products[0].typeID')`);
@@ -237,4 +238,22 @@ export function seedDemoAccount(db) {
     [16670, 'sell', 1.04, 90_000, 120_000, 20, [[1, 45_000]], { issued_by: PILOT }],
     [37, 'buy', 1, 1_500_000, 2_000_000, 5, null, { issued_by: PILOT, location_id: FACTORY }],
   ]).map(order));
+
+  saveWallets(db, `char:${PILOT}`, [{ division: 1, balance: 412_800_000 }]);
+  saveWallets(db, `corp:${CORPORATION}`, [2_310_000_000, 640_000_000, 85_500_000, 0, 0, 0, 12_000_000].map((balance, i) => ({ division: i + 1, balance })));
+  // A made-up week that ends at what they have now
+  const now = Date.now(), data = loadStaticData(db), market = loadMarket(db);
+  [`char:${PILOT}`, `corp:${CORPORATION}`].forEach((owner, n) => {
+    const { selling, buying } = orderValue(db, owner, now);
+    dropPoints(db, owner);
+    Object.entries({ assets: assetValue(db, data, market, owner, now), orders: selling + buying, wallet: walletValue(db, owner) }).forEach(([kind, value], k) => {
+      const points = [];
+      for (let h = Math.floor(KEPT_FOR_GRAPHS_MS / HOUR); h > 0; h--) {
+        // Assets drift with prices. Orders and wallets move in steps, when something sells.
+        const x = k ? Math.floor(h / (5 + k + n)) * (5 + k + n) : h;
+        points.push({ at: now - h * HOUR, value: value * (1 - x / 2400 * (k + 1) + 0.012 * (k + 1) * (Math.sin(x / 11 + n + k) - Math.sin(n + k))) });
+      }
+      addPoints(db, owner, kind, points);
+    });
+  });
 }

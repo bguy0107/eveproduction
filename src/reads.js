@@ -1,7 +1,7 @@
 import { sharedRuns } from './patience.js';
 
 /*
- * What jobs, contracts and market orders have in common: all are read every few minutes for each character and corporation, with
+ * What jobs, contracts, market orders and wallets have in common: all are read every few minutes for each character and corporation, with
  * scopes that older logins don't have. A kind is { table, noun, characterScope, corporationScope, role }. Its table
  * notes when each owner was last read, and when that last differed from the time before.
  */
@@ -65,21 +65,23 @@ const readOf = (db, { table }, owner) => db.prepare(`SELECT * FROM ${table} WHER
 /** Changes when what any of these owners have does. */
 export const readsVersion = (db, kind, owners) => owners.map((o) => `${o}@${readOf(db, kind, o)?.changed_at ?? ''}`).join();
 
-/** What stands in the way of seeing everything: logins from before the app read this, expired ones, and refusals. */
-export function readProblems(db, kind, accounts, userId) {
+/** What stands in the way of seeing everything: logins from before the app read this, expired ones, and refusals.
+ * whose: 'corporation' or 'personal' leaves out what only matters for the other. */
+export function readProblems(db, kind, accounts, userId, whose = 'all') {
   const characters = accounts.userCharacters(userId);
-  const corporations = accounts.visibleCorporations(userId);
+  const corporations = whose === 'personal' ? [] : accounts.visibleCorporations(userId);
+  const own = whose !== 'corporation';
   const directorsOf = (id) => db.prepare('SELECT * FROM characters WHERE corporation_id = ? AND is_director = 1').all(id);
   const unread = corporations.filter((c) => !directorsOf(c.id).some((d) => canRead(d, kind.corporationScope)));
 
   const logins = characters.map((c) => ({
-    name: c.name, expired: !c.refresh_token, own: !canRead(c, kind.characterScope),
+    name: c.name, expired: !c.refresh_token, own: own && !canRead(c, kind.characterScope),
     corporation: c.is_director ? unread.find((u) => u.id === c.corporation_id)?.name ?? null : null,
     // A plain login would not replace one that covers the corporation.
     corp: Boolean(c.is_director) || accounts.wantsCorporation(c),
   })).filter((l) => l.own || l.corporation);
   const readable = [
-    ...characters.filter((c) => canRead(c, kind.characterScope)).map((c) => ({ owner: `char:${c.id}`, name: c.name })),
+    ...characters.filter((c) => own && canRead(c, kind.characterScope)).map((c) => ({ owner: `char:${c.id}`, name: c.name })),
     ...corporations.filter((c) => !unread.includes(c)).map((c) => ({ owner: `corp:${c.id}`, name: c.name })),
   ].map((o) => ({ name: o.name, read: readOf(db, kind, o.owner) }));
   return {
