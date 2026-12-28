@@ -8,7 +8,8 @@ each item costs to build, and compares that with current Jita 4-4 prices.
 - **What to build**: profit on every blueprint you own, how many runs your materials already cover, and whether
   it sells enough to be worth building. Compare prices and sales over 1 day
   to 3 years. Only time frames this server has the data for are listed, so longer ones turn up as its history grows.
-- **Active Jobs**: the industry jobs of your characters and corporation that are running, paused or ready to deliver.
+- **Jobs**: the industry jobs of your characters and corporation that are running, paused or ready to deliver. The menu shows
+  how many are ready.
 - **Settings**: each person picks their own price basis, build system, structure, rigs and taxes.
 - **Characters**: add alts, connect corporation assets, and choose which corpmates can see them.
 
@@ -88,10 +89,10 @@ To avoid typing both files each time, add `COMPOSE_FILE=docker-compose.yml:docke
 
 ## Update and back up
 
-**From a version without Active Jobs:** add the scopes `esi-industry.read_character_jobs.v1` and
+**From a version without the Jobs page:** add the scopes `esi-industry.read_character_jobs.v1` and
 `esi-industry.read_corporation_jobs.v1` to your application at https://developers.eveonline.com *before* you update. The
 app asks for them at every sign-in, and EVE refuses a sign-in that asks for scopes the application doesn't have. After
-the update, each character has to sign in once more. The Active Jobs page says which. Until then everything else keeps working.
+the update, each character has to sign in once more. The Jobs page says which. Until then everything else keeps working.
 
 Update with `git pull`, then the same `docker compose` command with `up -d --build`. Your data is in a Docker volume
 and stays. New settings have defaults, so your `.env` keeps working.
@@ -128,7 +129,7 @@ Items nobody is selling in Jita, such as capital ships, use the average price ac
 Every time and date in the app is EVE time (UTC). The banner shows it, next to how long until prices and assets are read
 again. With several characters or corporations, it counts down to the first one. Point at it to see them all.
 
-## Active jobs
+## Jobs
 
 Jobs are read every 5 minutes, which is as often as EVE updates them. A job counts as ready to deliver as soon as its time
 is up. It leaves the list once it is delivered in game and the app has read the jobs again. Corporation jobs are those started

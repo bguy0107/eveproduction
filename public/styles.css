@@ -55,6 +55,10 @@ nav a[aria-current] { color: var(--text); border-color: var(--accent); }
 #menu a { padding: .55rem .75rem; border-bottom: 0; border-left: 2px solid transparent; border-radius: 0 6px 6px 0; }
 #menu a[aria-current] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
 
+.bubble { display: inline-block; min-width: 1.35rem; margin-left: .5rem; padding: 0 .4rem; border-radius: 1rem; background: var(--accent); color: var(--on-accent); font-size: .8rem; font-weight: 650; line-height: 1.35rem; text-align: center; font-variant-numeric: tabular-nums; }
+.bubble[hidden] { display: none; }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
 main { flex: 1; min-width: 0; padding: 1.5rem; max-width: 1360px; margin: 0 auto; }
 .signin { max-width: 34rem; margin: 12vh auto 0; }
 .signin h1 { font-size: 2rem; }

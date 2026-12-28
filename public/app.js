@@ -4,7 +4,7 @@ const main = document.querySelector('#main');
 const header = document.querySelector('#header');
 const menu = document.querySelector('#menu');
 
-const MENU_PAGES = { assets: 'Assets', blueprints: 'What to build', jobs: 'Active Jobs' };
+const MENU_PAGES = { assets: 'Assets', blueprints: 'What to build', jobs: 'Jobs' };
 const BANNER_PAGES = { settings: 'Settings', characters: 'Characters' };
 const PAGES = { ...MENU_PAGES, ...BANNER_PAGES };
 const ITEM_TAB = 'Item Details';
@@ -73,9 +73,12 @@ function showSignIn() {
     h('p', { class: 'quiet small' }, 'You sign in on EVE’s own site. The app can read your assets, blueprints and industry jobs. It can’t change anything in game.')));
 }
 
+/** How many jobs are ready to deliver, next to Jobs in the menu on every page. */
+const readyBubble = h('span', { class: 'bubble', hidden: true });
+
 function drawNavigation(page) {
   const links = (pages) => Object.entries(pages).map(([key, label]) =>
-    h('a', { href: `#${key}`, 'aria-current': key === page && 'page' }, label));
+    h('a', { href: `#${key}`, 'aria-current': key === page && 'page' }, label, key === 'jobs' && readyBubble));
   fill(menu, links(MENU_PAGES));
   fill(header, loadWarning,
     h('div', { class: 'bar' },
@@ -206,6 +209,7 @@ function setClock(m) {
   clock.assets = [...m.characters, ...m.corporations].map((x) => ({ name: x.name, at: at(x.refreshIn) }));
   clock.loads = m.loads.map((l) => ({ kind: l.kind, at: at(l.msLeft) }));
   clock.jobs = at(m.jobsIn);
+  clock.jobsReady = m.jobWaits.map(at);
   clock.latest = dataVersion(m, clock.page);
   clock.askedAt = Date.now();
 }
@@ -277,8 +281,18 @@ function drawWarning() {
   fill(loadTimes, lines.map((line) => h('li', {}, line)));
 }
 
+function drawBubble() {
+  // Counted from when each job ends, so it is right between two reads from EVE too.
+  const ready = clock.jobsReady.filter((t) => t <= Date.now()).length;
+  if (readyBubble.dataset.ready === String(ready)) return;
+  readyBubble.dataset.ready = ready;
+  readyBubble.hidden = !ready;
+  fill(readyBubble, ready > 0 && [whole.format(ready), h('span', { class: 'unseen' }, ' ready to deliver')]);
+}
+
 function drawTimers() {
   drawWarning();
+  drawBubble();
   const [next] = nextAssets();
   eveTimer.value.textContent = eveClock(Date.now() + clock.ahead);
   if (next) assetTimer.value.textContent = countdown(next.at);
@@ -573,7 +587,7 @@ async function showBlueprints() {
 const archiveNote = (a) => a && a.days < a.wanted * 0.95 && h('p', { class: 'small' },
   `Older market history is still loading${a.oldest ? ` and is complete back to ${a.oldest}` : ''}. Longer time frames appear in the list as their data comes in.`);
 
-// ---- Active jobs ----
+// ---- Jobs ----
 
 const ACTIVITIES = {
   manufacturing: 'Manufacturing', reaction: 'Reaction', invention: 'Invention', copying: 'Copying',
@@ -658,7 +672,7 @@ async function showJobs() {
   drawTotal();
 
   fill(main,
-    h('h1', {}, 'Active Jobs'),
+    h('h1', {}, 'Jobs'),
     h('p', { class: 'quiet' }, 'Industry jobs that are running, paused, or done and waiting to be delivered in game.'),
     problems && jobProblems(problems),
     h('div', { class: 'filters' },

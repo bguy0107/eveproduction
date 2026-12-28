@@ -11,7 +11,7 @@ import {
 import { JITA_DAYS, jitaItem } from './jita-history.js';
 import { NotAllowedError } from './accounts.js';
 import { loginScopes } from './sso.js';
-import { jobProblems, jobRows, jobsVersion } from './jobs.js';
+import { jobProblems, jobRows, jobsVersion, jobWaits } from './jobs.js';
 
 const SESSION_COOKIE = 'session';
 const STATE_COOKIE = 'login_state';
@@ -181,6 +181,7 @@ export function createServer({ db, config, sso, accounts, sync, jobs, history, s
       pricesAt: Number(getMeta(db, 'prices_at')) || null,
       pricesIn: schedule.msUntil(PRICE_JOB),
       jobsIn: schedule.msUntil(INDUSTRY_JOB),
+      jobWaits: jobWaits(db, visibleOwners(req.user.id), Date.now()),
       jobsVersion: jobsVersion(db, visibleOwners(req.user.id)),
       loads: progress.current(),
       ready: Boolean(getStaticData()?.types.size && getMeta(db, 'prices_at') && getMeta(db, 'industry_at')),

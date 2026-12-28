@@ -94,6 +94,11 @@ const readOf = (db, owner) => db.prepare('SELECT * FROM job_reads WHERE owner = 
 /** Changes when any of these owners' jobs do. */
 export const jobsVersion = (db, owners) => owners.map((o) => `${o}@${readOf(db, o)?.changed_at ?? ''}`).join();
 
+/** Milliseconds until each of these owners' jobs can be delivered, zero for the ones that already can. Paused ones are left out. */
+export const jobWaits = (db, owners, now) => db.prepare(`SELECT status, ends_at FROM jobs
+  WHERE owner IN (${owners.map(() => '?').join()}) AND status <> 'paused' GROUP BY job_id`).all(...owners)
+  .map((j) => j.status === 'ready' ? 0 : Math.max(0, j.ends_at - now));
+
 /** The jobs of these owners that are running, paused, or waiting to be delivered. */
 export function jobRows(db, { types, recipes, systems }, owners, now) {
   const rows = db.prepare(`SELECT jobs.*, locations.name AS location, character_names.name AS installer FROM jobs

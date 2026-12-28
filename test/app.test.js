@@ -547,7 +547,7 @@ test('pages are told about a slow asset refresh while it runs, with an estimate 
   assert.deepEqual((await pilot.get('/me')).loads, []);
 });
 
-test('active jobs list personal and corporation jobs with their status', async (t) => {
+test('the jobs page lists personal and corporation jobs with their status', async (t) => {
   const { browser } = await startApp(t);
   const director = browser();
   await director.signIn('1-corp');
@@ -563,6 +563,9 @@ test('active jobs list personal and corporation jobs with their status', async (
   assert.deepEqual([byId[12].status, byId[12].activity, byId[12].name], ['paused', 'material', 'Rifter Blueprint']);
   assert.deepEqual(problems, { logins: [], waiting: [], errors: [], reading: [] });
   assert.deepEqual((await director.get('/jobs?owner=char:1')).rows.map((r) => r.id), [1, 2]);
+  // For the count in the menu: one is ready, two will be, and the paused one doesn't count
+  const { jobWaits } = await director.get('/me');
+  assert.deepEqual([jobWaits.length, jobWaits.filter((ms) => ms === 0).length], [3, 1]);
 });
 
 test('corporation jobs are only for directors and people they approve', async (t) => {
