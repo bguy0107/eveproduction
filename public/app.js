@@ -941,6 +941,7 @@ function historySection(typeId, units) {
     const chart = h('div');
     const full = PERIODS.filter(([d]) => [...periods, ...jita.periods].some((p) => p.period === Number(d) && p.days >= d * 0.95));
     const charted = full.length ? full : PERIODS.slice(0, 1);
+    const [first] = charted.findLast(([d]) => d <= 7) ?? charted[0];
     const drawChart = (range) => fill(chart, historyChart(days, jita.days, lastDay, Number(range), isk, count));
     const month = periods.find((p) => p.period === 30);
     const week = periods.find((p) => p.period === 7);
@@ -959,7 +960,7 @@ function historySection(typeId, units) {
     const jitaPeriods = reached.length ? reached : jita.periods.slice(0, 1);
 
     fill(section,
-      h('div', { class: 'top' }, h('h2', {}, 'Price and sales over time'), select('Period to chart', charted, charted.at(-1)[0] < 90 ? charted.at(-1)[0] : '90', drawChart)),
+      h('div', { class: 'top' }, h('h2', {}, 'Price and sales over time'), select('Period to chart', charted, first, drawChart)),
       h('p', { class: 'quiet small' }, 'Jita lines are what orders asked and offered in Jita IV-4 at the end of each day. The Forge figures are real sales across the whole region.'),
       chart,
       h('details', {}, h('summary', {}, 'Show every day as a table'), grid(
@@ -992,7 +993,7 @@ function historySection(typeId, units) {
           isk(p.lowest), isk(p.highest), perDay(p.dailyVolume)])),
         h('p', { class: 'quiet small' }, 'From 30 days up, the price change compares the last 7 days with the average for that period.'),
       ] : h('p', { class: 'quiet small' }, 'No trades on record in The Forge.'));
-    drawChart(Math.min(90, charted.at(-1)[0]));
+    drawChart(first);
   }).catch((err) => { if (me) fill(section, title(), h('p', { class: 'bad small' }, err.message)); })
     .finally(() => { if (section.isConnected) returnToPlace(); });
   return section;
