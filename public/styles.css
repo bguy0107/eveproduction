@@ -76,7 +76,7 @@ input[type=checkbox] { accent-color: var(--accent); width: 1.05rem; height: 1.05
 .filters { display: flex; flex-wrap: wrap; gap: .6rem; margin: 1rem 0; align-items: center; }
 .filters input[type=search] { flex: 1 1 14rem; }
 .filters select { max-width: 20rem; }
-.filters .percent { width: 6.5rem; }
+.filters .limit { width: 6.5rem; }
 .check { display: inline-flex; gap: .5rem; align-items: center; }
 
 .scroll { overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }

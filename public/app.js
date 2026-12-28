@@ -853,7 +853,8 @@ const archiveNote = (a) => a && a.days < a.wanted * 0.95 && h('p', { class: 'sma
 
 // ---- Margin Finder ----
 
-const marginFilter = { text: '', min: '15', max: '100', sales: '10', period: '30' };
+// dayProfit is in millions of ISK
+const marginFilter = { text: '', min: '15', max: '100', dayProfit: '10', sales: '10', period: '30' };
 const marginSort = { key: 'margin', down: true };
 /** A buy order of 0.01 ISK makes for a margin of billions of percent, which nobody needs every digit of. */
 const marginText = (n) => n >= 1e6 ? `+${short.format(n)}%` : n >= 1000 ? `+${whole.format(n)}%` : percent(n);
@@ -895,7 +896,8 @@ async function showMargins() {
     const text = marginFilter.text.toLowerCase();
     const min = marginFilter.min === '' ? -Infinity : Number(marginFilter.min);
     const max = marginFilter.max === '' ? Infinity : Number(marginFilter.max);
-    return rows.filter((r) => r.margin >= min && r.margin <= max && r.dailyVolume >= Number(marginFilter.sales) &&
+    const least = marginFilter.dayProfit === '' ? -Infinity : Number(marginFilter.dayProfit) * 1e6;
+    return rows.filter((r) => r.margin >= min && r.margin <= max && dayProfit(r) >= least && r.dailyVolume >= Number(marginFilter.sales) &&
       `${r.name} ${r.group}`.toLowerCase().includes(text));
   };
   // An item someone is already buying is no find.
@@ -910,7 +912,7 @@ async function showMargins() {
       buying > 0 && h('span', { class: 'quiet' }, `, leaving out ${whole.format(buying)} you already have a buy order for`));
   };
   const refilter = () => { grid.filter(matches()); drawTotal(); };
-  const limit = (key, label) => h('input', { type: 'number', step: 'any', class: 'percent', placeholder: 'Any', 'aria-label': `${label} margin in percent`, value: marginFilter[key],
+  const limit = (key, label) => h('input', { type: 'number', step: 'any', class: 'limit', placeholder: 'Any', 'aria-label': label, value: marginFilter[key],
     oninput: (e) => { marginFilter[key] = e.target.value; refilter(); } });
   drawTotal();
 
@@ -920,14 +922,15 @@ async function showMargins() {
     h('div', { class: 'filters' },
       h('input', { type: 'search', placeholder: 'Search items', 'aria-label': 'Search items', value: marginFilter.text,
         oninput: (e) => { marginFilter.text = e.target.value; refilter(); } }),
-      h('div', { class: 'check', role: 'group', 'aria-label': 'Margin' }, 'Margin from', limit('min', 'Minimum'), 'to', limit('max', 'Maximum'), '%'),
+      h('div', { class: 'check', role: 'group', 'aria-label': 'Margin' }, 'Margin from', limit('min', 'Minimum margin in percent'), 'to', limit('max', 'Maximum margin in percent'), '%'),
+      h('div', { class: 'check' }, 'Profit per day from', limit('dayProfit', 'Minimum profit per day in millions of ISK'), 'million ISK'),
       select('Sold per day', SALES_CHOICES, marginFilter.sales, (v) => { marginFilter.sales = v; refilter(); }),
       periodSelect('Sales period', data, (v) => { marginFilter.period = v; show(); }),
       gameCharacterSelect()),
     total, grid.box, archiveNote(data.archive),
     h('p', { class: 'quiet small' }, `After a ${data.brokerFee}% broker fee on both orders and ${data.salesTax}% sales tax on the sale. Jita prices from ${time(me.pricesAt)}. `, h('a', { href: '#settings' }, 'Change fees')),
     h('p', { class: 'quiet small' }, h('span', { class: 'sign' }), ' Building this item costs less than the highest buy order, with your build settings. Point at the sign for the numbers.'),
-    h('p', { class: 'quiet small' }, 'Very high margins usually come from a buy order far below what the item is worth, such as 0.01 ISK, or from a lone sell order far above it. The maximum margin hides them. Items with an open buy order on the Market Orders page, at any station, aren’t listed. To see everything, empty both margin fields and pick Sells 1+ a day. Price and profit per day count everything sold across The Forge, so your own share will be smaller. Blueprints aren’t listed, because the app keeps no sales history for them.'));
+    h('p', { class: 'quiet small' }, 'Very high margins usually come from a buy order far below what the item is worth, such as 0.01 ISK, or from a lone sell order far above it. The maximum margin hides them. Items with an open buy order on the Market Orders page, at any station, aren’t listed. To see everything, empty the margin and profit fields and pick Sells 1+ a day. Price and profit per day count everything sold across The Forge, so your own share will be smaller. Blueprints aren’t listed, because the app keeps no sales history for them.'));
 }
 
 // ---- Jobs ----
