@@ -14,6 +14,7 @@
   --jita-buy: light-dark(#1b5fa8, #7a8cf0);
   --warn: light-dark(#8a5a00, #f2c14e);
   --bad: light-dark(#ac2a2a, #f29b95);
+  --good: light-dark(#1a7a3c, #7ed69a);
   font: 15px/1.5 system-ui, "Segoe UI", sans-serif;
 }
 * { box-sizing: border-box; }
@@ -24,6 +25,7 @@ h2 { font-size: 1.1rem; margin: 0 0 .75rem; }
 a { color: var(--accent); }
 .quiet { color: var(--quiet); }
 .bad { color: var(--bad); }
+.good { color: var(--good); }
 .small { font-size: .87rem; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
@@ -130,7 +132,7 @@ td progress { display: block; width: 8rem; height: .35rem; margin-top: .3rem; ac
 .name h1 { margin: 0; }
 .moves { color: var(--quiet); font-variant-numeric: tabular-nums; }
 .moves strong { font-weight: 600; }
-.moves strong:not(.bad) { color: var(--text); }
+.moves strong:not(.good, .bad) { color: var(--text); }
 .breakdown { max-width: 48rem; margin: 1.25rem 0; }
 .breakdown .sums { max-width: none; margin: .35rem 0 0; }
 .breakdown .sums + details { margin-top: .35rem; }

@@ -1002,7 +1002,7 @@ function blueprintList(prints) {
 const priceMoves = (changes) => changes.map(({ period, changePct }) => h('span', {
   title: changePct === null ? 'No dependable Jita sell price for now or for back then'
     : `Lowest sell price in Jita IV-4 now, against ${periodName(period)} ago`,
-}, `${periodName(period)} `, h('strong', { class: changePct < 0 && 'bad' }, percent(changePct))));
+}, `${periodName(period)} `, h('strong', { class: changePct > 0 ? 'good' : changePct < 0 && 'bad' }, percent(changePct))));
 
 async function showItem(typeId, asked) {
   // A link from a corpmate may name a character or corporation that this person can't see.
