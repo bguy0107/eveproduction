@@ -15,7 +15,7 @@ import { loadStaticData } from '../src/sde.js';
 import { seedSampleMarket } from '../src/demo.js';
 import { createJobSync } from '../src/jobs.js';
 import { createContractSync } from '../src/contracts.js';
-import { compareOrder, createOrderSync, leaveOutCovered } from '../src/orders.js';
+import { compareOrder, createOrderSync, leaveOutCovered, quietWait } from '../src/orders.js';
 import { balancesAt, createWalletSync } from '../src/wallets.js';
 import { addPoints, overTime, recordTotals } from '../src/totals.js';
 import { createCourier } from '../src/courier.js';
@@ -988,6 +988,53 @@ test('market orders are read again as soon as EVE may have something newer, and 
   db.exec('UPDATE market_books SET due_at = 1 WHERE type_id = 587');
   await orders.sync();
   assert.deepEqual(asked, ['/markets/10000002/orders']); // one item, and not the list of own orders
+});
+
+test('items whose status stays the same are checked less often, until something changes or someone looks', async (t) => {
+  assert.deepEqual([0, 1, 2, 3, 4, 5, 6, 60].map((n) => quietWait(n) / 60_000), [5, 5, 5, 10, 20, 40, 60, 60]);
+  let undercut = false, repriced = false;
+  const asked = [];
+  const { db, orders, browser } = await startApp(t, {}, async (path, init) => {
+    const url = new URL(path), res = await fakeEve(path, init);
+    const rifters = url.searchParams.get('type_id') === '587' && res.ok;
+    if (rifters) asked.push(url.pathname);
+    const own = url.pathname === '/characters/1/orders';
+    if (!rifters && !own) return res;
+    const list = (await res.json()).filter((o) => o.order_id !== 35); // which would undercut it from the start
+    if (rifters && undercut) list.push({ order_id: 99, price: 5, location_id: STATION, is_buy_order: false, volume_remain: 1 });
+    if (own && repriced) list.find((o) => o.order_id === 31).price = 4;
+    return new Response(JSON.stringify(list));
+  });
+  const pilot = browser();
+  await pilot.signIn('1-basic');
+  const minutes = () => Math.round(db.prepare('SELECT (due_at - read_at) / 60000.0 AS m FROM market_books WHERE type_id = 587').get().m);
+  const check = async () => {
+    db.exec('UPDATE market_books SET due_at = 1 WHERE type_id = 587');
+    await orders.sync();
+    return minutes();
+  };
+  const waits = [minutes()];
+  for (let i = 0; i < 7; i++) waits.push(await check());
+  assert.deepEqual(waits, [5, 5, 5, 10, 20, 40, 60, 60]);
+  undercut = true;
+  assert.equal(await check(), 5);
+  for (let i = 0; i < 3; i++) await check();
+  assert.equal(minutes(), 10);
+
+  // Opening the page looks again, but not at what was just read
+  asked.length = 0;
+  await pilot.get('/orders?opened=1');
+  assert.equal(asked.length, 0);
+  db.exec('UPDATE market_books SET read_at = read_at - 360000');
+  await pilot.get('/orders');
+  assert.equal(asked.length, 0);
+  await pilot.get('/orders?opened=1');
+  assert.equal(asked.length, 1);
+  assert.equal(minutes(), 20); // still quiet
+
+  repriced = true;
+  await orders.sync(1); // reads the list of own orders now
+  assert.equal(minutes(), 5);
 });
 
 test('with several orders for one item, the best one covers the others of its kind at that station', () => {

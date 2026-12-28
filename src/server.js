@@ -21,9 +21,13 @@ import { comparedOrders, orderRows, ORDERS } from './orders.js';
 import { WALLETS } from './wallets.js';
 import { dashboard, HOUR } from './totals.js';
 import { readProblems, readsVersion } from './reads.js';
+import { atMost } from './patience.js';
 import { sha256 } from './secrets.js';
 import { CourierError } from './courier.js';
 import { hangarCounts, hangarsUnread, structuresToShip } from './shipping.js';
+
+// How long opening Market Orders may wait for fresher prices. Later ones show up by themselves.
+const OPENING_PATIENCE_MS = 2500;
 
 const SESSION_COOKIE = 'session';
 const STATE_COOKIE = 'login_state';
@@ -304,7 +308,11 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     });
   });
 
-  api.get('/orders', (req, res) => {
+  api.get('/orders', async (req, res) => {
+    // Items that haven't changed for a while are checked less often, so someone who opens the page may need fresher prices.
+    if (req.query.opened && !config.demo) {
+      await atMost(OPENING_PATIENCE_MS, orders.opened(req.user.id).catch((err) => console.error(`Comparing market orders failed: ${err.message}`)));
+    }
     res.json({
       rows: orderRows(db, staticData(), ownersFor(req), visibleOwners(req.user.id), Date.now()),
       problems: config.demo ? null : readProblems(db, ORDERS, accounts, req.user.id),

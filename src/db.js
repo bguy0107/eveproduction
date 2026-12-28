@@ -125,7 +125,9 @@ CREATE TABLE IF NOT EXISTS order_reads (owner TEXT PRIMARY KEY, read_at INTEGER,
 CREATE TABLE IF NOT EXISTS market_books (
   location_id INTEGER NOT NULL, type_id INTEGER NOT NULL, read_at INTEGER NOT NULL, orders TEXT,
   -- When EVE may have something newer
-  due_at INTEGER, PRIMARY KEY (location_id, type_id));
+  due_at INTEGER,
+  -- How people's orders there compared, and how many checks in a row found the same
+  status TEXT, quiet INTEGER, PRIMARY KEY (location_id, type_id));
 
 -- Their wallets. A corporation has 7 divisions, a character only 1.
 CREATE TABLE IF NOT EXISTS wallets (
@@ -168,7 +170,8 @@ export function openDb(file) {
   const added = [['characters', 'roles_checked_at', 'INTEGER'], ['history_files', 'all_items', 'INTEGER NOT NULL DEFAULT 0'],
     ['types', 'volume', 'REAL'], ['blueprints', 'root_location_id', 'INTEGER'],
     ['blueprints', 'container_id', 'INTEGER'], ['blueprints', 'container_type_id', 'INTEGER'], ['blueprints', 'container_name', 'TEXT'],
-    ['assets', 'hangar', 'INTEGER'], ['assets', 'assembled', 'INTEGER'], ['market_books', 'due_at', 'INTEGER']];
+    ['assets', 'hangar', 'INTEGER'], ['assets', 'assembled', 'INTEGER'], ['market_books', 'due_at', 'INTEGER'],
+    ['market_books', 'status', 'TEXT'], ['market_books', 'quiet', 'INTEGER']];
   for (const [table, column, type] of added) {
     const columns = db.prepare('SELECT name FROM pragma_table_info(?)').all(table).map((c) => c.name);
     if (columns.includes(column)) continue;

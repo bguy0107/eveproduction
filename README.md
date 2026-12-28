@@ -227,7 +227,7 @@ can see corporation contracts who can see its assets.
 
 ## Market Orders
 
-Each order is compared with everyone else's orders for the same item at the same station, every 5 minutes.
+Each order is compared with everyone else's orders for the same item at the same station.
 
 - **Your own orders** don't compete with each other. That covers every character and corporation you can see in the app.
 - **Several orders for one item** at the same station: only your lowest sell order is listed, and only your highest buy order, whether
@@ -237,10 +237,12 @@ Each order is compared with everyone else's orders for the same item at the same
 - **Buy orders with a minimum amount** higher than yours don't count, because they don't take smaller sales.
 - **Player structures** only show their market to characters who can use it, which is what `esi-markets.structure_markets.v1` is for. If EVE
   refuses, the order says "Can't compare", and the app tries again after an hour.
-- **How fresh it is:** EVE keeps giving the same prices for 5 minutes and says when that ends. Once a
-  minute, the app reads the items for which it has ended, so the page changes at most once a minute, and prices can be 5 to 6 minutes behind the game. The list of your own orders works the same way, but for 20 minutes, so
-  a new order can take that long to show. One that sold out or was cancelled leaves the page within minutes, even
-  while EVE still has it in your list.
+- **How often it checks:** an item is checked every 5 minutes, which is as often as EVE updates prices. Once its status (best, tied, or
+  beaten) has stayed the same for more than 2 checks, the wait doubles with every check, up to an hour. A new status, a new order, or
+  another price on yours brings it back to 5 minutes. So after a quiet spell, an undercut can take up to an hour to show. Opening the
+  page checks everything older than 5 minutes right away.
+- **Your own orders:** EVE updates that list every 20 minutes, so a new order can take that long to show. One that sold out or was
+  cancelled leaves the page at the item's next check, or when EVE drops it from the list.
 
 EVE shows a corporation's orders to characters with the Accountant, Trader or Director role, and the app asks with a director's
 login. The same people can see them who can see the corporation's assets.

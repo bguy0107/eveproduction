@@ -17,7 +17,10 @@ const USUAL_WAIT_MS = 5 * MINUTE;
 const nextRead = (freshFor) => Date.now() + (freshFor || USUAL_WAIT_MS) + 1000;
 const REFUSED_RETRY_MS = 60 * MINUTE;
 // Older prices than this say too little about who is the cheapest now.
-const STALE_MS = 60 * MINUTE;
+const STALE_MS = 120 * MINUTE;
+// After this many checks in a row with the same result, an item is checked less and less often.
+const QUIET_CHECKS = 2;
+const LONGEST_WAIT_MS = 60 * MINUTE;
 // EVE allows 12,000 tokens in 15 minutes for region markets, 2 for each answer. The Jita prices need some of those too.
 const WINDOW_MS = 15 * MINUTE;
 const ITEMS_PER_WINDOW = 2400;
@@ -36,7 +39,7 @@ export function dropOrders(db, owner) {
   dropUnusedBooks(db);
 }
 
-/** Replaces an owner's open orders. */
+/** Replaces an owner's open orders. New ones and those with another price are compared again right away. */
 export function saveOrders(db, owner, orders) {
   const rows = new Map(orders.map((o) => [o.order_id, JSON.stringify(o, FIELDS)]));
   transaction(db, () => {
@@ -47,15 +50,41 @@ export function saveOrders(db, owner, orders) {
       const add = db.prepare('INSERT INTO market_orders VALUES (?, ?, ?)');
       for (const [id, data] of rows) add.run(owner, id, data);
       dropUnusedBooks(db);
+      const old = new Map(before.map((r) => [r.order_id, JSON.parse(r.data)]));
+      const checkNow = db.prepare('UPDATE market_books SET due_at = 0, status = NULL, quiet = 0 WHERE location_id = ? AND type_id = ?');
+      for (const o of orders) if (old.get(o.order_id)?.price !== o.price) checkNow.run(o.location_id, o.type_id);
     }
     noteRead(db, ORDERS, owner, !same);
   });
 }
 
-/** Saves every order for an item at one place. orders: null when EVE won't show that market, dueAt: when to read it again */
+/** An order from EVE, in this app's words. */
+function describeOrder(o) {
+  const issuedAt = Date.parse(o.issued);
+  return { id: o.order_id, typeId: o.type_id, buy: Boolean(o.is_buy_order), forCorporation: Boolean(o.is_corporation),
+    issuerId: o.issued_by ?? null, price: o.price, left: o.volume_remain, total: o.volume_total, min: o.min_volume ?? 1, range: o.range,
+    locationId: o.location_id, issuedAt, expiresAt: issuedAt + o.duration * 86_400_000 };
+}
+
+/** How long to leave an item alone after this many checks in a row without a change: 5 minutes at first, then twice as long each time, up to an hour. */
+export const quietWait = (quiet) => Math.min(LONGEST_WAIT_MS, USUAL_WAIT_MS * 2 ** Math.max(0, quiet - QUIET_CHECKS));
+
+/**
+ * Saves every order for an item at one place, and decides when to look again.
+ * orders: null when EVE won't show that market, dueAt: when EVE may have something newer
+ */
 export function saveBook(db, locationId, typeId, orders, { at = Date.now(), dueAt = at + USUAL_WAIT_MS } = {}) {
-  const book = orders?.map((o) => ({ id: o.order_id, buy: Boolean(o.is_buy_order), price: o.price, left: o.volume_remain, min: o.min_volume ?? 1 }));
-  db.prepare('INSERT OR REPLACE INTO market_books VALUES (?, ?, ?, ?, ?)').run(locationId, typeId, at, book ? JSON.stringify(book) : null, dueAt);
+  const book = orders?.map((o) => ({ id: o.order_id, buy: Boolean(o.is_buy_order), price: o.price, left: o.volume_remain, min: o.min_volume ?? 1 })) ?? null;
+  // Each order against all others, whoever's they are, because people see different ones as their own.
+  const status = db.prepare(`SELECT DISTINCT order_id, data FROM market_orders WHERE data ->> '$.location_id' = ? AND data ->> '$.type_id' = ? ORDER BY order_id`)
+    .all(locationId, typeId).map((r) => {
+      const order = describeOrder(JSON.parse(r.data));
+      return `${order.id} ${compareOrder(order, { read_at: at, orders: book }, new Set([order.id]), at).state}`;
+    }).filter((s) => !s.endsWith('gone')).join();
+  const before = db.prepare('SELECT status, quiet FROM market_books WHERE location_id = ? AND type_id = ?').get(locationId, typeId);
+  const quiet = before?.status === status ? before.quiet + 1 : 0;
+  db.prepare('INSERT OR REPLACE INTO market_books VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .run(locationId, typeId, at, book && JSON.stringify(book), quiet > QUIET_CHECKS ? Math.max(dueAt, at + quietWait(quiet)) : dueAt, status, quiet);
 }
 
 /** Reads open market orders from EVE, then every other order for the same items at the same places. */
@@ -80,15 +109,17 @@ export function createOrderSync({ db, esi, accounts, names, log = console.log })
     saveOrders(db, owner, data);
   } });
 
-  /** The items and places whose prices are due, the ones waiting longest first. */
+  const ownersOf = (userId) => [...accounts.userCharacters(userId).map((c) => `char:${c.id}`), ...accounts.visibleCorporations(userId).map((c) => `corp:${c.id}`)];
+
+  /** The items and places whose prices are due, the ones waiting longest first. A structure's are due together, because it is read as a whole. */
   function dueBooks(userId) {
     const now = Date.now();
-    const owners = userId === null ? null : [...accounts.userCharacters(userId).map((c) => `char:${c.id}`),
-      ...accounts.visibleCorporations(userId).map((c) => `corp:${c.id}`)];
+    const owners = userId === null ? null : ownersOf(userId);
     return db.prepare(`SELECT data ->> '$.location_id' AS location, data ->> '$.type_id' AS type, data ->> '$.region_id' AS region,
         json_group_array(DISTINCT owner) AS owners, coalesce(due_at, 0) AS dueAt
       FROM market_orders LEFT JOIN market_books ON location_id = data ->> '$.location_id' AND type_id = data ->> '$.type_id'
-      ${owners ? `WHERE owner IN (${marks(owners)})` : ''} GROUP BY location, type HAVING dueAt <= ? ORDER BY dueAt`).all(...owners ?? [], now)
+      ${owners ? `WHERE owner IN (${marks(owners)})` : ''} GROUP BY location, type ORDER BY dueAt`).all(...owners ?? [])
+      .filter((b, i, all) => b.dueAt <= now || (b.location >= FIRST_STRUCTURE_ID && all.some((a) => a.location === b.location && a.dueAt <= now)))
       .map((b) => ({ ...b, owners: JSON.parse(b.owners) }));
   }
 
@@ -147,17 +178,32 @@ export function createOrderSync({ db, esi, accounts, names, log = console.log })
     save(null, Date.now() + REFUSED_RETRY_MS);
   }
 
-  /** Asks only for what EVE may have something newer about, so this can run often. */
-  return { async sync(userId = null) {
-    // Someone who signs in again or asks for updates doesn't have to wait after an earlier refusal.
-    if (userId !== null) for (const { id } of accounts.userCharacters(userId)) for (const key of listDue.keys()) if (key.endsWith(`/${id}`)) listDue.delete(key);
-    await readLists(userId);
+  async function compareAll(userId) {
     if (pausedUntil > Date.now()) return;
     const books = dueBooks(userId);
     await readStations(books.filter((b) => b.location < FIRST_STRUCTURE_ID));
     for (const [location, there] of Map.groupBy(books.filter((b) => b.location >= FIRST_STRUCTURE_ID), (b) => b.location)) {
       await readStructure(location, there);
     }
+  }
+
+  /** Makes quiet items due again for someone who is looking. Says whether there were any. */
+  function wake(userId) {
+    const owners = ownersOf(userId);
+    return db.prepare(`UPDATE market_books SET due_at = 0 WHERE due_at > ? AND read_at < ? AND orders IS NOT NULL AND (location_id, type_id) IN
+      (SELECT data ->> '$.location_id', data ->> '$.type_id' FROM market_orders WHERE owner IN (${marks(owners)}))`)
+      .run(Date.now(), Date.now() - USUAL_WAIT_MS, ...owners).changes > 0;
+  }
+
+  /** sync asks only for what is due, so it can run often. opened is for when someone opens the page: they shouldn't look at old prices. */
+  return { async opened(userId) {
+    if (wake(userId)) await compareAll(userId);
+  }, async sync(userId = null) {
+    // Someone who signs in again or asks for updates doesn't have to wait after an earlier refusal.
+    if (userId !== null) for (const { id } of accounts.userCharacters(userId)) for (const key of listDue.keys()) if (key.endsWith(`/${id}`)) listDue.delete(key);
+    await readLists(userId);
+    if (userId !== null) wake(userId);
+    await compareAll(userId);
   } };
 }
 
@@ -215,12 +261,8 @@ export function openOrders(db, owners, visible, now) {
   const rows = db.prepare(`SELECT * FROM market_orders WHERE owner IN (${marks(owners)}) ORDER BY owner`).all(...owners);
   // An order placed for a corporation can be in the lists of both, and is the corporation's.
   return [...new Map(rows.map((r) => [r.order_id, r])).values()].map((r) => {
-    const o = JSON.parse(r.data);
-    const issuedAt = Date.parse(o.issued);
-    const order = { id: o.order_id, owner: r.owner, typeId: o.type_id, buy: Boolean(o.is_buy_order), forCorporation: Boolean(o.is_corporation),
-      issuerId: o.issued_by ?? null, price: o.price, left: o.volume_remain, total: o.volume_total, min: o.min_volume ?? 1, range: o.range,
-      locationId: o.location_id, issuedAt, expiresAt: issuedAt + o.duration * 86_400_000 };
-    return { ...order, ...compareOrder(order, bookOf(o.location_id, o.type_id), mine, now) };
+    const order = { owner: r.owner, ...describeOrder(JSON.parse(r.data)) };
+    return { ...order, ...compareOrder(order, bookOf(order.locationId, order.typeId), mine, now) };
   }).filter((o) => o.expiresAt > now && o.state !== 'gone'); // EVE can go on listing those for 20 minutes
 }
 
