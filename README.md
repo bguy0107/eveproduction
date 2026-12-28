@@ -54,7 +54,7 @@ docker compose logs -f app
 ```
 
 The first start downloads EVE's item data and Jita prices, which takes a few minutes. Older market history then loads in
-the background for [1 to 2 hours](#the-first-load-takes-a-while), and 2 and 3 year figures are missing until then. Sign in first yourself: unless you set
+the background for [about 2 hours](#the-first-load-takes-a-while), and 2 and 3 year figures are missing until then. Sign in first yourself: unless you set
 `ALLOWED_CORPORATION_IDS`, the first person to sign in decides which corporation can use the app.
 
 **5. Connect corporation assets.** On the Characters page, choose "Connect corporation assets" and sign in with a
@@ -143,7 +143,7 @@ sold.
 
 ### The first load takes a while
 
-After the first start, the app reads about 1,120 daily files from EVE Ref, newest first. Expect **1 to 2 hours** on a
+After the first start, the app reads about 1,120 daily files from EVE Ref, newest first. Expect **about 2 hours** on a
 small VM, a 600 MB download, and roughly 450 MB on disk. You can use the app meanwhile, but until the load gets far
 enough back:
 
@@ -153,7 +153,8 @@ enough back:
   aren't there yet. The total at the top leaves those items out and says how many. Items that can't be built, such as gas
   and faction modules, are affected most after updating from an early version, which didn't keep older prices for them.
 
-The 2 year figures need about 760 days loaded, and the 3 year ones need the full load. Pages say how far back it has got,
+The 2 year figures need about 760 days loaded, which took about 75 minutes on one VM, and the 3 year ones need the full
+load. It slows down along the way: there, the first 100 days took 6 minutes and the ninth 100 took 13. Pages say how far back it has got,
 and so does the log, every 100 days:
 
 ```
