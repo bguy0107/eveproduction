@@ -832,11 +832,11 @@ async function showBlueprints() {
         : h('div', { class: 'quiet', title: 'Neither the market nor a public contract sells this blueprint right now. If you find a copy, building only pays when the copy costs less than this for each item it makes.' },
           'Depends on the copy', h('small', {}, `if under ${isk(r.profit)} each`)) },
     { key: 'margin', label: 'Margin', help: 'Profit as a share of build cost', value: (r) => needsCopy(r) ? null : r.margin,
-      cell: (r) => needsCopy(r) ? '–' : h('span', { class: r.margin < 0 ? 'bad' : '' }, percent(r.margin)) },
+      cell: (r) => needsCopy(r) ? '–' : h('span', { class: r.margin < 0 ? 'bad' : r.margin > 0 ? 'good' : '' }, percent(r.margin)) },
     { key: 'sales', label: 'Sold per day', help: period === 1 ? 'On the latest day EVE has published, across The Forge region' : `Average over ${periodName(period)}, across The Forge region`, value: (r) => r.dailyVolume,
       cell: (r) => perDay(r.dailyVolume) },
     { key: 'change', label: `Price vs ${comparedWith(period)}`, help: `${period <= 7 ? lastPeriod(period) : 'Last 7 days'} against ${comparedWith(period)}`, value: (r) => r.changePct,
-      cell: (r) => h('span', { title: `Average ${isk(r.periodAverage)}` }, percent(r.changePct)) },
+      cell: (r) => h('span', { class: r.changePct < 0 ? 'bad' : r.changePct > 0 ? 'good' : '', title: `Average ${isk(r.periodAverage)}` }, percent(r.changePct)) },
   ];
   const matches = () => data.rows.filter((r) => (!printFilter.ready || r.buildableRuns > 0) &&
     (!printFilter.source || source(r) === printFilter.source) &&
