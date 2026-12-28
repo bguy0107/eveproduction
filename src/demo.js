@@ -87,7 +87,7 @@ export function seedSampleMarket(db) {
     const days = Array.from({ length: 1095 }, (_, i) => {
       const average = sell * (0.95 + 0.08 * Math.sin(i / 40 + n));
       return { date: new Date(now - (1097 - i) * 86_400_000).toISOString().slice(0, 10), average,
-        highest: average * 1.04, lowest: average * 0.95, volume: Math.round(1e9 / sell ** 1.2 * (1.2 + Math.sin(i * 1.7))) };
+        highest: average * 1.04, lowest: average * 0.95, volume: Math.round(2e9 / sell ** 1.2 * (1.2 + Math.sin(i * 1.7))) };
     });
     saveHistory(db, id, days, now, Number.MAX_SAFE_INTEGER);
   });
