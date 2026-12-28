@@ -582,7 +582,14 @@ function historySection(typeId, units) {
     const week = periods.find((p) => p.period === 7);
     // How long one job's output would last if you were the only seller
     const wait = units && month.dailyVolume ? Math.ceil(units / month.dailyVolume) : null;
-    fill(section, title(),
+    fill(section,
+      h('div', { class: 'top' }, h('h2', {}, 'Price and sales over time'), select('Period to chart', charted, charted.at(-1)[0] < 90 ? charted.at(-1)[0] : '90', drawChart)),
+      h('p', { class: 'quiet small' }, 'The line is the average price in ISK in The Forge. The shaded area runs from the lowest to the highest sale.'),
+      chart,
+      h('details', {}, h('summary', {}, 'Show every day as a table'), h('div', { class: 'scroll tall' }, h('table', {},
+        h('thead', {}, h('tr', {}, ['Day', 'Average', 'Lowest', 'Highest', 'Sold'].map((t) => h('th', { scope: 'col' }, t)))),
+        h('tbody', {}, [...days].reverse().map((d) => h('tr', {}, h('td', {}, d.date), [d.average, d.lowest, d.highest].map((n) => h('td', {}, isk(n))), h('td', {}, whole.format(d.volume)))))))),
+      title(),
       h('p', { class: 'small' }, wait
         ? `One job makes ${whole.format(units)}. Everyone together sells that many in ${wait === 1 ? 'a day or less' : `about ${whole.format(wait)} days`}. `
         : !month.dailyVolume && 'No sales in the last 30 days. ',
@@ -593,13 +600,7 @@ function historySection(typeId, units) {
         h('tbody', {}, periods.map((p) => h('tr', {},
           h('td', {}, lastPeriod(p.period), p.days < p.period * 0.95 && h('div', { class: 'quiet small' }, `Only ${p.days} days on record`)),
           h('td', {}, isk(p.average)), h('td', {}, percent(p.changePct), p.changePct !== null && h('div', { class: 'quiet small' }, `vs ${comparedWith(p.period)}`)), h('td', {}, isk(p.lowest)), h('td', {}, isk(p.highest)), h('td', {}, perDay(p.dailyVolume))))))),
-      h('p', { class: 'quiet small' }, 'From 30 days up, the price change compares the last 7 days with the average for that period.'),
-      h('div', { class: 'top' }, h('h3', {}, 'Price and sales over time'), select('Period to chart', charted, charted.at(-1)[0] < 90 ? charted.at(-1)[0] : '90', drawChart)),
-      h('p', { class: 'quiet small' }, 'The line is the average price in ISK. The shaded area runs from the lowest to the highest sale.'),
-      chart,
-      h('details', {}, h('summary', {}, 'Show every day as a table'), h('div', { class: 'scroll tall' }, h('table', {},
-        h('thead', {}, h('tr', {}, ['Day', 'Average', 'Lowest', 'Highest', 'Sold'].map((t) => h('th', { scope: 'col' }, t)))),
-        h('tbody', {}, [...days].reverse().map((d) => h('tr', {}, h('td', {}, d.date), [d.average, d.lowest, d.highest].map((n) => h('td', {}, isk(n))), h('td', {}, whole.format(d.volume)))))))));
+      h('p', { class: 'quiet small' }, 'From 30 days up, the price change compares the last 7 days with the average for that period.'));
     drawChart(Math.min(90, charted.at(-1)[0]));
   }).catch((err) => { if (me) fill(section, title(), h('p', { class: 'bad small' }, err.message)); })
     .finally(() => { if (section.isConnected) returnToPlace(); });

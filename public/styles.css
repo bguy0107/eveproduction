@@ -120,10 +120,10 @@ tbody tr:hover td { background: color-mix(in srgb, var(--accent) 6%, transparent
 
 .history { margin-top: 1.75rem; }
 .history h2 { margin: 0; }
-.history h3 { margin: 0; font-size: 1rem; }
+.history details + h2 { margin-top: 1.75rem; }
 .history .scroll { margin: .75rem 0; }
 .history p { margin: .4rem 0; }
-.history .top { display: flex; gap: 1rem; align-items: center; margin-top: 1.25rem; }
+.history .top { display: flex; gap: 1rem; align-items: center; }
 .history .top select { margin-left: auto; }
 .history summary { cursor: pointer; margin: .5rem 0; }
 .tall { max-height: 18rem; overflow-y: auto; }
