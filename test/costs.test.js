@@ -195,4 +195,7 @@ test('everything that can be built is listed, with owned blueprints first in lin
   assert.equal(odd.usualPrice, 1000);
   near(odd.profit, 1000 * (1 - 0.04875) - odd.buildCost);
   assert.equal(list({}, { productPrice: 'buy' }, { usualPrices }).get(RIFTER).usualPrice, null);
+  // Slow sellers are left out, even with a blueprint. No figure only means that it hasn't loaded.
+  const traded = new Map([[RIFTER, { dailyVolume: 0.9 }], [WOLF, { dailyVolume: 1 }], [PLATE, { dailyVolume: null }], [16670, { dailyVolume: 0 }]]);
+  assert.deepEqual([...list({}, {}, { traded }).keys()].sort((a, b) => a - b), [WOLF, PLATE]);
 });

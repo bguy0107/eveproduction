@@ -141,7 +141,8 @@ Keep `.env` with the backup: the EVE logins in the database can only be read wit
 - Profit: Jita price, minus sales tax and broker fee, minus build cost. The price of a blueprint original isn't included.
   Items that need a copy show no profit, only what that copy may cost at most.
 
-What To Build lists every item the market trades that has a real recipe. When the cheapest Jita sell order asks more
+What To Build lists every item the market trades that has a real recipe and sells at least 1 a day in The Forge over the
+period you pick, whether or not you own the blueprint. Items whose sales history hasn't loaded yet stay in the list. When the cheapest Jita sell order asks more
 than 10 times the item's usual price that month, its profit counts with the usual price.
 
 Items nobody is selling in Jita, such as capital ships, use the average price across EVE and are marked with `~`.

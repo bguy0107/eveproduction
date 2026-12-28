@@ -61,9 +61,12 @@ export function itemRows(data, calculator, assets, { location = null, changes = 
 /** Everything the market trades that has a recipe. Items it doesn't trade can't be priced, and most are leftovers. */
 export const buildableTypes = (data) => [...data.recipeByProduct.keys()].filter((id) => data.types.get(id)?.marketGroupId);
 
+// Units a day. Below this, what someone builds would take too long to sell.
+const MIN_DAILY_SALES = 1;
+
 /**
  * One row per blueprint type held, with how many runs the held materials cover, and one for every other item that can
- * be built. usualPrices: for items whose Jita price is far above what people pay, what they do pay.
+ * be built. Items known to sell less than MIN_DAILY_SALES are left out. usualPrices: for items whose Jita price is far above what people pay, what they do pay.
  */
 export function blueprintRows(data, calculator, owned, assets, blueprints, { traded = new Map(), usualPrices = new Map() } = {}) {
   const stock = new Map();
@@ -108,7 +111,8 @@ export function blueprintRows(data, calculator, owned, assets, blueprints, { tra
     if (listed.has(typeId) || calculator.evaluate(recipe).blueprint.source === 'none') continue;
     rows.push(row(recipe, { owned: false, buildableRuns: null }));
   }
-  return rows;
+  // Without a figure the sales history hasn't loaded yet, which doesn't make it a slow seller.
+  return rows.filter((r) => r.dailyVolume === null || r.dailyVolume >= MIN_DAILY_SALES);
 }
 
 /** Where the blueprints for one item are. The same kind of blueprint in the same place, with the same owner, is one row. */

@@ -540,7 +540,7 @@ async function showAssets() {
 /** Units sold per day. Slow sellers keep a decimal, so "0.3" doesn't turn into "0". */
 const perDay = (n) => n === null || n === undefined ? '–' : n >= 1e6 ? short.format(n) : n >= 10 ? whole.format(n) : n === 0 ? '0' : n < 0.1 ? 'under 0.1' : n.toFixed(1);
 
-let printFilter = { text: '', source: '', ready: false, sales: '0', period: '30' };
+let printFilter = { text: '', source: '', ready: false, sales: '1', period: '30' };
 
 const PERIODS = [['1', '1 day'], ['3', '3 days'], ['7', '7 days'], ['30', '30 days'], ['60', '60 days'], ['90', '90 days'], ['180', '180 days'], ['365', '1 year'], ['730', '2 years'], ['1095', '3 years']];
 const periodName = (days) => PERIODS.find(([d]) => d === String(days))[1];
@@ -585,7 +585,8 @@ async function showBlueprints() {
   ];
   const matches = () => data.rows.filter((r) => (!printFilter.ready || r.buildableRuns > 0) &&
     (!printFilter.source || source(r) === printFilter.source) &&
-    (r.dailyVolume ?? 0) >= Number(printFilter.sales) &&
+    // The server already leaves out what sells less than once a day. The rest without a figure is still loading.
+    (printFilter.sales === '1' || r.dailyVolume >= Number(printFilter.sales)) &&
     `${r.name} ${r.group}`.toLowerCase().includes(printFilter.text.toLowerCase()));
   const grid = table(columns, matches(), printSort,
     'Nothing matches these filters.');
@@ -599,7 +600,7 @@ async function showBlueprints() {
 
   fill(main, 
     h('h1', {}, 'What To Build'),
-    h('p', { class: 'quiet' }, 'Profit on every item in EVE that can be built, and how many runs your materials already cover for the blueprints you own. Each row is checked on its own, so two rows can count the same materials. The price of a blueprint original you don’t own yet isn’t included.'),
+    h('p', { class: 'quiet' }, 'Profit on every item in EVE that can be built and sells at least once a day over the chosen period, and how many runs your materials already cover for the blueprints you own. Each row is checked on its own, so two rows can count the same materials. The price of a blueprint original you don’t own yet isn’t included.'),
     h('div', { class: 'filters' },
       h('input', { type: 'search', placeholder: 'Search items', 'aria-label': 'Search items', value: printFilter.text,
         oninput: (e) => { printFilter.text = e.target.value; refilter(); } }),
@@ -607,7 +608,7 @@ async function showBlueprints() {
       select('Blueprint', [['', 'All buildable items'], ['owned', 'Blueprints I own'], ...Object.entries(SOURCES)], printFilter.source,
         (v) => { printFilter.source = v; refilter(); }),
       periodSelect('Sales and price period', data, (v) => { printFilter.period = v; show(); }),
-      select('Sold per day', [['0', 'Any sales'], ['1', 'Sells 1+ a day'], ['10', 'Sells 10+ a day'], ['100', 'Sells 100+ a day'], ['1000', 'Sells 1,000+ a day']],
+      select('Sold per day', [['1', 'Sells 1+ a day'], ['10', 'Sells 10+ a day'], ['100', 'Sells 100+ a day'], ['1000', 'Sells 1,000+ a day']],
         printFilter.sales, (v) => { printFilter.sales = v; refilter(); }),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: printFilter.ready,
         onchange: (e) => { printFilter.ready = e.target.checked; refilter(); } }), 'Only what I can build now')),
