@@ -1037,6 +1037,7 @@ function buildBreakdown(d, whose) {
     ]),
     count > 0 && fold(`blueprints/${d.productId}`, h('span', {}, `Blueprints (${whole.format(count)})`), 'You own it', blueprintList(d.blueprints)),
     d.buyBlueprint && whereToBuy(d.productId, d.buyBlueprint),
+    d.copies && copyList(d.productId, d.copies),
     sumList([
       ['Total', isk(d.total), true],
       ['Build cost for one', isk(d.buildCost)],
@@ -1048,6 +1049,8 @@ function buildBreakdown(d, whose) {
 /** The way EVE shows security: one decimal, and never 0.0 for low security. */
 const security = (n) => (n > 0 && n < 0.05 ? 0.1 : Math.round(n * 10) / 10).toFixed(1);
 const OFFERS_SHOWN = 10;
+
+const placeOf = (o) => o.place ?? `${o.structure ? 'Player structure' : 'Station'}${o.system ? ` in ${o.system}` : ''}`;
 
 /** Where the missing blueprint is for sale, cheapest first. Loads on its own, so the costs show at once. */
 function whereToBuy(typeId, { name, invent }) {
@@ -1063,7 +1066,7 @@ function whereToBuy(typeId, { name, invent }) {
       offers.length > 0 && h('div', { class: 'scroll' }, h('table', {},
         h('thead', {}, h('tr', {}, ['Location', 'Region', 'Security', 'For sale', 'Price'].map((t, i) => h('th', { scope: 'col', class: i < 2 && 'text' }, t)))),
         h('tbody', {}, offers.slice(0, shown).map((o) => h('tr', {},
-          h('td', { class: 'where' }, o.place ?? `${o.structure ? 'Player structure' : 'Station'} in ${o.system ?? 'an unknown system'}`),
+          h('td', { class: 'where' }, placeOf(o)),
           h('td', { class: 'text' }, o.region),
           h('td', {}, o.security === null ? '–' : security(o.security)),
           h('td', {}, whole.format(o.quantity)), h('td', {}, isk(o.price)))))),
@@ -1075,6 +1078,25 @@ function whereToBuy(typeId, { name, invent }) {
     fill(list, h('p', { class: 'bad small' }, err.message));
   });
   return fold(`offers/${typeId}`, h('span', {}, `Where to buy the ${invent ? name : 'blueprint'}`), cheapest, list);
+}
+
+/** Public contracts that sell copies of the missing blueprint, cheapest per run first. */
+function copyList(typeId, { readAt, offers }) {
+  const list = h('div', { class: 'offers' });
+  const draw = (shown) => fill(list,
+    h('p', { class: 'quiet small' }, `${offers.length ? 'Public contracts with only copies of this blueprint' : 'No public contract sells copies of this blueprint'}, as of ${
+      new Date(readAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. This updates once an hour.`),
+    offers.length > 0 && h('div', { class: 'scroll' }, h('table', {},
+      h('thead', {}, h('tr', {}, ['Location', 'ME / TE', 'Runs', 'Contracts', 'Price', 'Per run'].map((t, i) => h('th', { scope: 'col', class: !i && 'text' }, t)))),
+      h('tbody', {}, offers.slice(0, shown).map((o) => h('tr', {},
+        h('td', { class: 'where' }, placeOf(o), h('div', { class: 'quiet small' }, [o.region, o.security !== null && security(o.security)].filter(Boolean).join(' · '))),
+        h('td', {}, `${o.me} / ${o.te}`),
+        h('td', {}, o.copies > 1 ? `${o.copies} × ${whole.format(o.runs)}` : whole.format(o.runs)),
+        h('td', {}, whole.format(o.contracts)), h('td', {}, isk(o.price)), h('td', {}, isk(o.perRun))))))),
+    offers.length > shown && h('div', { class: 'more' }, h('button', { onclick: () => draw(offers.length) }, `Show all ${offers.length} offers`)));
+  draw(OFFERS_SHOWN);
+  return fold(`copies/${typeId}`, h('span', {}, 'Blueprint copies on contracts'),
+    offers.length ? `from ${isk(offers[0].perRun)} per run` : 'None for sale', list);
 }
 
 /** Where the blueprints for this item are, for the ones this person can see. */

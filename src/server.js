@@ -4,6 +4,7 @@ import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
 import { ROOT } from './config.js';
 import { getMeta } from './db.js';
+import { copiesForSale } from './blueprint-copies.js';
 import { blueprintToBuy } from './blueprint-sales.js';
 import { loadMarket } from './market.js';
 import { createCalculator, readSettings } from './costs.js';
@@ -297,10 +298,19 @@ export function createServer({ db, config, sso, accounts, sync, jobs, contracts,
     });
   });
 
-  /** The blueprint to buy for an item, unless this person can already use one. Whose assets the page shows doesn't matter. */
-  function missingBlueprint(req, data, typeId) {
-    const have = new Set(readOwned(db, visibleOwners(req.user.id)).blueprints.map((b) => b.type_id));
-    return blueprintToBuy(data, typeId, have, market().unsold);
+  /** The blueprints this person can use, no matter whose assets the page shows. */
+  const usableBlueprints = (req) => new Set(readOwned(db, visibleOwners(req.user.id)).blueprints.map((b) => b.type_id));
+
+  /** Adds the system's name and security to an offer. EVE Ref doesn't know the systems of player structures. */
+  const withSystem = (data) => ({ systemId, ...offer }) => {
+    const system = data.systems.get(systemId);
+    return { ...offer, system: system?.name ?? null, security: system?.security ?? null };
+  };
+
+  /** Copies of an item's blueprint in public contracts, unless this person has it. Null while they haven't been read. */
+  function blueprintCopies(data, blueprintId, have) {
+    const copies = have.has(blueprintId) ? null : copiesForSale(db, blueprintId);
+    return copies && { ...copies, offers: copies.offers.map(withSystem(data)) };
   }
 
   api.get('/items/:typeId', (req, res) => {
@@ -316,7 +326,8 @@ export function createServer({ db, config, sso, accounts, sync, jobs, contracts,
     if (!result || result.blueprint.source === 'none') {
       return res.json({ kind: null, name: name(typeId), changes, held: stock.get(typeId) ?? 0, ...calculator.jitaPrice(typeId) });
     }
-    const toBuy = missingBlueprint(req, data, typeId);
+    const have = usableBlueprints(req);
+    const toBuy = blueprintToBuy(data, typeId, have, market().unsold);
     const locationName = db.prepare('SELECT name FROM locations WHERE id = ?');
     const volumes = result.materials.map((m) => data.types.get(m.typeId)?.volume ?? null);
     res.json({
@@ -328,19 +339,18 @@ export function createServer({ db, config, sso, accounts, sync, jobs, contracts,
           container: containerTypeId && { name: containerName, type: data.types.get(containerTypeId)?.name ?? 'Container' },
           place: placeName(data, b.location, locationName.get(b.location)?.name) })),
       buyBlueprint: toBuy && { name: name(toBuy.typeId), invent: toBuy.invent },
+      copies: blueprintCopies(data, recipe.blueprintId, have),
       materials: result.materials.map((m) => ({ ...m, name: name(m.typeId), held: stock.get(m.typeId) ?? 0 })),
     });
   });
 
   api.get('/items/:typeId/blueprint-offers', async (req, res) => {
     const data = staticData();
-    const toBuy = missingBlueprint(req, data, Number(req.params.typeId));
+    const toBuy = blueprintToBuy(data, Number(req.params.typeId), usableBlueprints(req), market().unsold);
     if (!toBuy) throw new HttpError(404, 'There is no blueprint to buy for this item.');
     try {
-      res.json((await blueprintOffers(toBuy.typeId)).map(({ systemId, ...o }) => {
-        const system = data.systems.get(systemId);
-        return { ...o, system: system?.name ?? null, security: system?.security ?? null };
-      }).sort((a, b) => a.price - b.price || b.security - a.security)); // NPCs ask the same price everywhere
+      res.json((await blueprintOffers(toBuy.typeId)).map(withSystem(data))
+        .sort((a, b) => a.price - b.price || b.security - a.security)); // NPCs ask the same price everywhere
     } catch (err) {
       console.error(`Blueprint offers failed for type ${toBuy.typeId}: ${err.message}`);
       throw new HttpError(503, 'EVE’s market isn’t available right now. Try again in a few minutes.');

@@ -287,7 +287,9 @@ files start in February 2022.
 ## What the costs leave out
 
 
-- The price of faction, storyline and other blueprint copies that have no market price. These show as "+ copy".
+- The price of faction, storyline and other blueprint copies that have no market price. These show as "+ copy". An item's
+  page lists the copies in public contracts, which the app reads from EVE Ref once an hour (about 6 MB each time). Contracts
+  that also hold something else are left out.
 - Hauling, decryptors, and the alpha clone surcharge.
 - Rigs apply to everything you build, though in game each rig covers certain categories.
 - Only orders in Jita 4-4 itself count. Wider-range buy orders placed elsewhere in The Forge don't.
@@ -304,6 +306,7 @@ With [Node.js](https://nodejs.org) 22.13 or newer you can also run it without Do
 | `src/costs.js` | Build cost rules |
 | `src/market.js`, `src/sde.js` | Jita prices, cost indices and EVE's static data |
 | `src/blueprint-sales.js` | Which blueprints are really for sale, and where |
+| `src/blueprint-copies.js` | Blueprint copies in public contracts, from EVE Ref |
 | `src/history.js`, `src/archive*.js` | Market history from EVE and EVE Ref |
 | `src/jita-history.js`, `src/jita-sales.js` | Daily Jita prices from EVE Ref, and the sales estimate |
 | `src/progress.js` | How long running loads will still take, for the warning at the top |

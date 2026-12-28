@@ -22,6 +22,12 @@ CREATE TABLE IF NOT EXISTS cost_indices (
 -- Blueprints in the market tree, and whether anyone really sells them
 CREATE TABLE IF NOT EXISTS blueprint_sales (
   type_id INTEGER PRIMARY KEY, on_sale INTEGER NOT NULL, checked_at INTEGER NOT NULL);
+-- Public contracts that sell copies of one blueprint. runs is for each copy.
+CREATE TABLE IF NOT EXISTS blueprint_copies (
+  contract_id INTEGER PRIMARY KEY, type_id INTEGER NOT NULL, price REAL NOT NULL, runs INTEGER NOT NULL,
+  copies INTEGER NOT NULL, me INTEGER NOT NULL, te INTEGER NOT NULL, location_id INTEGER NOT NULL, system_id INTEGER,
+  region_id INTEGER NOT NULL, expires_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS blueprint_copies_type ON blueprint_copies (type_id);
 -- Daily trading in The Forge. day counts from 1970-01-01.
 CREATE TABLE IF NOT EXISTS history_days (
   type_id INTEGER, day INTEGER, average REAL NOT NULL, highest REAL NOT NULL, lowest REAL NOT NULL,

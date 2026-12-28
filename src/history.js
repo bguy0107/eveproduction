@@ -432,6 +432,7 @@ export function createArchiveReader({ contact, dbFile }) {
     save: () => ask({ kind: 'save' }),
     readJita: (file, typeIds) => ask({ kind: 'readJita', file, typeIds }),
     saveJita: () => ask({ kind: 'saveJita' }),
+    readCopies: () => ask({ kind: 'readCopies' }),
     close: () => worker.terminate(),
   };
 }

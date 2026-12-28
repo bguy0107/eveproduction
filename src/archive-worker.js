@@ -1,15 +1,17 @@
 import { parentPort, workerData } from 'node:worker_threads';
-import { Readable } from 'node:stream';
+import { PassThrough, Readable } from 'node:stream';
 import { createInterface } from 'node:readline';
 import unbzip2 from 'unbzip2-stream';
 import { userAgent } from './esi.js';
 import { THE_FORGE } from './market.js';
 import { parseArchive } from './archive.js';
+import { parseContracts, saveCopies } from './blueprint-copies.js';
 import { connect } from './db.js';
 import { saveArchives } from './history.js';
 import { parseOrders, saveJitaDays } from './jita-history.js';
 
 const HISTORY = 'https://data.everef.net/market-history';
+const CONTRACTS = 'https://data.everef.net/public-contracts/public-contracts-latest.v2.tar.bz2';
 const ORDERS = 'https://data.everef.net/market-orders/history';
 
 /** Fetches a file and hands the answer to `use`. Tries again when either of them fails. */
@@ -35,14 +37,15 @@ async function get(url, use) {
   }
 }
 
-/** Unpacks a file while it downloads, and gives its lines to `parse`. */
-const getLines = (url, parse) => get(url, async (res) => {
+/** Unpacks a file while it downloads, and gives it to `parse`. */
+const unpack = (url, parse) => get(url, async (res) => {
   const packed = Readable.fromWeb(res.body);
   const text = unbzip2();
   const problem = new Promise((_, reject) => { for (const s of [packed, text]) s.on('error', reject); });
   problem.catch(() => {}); // stopping early makes the download fail, which is fine by then
-  return Promise.race([parse(createInterface({ input: packed.pipe(text) })), problem]);
+  return Promise.race([parse(packed.pipe(text)), problem]);
 });
+const getLines = (url, parse) => unpack(url, (input) => parse(createInterface({ input })));
 
 let db;
 const connection = () => (db ??= connect(workerData.dbFile));
@@ -76,6 +79,12 @@ const jobs = {
   saveJita: async () => {
     await saveJitaDays(connection(), unsaved);
     unsaved = [];
+  },
+  /** Reads every public contract, and keeps the ones that sell blueprint copies. Answers how many that are. */
+  readCopies: async () => {
+    const found = await unpack(CONTRACTS, (input) => parseContracts(input.pipe(new PassThrough())));
+    saveCopies(connection(), found);
+    return found.rows.length;
   },
 };
 

@@ -14,7 +14,8 @@ import { createProgress } from './progress.js';
 import { loadStaticData, updateStaticData } from './sde.js';
 import { updateIndustryData, updateJitaPrices } from './market.js';
 import { createBlueprintOffers, updateBlueprintSales } from './blueprint-sales.js';
-import { createHistory, importArchives, tradedTypes, typesToFollow } from './history.js';
+import { namePlaces } from './blueprint-copies.js';
+import { createArchiveReader, createHistory, importArchives, tradedTypes, typesToFollow } from './history.js';
 import { dropOldJitaDays, importJitaDays, JITA_DAYS } from './jita-history.js';
 import { createSalesTracker, saveSales } from './jita-sales.js';
 import { seedDemoAccount, seedSampleMarket } from './demo.js';
@@ -126,6 +127,17 @@ if (!getMeta(db, 'sample_market')) {
 // Unpacking files is heavy work, so on a small server these loads take turns.
 let turn = Promise.resolve();
 const takeTurns = (job) => (turn = turn.catch(() => {}).then(job));
+if (!getMeta(db, 'sample_market')) {
+  repeat('Blueprint copies update', 3600_000, () => takeTurns(async () => {
+    const reader = createArchiveReader(config);
+    try {
+      console.log(`Found ${await reader.readCopies()} public contracts with blueprint copies.`);
+    } finally {
+      await reader.close();
+    }
+    await namePlaces(db, names);
+  }));
+}
 if (config.historyDays) {
   repeat('Jita price history', 6 * 3600_000, async () => {
     await whenStaticDataReady;

@@ -17,6 +17,7 @@ import { createJobSync } from '../src/jobs.js';
 import { createContractSync } from '../src/contracts.js';
 import { createNames } from '../src/names.js';
 import { createBlueprintOffers } from '../src/blueprint-sales.js';
+import { saveCopies } from '../src/blueprint-copies.js';
 import { CORPORATION_SCOPES, LoginExpiredError, loginScopes, PERSONAL_SCOPES } from '../src/sso.js';
 
 const HOME = 98_000_001, OTHER = 98_000_002, STATION = 60003760, STRUCTURE = 1_030_000_000_001;
@@ -265,6 +266,21 @@ test('someone without a blueprint is shown where it is sold, cheapest place firs
   assert.equal((await pilot.send('/api/items/11371/blueprint-offers')).status, 503);
   down = false;
   assert.equal((await pilot.get('/items/11371/blueprint-offers')).length, 2); // a failure isn't remembered
+});
+
+test('someone without a blueprint is shown the copies in public contracts', async (t) => {
+  const { db, browser } = await startApp(t);
+  const pilot = browser();
+  await pilot.signIn('1-basic');
+  assert.equal((await pilot.get('/items/11545')).copies, null); // not read yet
+  const copy = { typeId: 17322, price: 100, runs: 5, copies: 2, me: 3, te: 2, locationId: STATION, systemId: 30000142, regionId: 10000002, expiresAt: Date.now() + 1e6 };
+  saveCopies(db, { readAt: 5, rows: [{ ...copy, contractId: 1 }, { ...copy, contractId: 2 }, { ...copy, contractId: 3, expiresAt: 1 },
+    { ...copy, contractId: 4, price: 8, runs: 1, copies: 1, locationId: STRUCTURE, systemId: null }, { ...copy, contractId: 5, typeId: 691 }] });
+  const { copies } = await pilot.get('/items/11545');
+  assert.equal(copies.readAt, 5);
+  assert.deepEqual(copies.offers.map((o) => [o.structure, o.system, o.runs, o.copies, o.perRun, o.contracts]),
+    [[true, null, 1, 1, 8, 1], [false, 'Jita', 5, 2, 10, 2]]);
+  assert.equal((await pilot.get('/items/587')).copies, null); // they have this blueprint
 });
 
 test('an item shows where its blueprints are, only to people who can see them', async (t) => {
