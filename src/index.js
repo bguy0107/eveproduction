@@ -109,9 +109,9 @@ if (!demo) {
   repeat('Industry cost update', 3600_000, () => updateIndustryData(db, esi));
   // Checks often, but each character or corporation is only read when it is due.
   repeat(ASSET_JOB, 5 * 60_000, () => sync.syncDue());
-  // EVE's own answers change at most every 5 minutes.
+  // EVE's own answers change at most every 5 minutes. Contracts don't need to be that fresh.
   repeat(INDUSTRY_JOB, 5 * 60_000, () => jobs.sync());
-  repeat(CONTRACT_JOB, 5 * 60_000, () => contracts.sync());
+  repeat(CONTRACT_JOB, 15 * 60_000, () => contracts.sync());
 }
 if (!getMeta(db, 'sample_market')) {
   repeat('Blueprint sales check', 3600_000, async () => {

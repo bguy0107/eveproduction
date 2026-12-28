@@ -1112,7 +1112,7 @@ async function showCharacters() {
 
   fill(main, 
     h('h1', {}, 'Characters'),
-    h('p', { class: 'quiet' }, 'Assets are read about once an hour, which is as often as EVE updates them. Industry jobs and contracts are read every 5 minutes.'),
+    h('p', { class: 'quiet' }, 'Assets are read about once an hour, which is as often as EVE updates them. Industry jobs are read every 5 minutes, and contracts every 15.'),
     h('section', { class: 'panel' }, h('h2', {}, 'Your characters'),
       me.characters.map((c) => h('div', { class: 'person' },
         !me.demo && h('img', { src: `https://images.evetech.net/characters/${c.id}/portrait?size=64`, alt: '' }),

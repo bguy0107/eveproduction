@@ -157,14 +157,14 @@ for the corporation, by anyone in it. The same people can see them who can see i
 
 ## Contracts
 
-The list is read every 5 minutes, which is as often as EVE updates it. EVE gives contracts from the last 30 days, and older ones
+The list is read every 15 minutes, and at once when you press "Check for updates" under Characters. EVE gives contracts from the last 30 days, and older ones
 only while they are in progress, so the app shows the same. Other people's public contracts aren't included. The same people
 can see corporation contracts who can see its assets.
 
 - **Contents** take one request per contract, and EVE limits those to about 300 in 15 minutes for each character. The app stays
   under that, so with several hundred contracts the oldest ones say "Contents still loading" for a while the first time.
   Contents never change, so they are read once.
-- **Bids** on auctions are read again every 5 minutes, or every hour for corporation auctions, which is as often as EVE updates them.
+- **Bids** on auctions are read again with the list, or about every hour for corporation auctions, which is as often as EVE updates those.
 - **Worth in Jita** covers what the issuer puts in, at the Jita price from your settings. Blueprint copies have no market price
   and are left out.
 - **Expired** contracts are ones nobody accepted in time. EVE lists them until the issuer deletes them.
