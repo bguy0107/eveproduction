@@ -10,11 +10,12 @@ import { loadMarket } from './market.js';
 import { createCalculator, readSettings } from './costs.js';
 import { bestBlueprints, blueprintPlaces, blueprintRows, isListed, itemRows, readOwned } from './inventory.js';
 import {
-  archiveProgress, availablePeriods, closestPeriod, compare, createBuildableTrades, historyPending, overpriced, PERIODS, priceChanges, tradeReader, typesToFollow,
+  archiveProgress, availablePeriods, closestPeriod, compare, createSharedTrades, historyPending, overpriced, PERIODS, priceChanges, tradeReader, typesToFollow,
 } from './history.js';
 import { jitaChanges, JITA_DAYS, jitaItem } from './jita-history.js';
 import { NotAllowedError } from './accounts.js';
 import { LoginExpiredError, loginScopes } from './sso.js';
+import { marginRows } from './margins.js';
 import { JOBS, jobRows, jobWaits } from './jobs.js';
 import { contractDetails, contractRows, CONTRACTS, openContracts } from './contracts.js';
 import { comparedOrders, orderRows, ORDERS } from './orders.js';
@@ -203,7 +204,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     res.type('json').set('Content-Encoding', 'gzip').send(await promisify(gzip)(JSON.stringify(body), { level: 1 }));
   }
 
-  const buildableTrades = createBuildableTrades(db);
+  const sharedTrades = createSharedTrades(db);
   const placeName = (data, id, name) => name ?? data.systems.get(id)?.name ?? (id ? `Unknown location ${id}` : 'Unknown location');
 
   api.get('/me', (req, res) => {
@@ -281,7 +282,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     const { data, prices, holdings, owned, calculator } = context(req);
     const span = periodsFor(req, data, 30);
     const now = Date.now();
-    const traded = await buildableTrades.compare(data, span.period, now);
+    const traded = await sharedTrades.compare(data, span.period, now);
     // A blueprint someone owns may be for something the market doesn't trade.
     const others = [...owned.keys()].map((id) => data.recipes.get(id)?.productId).filter((id) => id && !traded.has(id));
     for (const [id, t] of compare(db, others, span.period, now)) traded.set(id, t);
@@ -289,7 +290,18 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
       facilities: calculator.facilities,
       ...span,
       rows: blueprintRows(data, calculator, owned, holdings.assets, holdings.blueprints,
-        { traded, usualPrices: await buildableTrades.overpriced(data, prices.prices, now) }),
+        { traded, usualPrices: await sharedTrades.overpriced(data, prices.prices, now) }),
+    });
+  });
+
+  api.get('/margins', async (req, res) => {
+    const data = staticData();
+    const { prices } = market();
+    const settings = settingsOf(req.user, data.systems);
+    const span = periodsFor(req, data, 30);
+    const traded = await sharedTrades.compare(data, span.period, Date.now(), { everything: true });
+    await sendPacked(req, res, {
+      ...span, salesTax: settings.salesTax, brokerFee: settings.brokerFee, rows: marginRows(data, prices, traded, settings),
     });
   });
 

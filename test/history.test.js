@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { connect, openDb } from '../src/db.js';
-import { archiveProgress, availablePeriods, closestPeriod, compare, createBuildableTrades, createHistory, historyPending, importArchives, lastPublishedDay, missingDays, overpriced, PERIODS, priceChanges, saveArchives, saveHistory, toDate, toDay,
+import { archiveProgress, availablePeriods, closestPeriod, compare, createSharedTrades, createHistory, historyPending, importArchives, lastPublishedDay, missingDays, overpriced, PERIODS, priceChanges, saveArchives, saveHistory, toDate, toDay,
   typesToFollow } from '../src/history.js';
 import { parseArchive } from '../src/archive.js';
 import { EsiError } from '../src/esi.js';
@@ -285,7 +285,7 @@ test('follows blueprint products first, then buildable items, then everything el
 test('buildable items only known from the archives count back from the newest archived day, until that changes', async () => {
   const db = openDb(':memory:');
   const data = { recipeByProduct: new Map([[1, {}], [2, {}], [3, {}]]), types: new Map([1, 2].map((id) => [id, { marketGroupId: 5 }])) };
-  const trades = createBuildableTrades(db);
+  const trades = createSharedTrades(db);
   assert.equal((await trades.compare(data, 1, NOW)).get(1).dailyVolume, null);
   saveHistory(db, 1, [daysAgo(1), daysAgo(0, { volume: 7 })], NOW, 0);
   await saveArchive(db, { day: END - 2, total: 5 }, [archiveRow(2, END - 2)]);

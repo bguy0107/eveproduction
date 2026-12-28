@@ -1,0 +1,27 @@
+// Units a day. Below this, what someone buys would take too long to sell again.
+const MIN_DAILY_SALES = 1;
+
+/**
+ * What it takes to buy an item with a buy order and sell it again with a sell order. Placing either costs a broker fee,
+ * and a sale is taxed too. The margin is what is left, as a share of what buying cost.
+ */
+export function tradeMargin({ buy, sell }, { salesTax, brokerFee }) {
+  const cost = buy * (1 + brokerFee / 100);
+  const profit = sell * (1 - (salesTax + brokerFee) / 100) - cost;
+  return { profit, margin: profit / cost * 100 };
+}
+
+/**
+ * One row for each item with both a buy and a sell order in Jita 4-4 that is known to sell often enough.
+ * traded: how each item traded, from compare(). Items that aren't in it are left out.
+ */
+export function marginRows(data, prices, traded, settings) {
+  const rows = [];
+  for (const [typeId, { dailyVolume, average }] of traded) {
+    const { buy, sell } = prices.get(typeId) ?? {};
+    if (!buy || !sell || dailyVolume === null || dailyVolume < MIN_DAILY_SALES) continue;
+    const { name, group } = data.types.get(typeId);
+    rows.push({ typeId, name, group, buy, sell, ...tradeMargin({ buy, sell }, settings), dailyVolume, average });
+  }
+  return rows.sort((a, b) => b.margin - a.margin);
+}

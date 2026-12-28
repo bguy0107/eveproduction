@@ -203,10 +203,10 @@ export function priceChanges(db, typeIds, period, now, jitaPrices = new Map(), r
 const TYPES_PER_READ = 200;
 
 /**
- * Reads how everything that can be built has traded. Most of it is only known from the archives, which change about
+ * Reads how everything that can be built, or everything on the market, has traded. Most of it is only known from the archives, which change about
  * once a day, so that part is worked out once and shared by everyone until they do.
  */
-export function createBuildableTrades(db) {
+export function createSharedTrades(db) {
   const kept = new Map(); // what was worked out -> { version, promise }
   function once(key, version, work) {
     const known = kept.get(key);
@@ -228,13 +228,16 @@ export function createBuildableTrades(db) {
   const archives = () => db.prepare('SELECT MAX(day) AS newest, COUNT(*) AS files, TOTAL(total) AS size FROM history_files').get();
 
   return {
-    /** Same answers as compare(). Items only known from the archives count back from the newest day those have. */
-    async compare(data, period, now) {
+    /**
+     * Same answers as compare(). Items only known from the archives count back from the newest day those have.
+     * everything: covers all items the market trades, instead of only those that can be built
+     */
+    async compare(data, period, now, { everything = false } = {}) {
       const { newest, files, size } = archives();
       const published = lastPublishedDay(now);
       const end = Math.min(newest ?? published, published);
-      const types = buildableTypes(data);
-      const archived = await once(`trades/${period}`, [data, end, files, size], () =>
+      const types = everything ? tradedTypes(data) : buildableTypes(data);
+      const archived = await once(`${everything ? 'all' : 'buildable'}/${period}`, [data, end, files, size], () =>
         inPortions(types, (ids) => compare(db, ids, period, now, end)));
       // Items read from EVE itself are few, and can have newer days.
       const newer = new Set(db.prepare('SELECT type_id FROM history_types WHERE covered_to >= ?').all(end).map((r) => r.type_id));

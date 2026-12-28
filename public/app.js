@@ -4,7 +4,7 @@ const main = document.querySelector('#main');
 const header = document.querySelector('#header');
 const menu = document.querySelector('#menu');
 
-const MENU_PAGES = { dashboard: 'Dashboard', assets: 'Assets', blueprints: 'What To Build', jobs: 'Jobs', contracts: 'Contracts', orders: 'Market Orders', shipping: 'Ready To Sell', courier: 'Shipping Calculator' };
+const MENU_PAGES = { dashboard: 'Dashboard', assets: 'Assets', blueprints: 'What To Build', margins: 'Margin Finder', jobs: 'Jobs', contracts: 'Contracts', orders: 'Market Orders', shipping: 'Ready To Sell', courier: 'Shipping Calculator' };
 const BANNER_PAGES = { settings: 'Settings', characters: 'Characters' };
 const PAGES = { ...MENU_PAGES, ...BANNER_PAGES };
 const ITEM_TAB = 'Item Details';
@@ -149,7 +149,7 @@ function route() {
   return { page: Object.hasOwn(PAGES, page) ? page : 'assets' };
 }
 
-const drawPage = ({ page, id, whose }) => ({ dashboard: showDashboard, assets: showAssets, blueprints: showBlueprints, settings: showSettings, characters: showCharacters, jobs: showJobs, contracts: showContracts, orders: showOrders, shipping: showShipping, courier: showCourier, contract: () => showContract(id), item: () => showItem(id, whose) }[page]());
+const drawPage = ({ page, id, whose }) => ({ dashboard: showDashboard, assets: showAssets, blueprints: showBlueprints, margins: showMargins, settings: showSettings, characters: showCharacters, jobs: showJobs, contracts: showContracts, orders: showOrders, shipping: showShipping, courier: showCourier, contract: () => showContract(id), item: () => showItem(id, whose) }[page]());
 
 async function show() {
   const asked = route();
@@ -757,6 +757,7 @@ async function showAssets() {
 /** Units sold per day. Slow sellers keep a decimal, so "0.3" doesn't turn into "0". */
 const perDay = (n) => n === null || n === undefined ? '–' : n >= 1e6 ? short.format(n) : n >= 10 ? whole.format(n) : n === 0 ? '0' : n < 0.1 ? 'under 0.1' : n.toFixed(1);
 
+const SALES_CHOICES = [['1', 'Sells 1+ a day'], ['10', 'Sells 10+ a day'], ['100', 'Sells 100+ a day'], ['1000', 'Sells 1,000+ a day']];
 let printFilter = { text: '', source: '', ready: false, sales: '1', period: '30' };
 
 const PERIODS = [['1', '1 day'], ['3', '3 days'], ['7', '7 days'], ['30', '30 days'], ['60', '60 days'], ['90', '90 days'], ['180', '180 days'], ['365', '1 year'], ['730', '2 years'], ['1095', '3 years']];
@@ -825,7 +826,7 @@ async function showBlueprints() {
       select('Blueprint', [['', 'All buildable items'], ['owned', 'Blueprints I own'], ...Object.entries(SOURCES)], printFilter.source,
         (v) => { printFilter.source = v; refilter(); }),
       periodSelect('Sales and price period', data, (v) => { printFilter.period = v; show(); }),
-      select('Sold per day', [['1', 'Sells 1+ a day'], ['10', 'Sells 10+ a day'], ['100', 'Sells 100+ a day'], ['1000', 'Sells 1,000+ a day']],
+      select('Sold per day', SALES_CHOICES,
         printFilter.sales, (v) => { printFilter.sales = v; refilter(); }),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: printFilter.ready,
         onchange: (e) => { printFilter.ready = e.target.checked; refilter(); } }), 'Only what I can build now')),
@@ -835,6 +836,64 @@ async function showBlueprints() {
 /** Says so while older history is still being read, because longer periods are missing until then. */
 const archiveNote = (a) => a && a.days < a.wanted * 0.95 && h('p', { class: 'small' },
   `Older market history is still loading${a.oldest ? ` and is complete back to ${a.oldest}` : ''}. Longer time frames appear in the list as their data comes in.`);
+
+// ---- Margin Finder ----
+
+const marginFilter = { text: '', min: '', max: '', sales: '1', period: '30' };
+const marginSort = { key: 'margin', down: true };
+/** A buy order of 0.01 ISK makes for a margin of billions of percent, which nobody needs every digit of. */
+const marginText = (n) => n >= 1e6 ? `+${short.format(n)}%` : n >= 1000 ? `+${whole.format(n)}%` : percent(n);
+
+async function showMargins() {
+  const data = await pageData(`/margins?period=${marginFilter.period}`);
+  const { period, rows } = data;
+  const columns = [
+    { key: 'name', label: 'Item', value: (r) => r.name, cell: (r) => itemCell(r, r.group) },
+    { key: 'game', label: 'In game', text: true, cell: (r) => marketButton(r.typeId, r.name, 'Open', { class: 'small', 'aria-label': `Open ${r.name} in the in-game market` }) },
+    { key: 'buy', label: 'Highest buy', help: 'The highest buy order in Jita 4-4, for one unit', value: (r) => r.buy, cell: (r) => isk(r.buy) },
+    { key: 'sell', label: 'Lowest sell', help: 'The lowest sell order in Jita 4-4, for one unit', value: (r) => r.sell, cell: (r) => isk(r.sell) },
+    { key: 'margin', label: 'Margin', help: 'What is left after broker fees and sales tax, as a share of what buying costs', value: (r) => r.margin,
+      cell: (r) => h('span', { class: r.margin < 0 ? 'bad' : '' }, marginText(r.margin)) },
+    { key: 'profit', label: 'Profit each', help: 'After broker fees and sales tax', value: (r) => r.profit,
+      cell: (r) => h('span', { class: r.profit < 0 ? 'bad' : '' }, signed(r.profit)) },
+    { key: 'average', label: 'Average paid', help: `What one unit really sold for on average, ${lastPeriod(period).toLowerCase()}, across The Forge region`, value: (r) => r.average, cell: (r) => isk(r.average) },
+    { key: 'sales', label: 'Sold per day', help: period === 1 ? 'On the latest day EVE has published, across The Forge region' : `Average over ${periodName(period)}, across The Forge region`, value: (r) => r.dailyVolume,
+      cell: (r) => perDay(r.dailyVolume) },
+  ];
+  const matches = () => {
+    const text = marginFilter.text.toLowerCase();
+    const min = marginFilter.min === '' ? -Infinity : Number(marginFilter.min);
+    const max = marginFilter.max === '' ? Infinity : Number(marginFilter.max);
+    return rows.filter((r) => r.margin >= min && r.margin <= max && r.dailyVolume >= Number(marginFilter.sales) &&
+      `${r.name} ${r.group}`.toLowerCase().includes(text));
+  };
+  const loading = data.archive && data.archive.days < data.archive.wanted * 0.95;
+  const grid = table(columns, matches(), marginSort, rows.length ? 'Nothing matches these filters.'
+    : loading ? 'Sales history is still loading. Items show here once the app knows how many are sold a day.' : 'The app has no sales history for the items in Jita.');
+  const total = h('p', { class: 'total', role: 'status' });
+  const drawTotal = () => {
+    const n = matches().length;
+    fill(total, h('strong', {}, whole.format(n)), n === 1 ? ' item' : ' items');
+  };
+  const refilter = () => { grid.filter(matches()); drawTotal(); };
+  const limit = (key, label) => h('input', { type: 'number', step: 'any', class: 'percent', placeholder: 'Any', 'aria-label': `${label} margin in percent`, value: marginFilter[key],
+    oninput: (e) => { marginFilter[key] = e.target.value; refilter(); } });
+  drawTotal();
+
+  fill(main,
+    h('h1', {}, 'Margin Finder'),
+    h('p', { class: 'quiet' }, 'What is left when you buy an item with a buy order in Jita 4-4 and sell it there with a sell order, for everything that sells at least once a day.'),
+    h('div', { class: 'filters' },
+      h('input', { type: 'search', placeholder: 'Search items', 'aria-label': 'Search items', value: marginFilter.text,
+        oninput: (e) => { marginFilter.text = e.target.value; refilter(); } }),
+      h('div', { class: 'check', role: 'group', 'aria-label': 'Margin' }, 'Margin from', limit('min', 'Minimum'), 'to', limit('max', 'Maximum'), '%'),
+      select('Sold per day', SALES_CHOICES, marginFilter.sales, (v) => { marginFilter.sales = v; refilter(); }),
+      periodSelect('Sales period', data, (v) => { marginFilter.period = v; show(); }),
+      gameCharacterSelect()),
+    total, grid.box, archiveNote(data.archive),
+    h('p', { class: 'quiet small' }, `After a ${data.brokerFee}% broker fee on both orders and ${data.salesTax}% sales tax on the sale. Jita prices from ${time(me.pricesAt)}. `, h('a', { href: '#settings' }, 'Change fees')),
+    h('p', { class: 'quiet small' }, 'Very high margins usually come from a buy order far below what the item is worth, such as 0.01 ISK, or from a lone sell order far above it. Compare both with the average paid, or set a maximum margin. Blueprints aren’t listed, because the app keeps no sales history for them.'));
+}
 
 // ---- Jobs ----
 
@@ -1612,7 +1671,7 @@ async function showSettings() {
     choice('materialPrice', 'Buy materials from', [['sell', 'Sell orders (buy now)'], ['buy', 'Your own buy orders (wait)']], 'Materials you already own count at this price too.'),
     choice('productPrice', 'Sell what you build to', [['sell', 'Your own sell orders (wait)'], ['buy', 'Buy orders (sell now)']]),
     number('salesTax', 'Sales tax (%)', '3.375 with Accounting V'),
-    number('brokerFee', 'Broker fee (%)', 'Only charged on your own sell orders'))),
+    number('brokerFee', 'Broker fee (%)', 'Charged on your own sell orders, and on buy orders in the Margin Finder'))),
   h('section', { class: 'panel' }, h('h2', {}, 'Manufacturing'), h('div', { class: 'fields' },
     system('buildSystem', 'System'),
     choice('structure', 'Structure', [['station', 'NPC station'], ['raitaru', 'Raitaru'], ['azbel', 'Azbel'], ['sotiyo', 'Sotiyo']]),

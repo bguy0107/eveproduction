@@ -10,6 +10,8 @@ each item costs to build, and compares that with current Jita 4-4 prices.
 - **What To Build**: profit on every item in the game that can be built, how many runs your materials already cover for the
   blueprints you own, and whether it sells enough to be worth building. Compare prices and sales over 1 day
   to 3 years. Only time frames this server has the data for are listed, so longer ones turn up as its history grows.
+- **Margin Finder**: every item with a buy and a sell order in Jita 4-4 that sells at least once a day, highest margin first, after
+  broker fees and sales tax. Set a minimum and a maximum margin to narrow it down.
 - **Jobs**: the industry jobs of your characters and corporation that are running, paused or ready to deliver. The menu shows
   how many are ready, and tiles at the top count the running ones by activity.
 - **Contracts**: item exchanges, couriers and auctions your characters and corporation issued, accepted or were offered, in every
@@ -182,6 +184,18 @@ period you pick, whether or not you own the blueprint. Items whose sales history
 than 10 times the item's usual price that month, its profit counts with the usual price.
 
 Items nobody is selling in Jita, such as capital ships, use the average price across EVE and are marked with `~`.
+
+## Margin Finder
+
+The margin is what is left when you buy with a buy order at the highest buy price in Jita 4-4, and sell with a sell order at the lowest sell price:
+`sell × (1 − sales tax − broker fee) − buy × (1 + broker fee)`, as a share of what buying costs, broker fee included. The fees are the ones in
+your settings.
+
+- **Sold per day** covers The Forge, over the period you pick. Items below 1 a day, and items whose sales history hasn't loaded yet, are left out.
+- **Very high margins** usually come from a 0.01 ISK buy order or a lone overpriced sell order. "Average paid" shows what the item really
+  sells for, and a maximum margin hides them.
+- **Blueprints** aren't listed, because the app keeps no sales history for them.
+- With `HISTORY_DAYS=0`, only items people here own or could build have a sales history, so only those are listed.
 
 ## Times
 
@@ -394,6 +408,7 @@ With [Node.js](https://nodejs.org) 22.13 or newer you can also run it without Do
 | `src/history.js`, `src/archive*.js` | Market history from EVE and EVE Ref |
 | `src/jita-history.js`, `src/jita-sales.js` | Daily Jita prices from EVE Ref, and the sales estimate |
 | `src/progress.js` | How long running loads will still take, for the warning at the top |
+| `src/margins.js` | What is left between Jita's buy and sell orders after fees |
 | `src/sync.js`, `src/jobs.js`, `src/contracts.js` | Reads assets and blueprints, industry jobs, and contracts |
 | `src/orders.js` | Reads market orders and compares them with the others at the same station |
 | `src/shipping.js` | What is waiting in the hangar for the market |

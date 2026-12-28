@@ -278,6 +278,35 @@ test('every item has a page, with a cost breakdown when it can be built', async 
   }
 });
 
+test('the Margin Finder lists what sells in Jita by what is left after fees', async (t) => {
+  const { db, browser } = await startApp(t);
+  const pilot = browser();
+  await pilot.signIn('1-basic');
+  const { rows, period, salesTax, brokerFee } = await pilot.get('/margins');
+  assert.deepEqual([period, salesTax, brokerFee], [30, 3.375, 1.5]);
+  assert.deepEqual(rows.map((r) => r.margin), rows.map((r) => r.margin).sort((a, b) => b - a));
+  // Not only what can be built or is owned
+  assert.ok(rows.some((r) => r.typeId === 20172));
+  const rifter = rows.find((r) => r.typeId === 587);
+  assert.ok(Math.abs(rifter.profit - (720_000 * (1 - 0.04875) - 610_000 * 1.015)) < 1e-6);
+  assert.ok(Math.abs(rifter.margin - rifter.profit / (610_000 * 1.015) * 100) < 1e-9);
+
+  // Needs both kinds of orders, and at least one sold a day
+  db.prepare('UPDATE prices SET buy = NULL WHERE type_id = 34').run();
+  db.prepare("INSERT OR REPLACE INTO meta VALUES ('prices_at', '1')").run();
+  const sold = (n) => db.prepare('UPDATE history_days SET volume = 0 WHERE type_id = 587').run() &&
+    db.prepare('UPDATE history_days SET volume = ? WHERE type_id = 587 AND day = (SELECT MAX(day) FROM history_days)').run(n);
+  const listed = async () => (await pilot.get('/margins')).rows.map((r) => r.typeId);
+  sold(29);
+  assert.ok(!(await listed()).some((id) => [34, 587].includes(id)));
+  sold(30);
+  assert.ok((await listed()).includes(587));
+
+  await pilot.send('/api/settings', { method: 'PUT', body: JSON.stringify({ salesTax: 0, brokerFee: 0 }) });
+  const free = (await pilot.get('/margins')).rows.find((r) => r.typeId === 587);
+  assert.ok(Math.abs(free.margin - 110_000 / 610_000 * 100) < 1e-9);
+});
+
 test('the market window opens in the game of the person who asks', async (t) => {
   const opened = [];
   let status = 204;
