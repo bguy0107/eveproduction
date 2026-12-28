@@ -63,7 +63,7 @@ export function saveOrders(db, owner, orders) {
 
 /** An order from EVE, in this app's words. */
 function describeOrder(o) {
-  const issuedAt = Date.parse(o.issued);
+  const issuedAt = Date.parse(o.issued); // EVE sets this again whenever the order is modified
   return { id: o.order_id, typeId: o.type_id, buy: Boolean(o.is_buy_order), forCorporation: Boolean(o.is_corporation),
     issuerId: o.issued_by ?? null, price: o.price, left: o.volume_remain, total: o.volume_total, min: o.min_volume ?? 1, range: o.range,
     locationId: o.location_id, issuedAt, expiresAt: issuedAt + o.duration * 86_400_000 };
@@ -77,7 +77,8 @@ export const quietWait = (quiet) => Math.min(LONGEST_WAIT_MS, USUAL_WAIT_MS * 2 
  * orders: null when EVE won't show that market, dueAt: when EVE may have something newer
  */
 export function saveBook(db, locationId, typeId, orders, { at = Date.now(), dueAt = at + USUAL_WAIT_MS } = {}) {
-  const book = orders?.map((o) => ({ id: o.order_id, buy: Boolean(o.is_buy_order), price: o.price, left: o.volume_remain, min: o.min_volume ?? 1 })) ?? null;
+  const book = orders?.map((o) => ({ id: o.order_id, buy: Boolean(o.is_buy_order), price: o.price, left: o.volume_remain, min: o.min_volume ?? 1,
+    ...(o.issued && { issuedAt: Date.parse(o.issued) }) })) ?? null;
   // Each order against all others, whoever's they are, because people see different ones as their own.
   const status = db.prepare(`SELECT DISTINCT order_id, data FROM market_orders WHERE data ->> '$.location_id' = ? AND data ->> '$.type_id' = ? ORDER BY order_id`)
     .all(locationId, typeId).map((r) => {
@@ -217,7 +218,7 @@ export function createOrderSync({ db, esi, accounts, names, log = console.log })
  * state: best, tied, beaten, gone (not on the market any more), pending (not compared yet) or hidden (EVE won't show this market)
  */
 export function compareOrder(order, book, mine, now) {
-  const nothing = { rival: null, ahead: 0, unitsAhead: 0, smallFront: null, price: order.price, left: order.left };
+  const nothing = { rival: null, ahead: 0, unitsAhead: 0, smallFront: null, price: order.price, left: order.left, modifiedAt: order.issuedAt };
   if (book && !book.orders) return { ...nothing, state: 'hidden' };
   const listed = book?.orders.find((o) => o.id === order.id);
   // Checked before the age of the prices, because an order that left never comes back.
@@ -232,7 +233,8 @@ export function compareOrder(order, book, mine, now) {
   const rival = rivals.length ? rivals.reduce((best, o) => (order.buy ? o.price > best : o.price < best) ? o.price : best, rivals[0].price) : null;
   return { state: better.length ? 'beaten' : rival === price ? 'tied' : 'best', rival, ahead: better.length,
     unitsAhead: better.reduce((sum, o) => sum + o.left, 0),
-    smallFront: better.length ? smallFront(listed ? competing : [...competing, { ...order, price, left }]) : null, price, left };
+    smallFront: better.length ? smallFront(listed ? competing : [...competing, { ...order, price, left }]) : null, price, left,
+    modifiedAt: Math.max(order.issuedAt, listed?.issuedAt ?? 0) };
 }
 
 /**

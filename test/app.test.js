@@ -1069,6 +1069,16 @@ test('an order that left the market is not called the best, unless it is too new
   assert.deepEqual([fresh.state, fresh.rival], ['best', null]);
 });
 
+test('an order says when it was last modified, from the market when that is newer', () => {
+  const now = Date.now(), mine = new Set([1]);
+  const order = { id: 1, buy: false, price: 5, left: 1, min: 1, issuedAt: now - 3600_000 };
+  const modified = (more) => compareOrder(order, { read_at: now, orders: [{ id: 1, buy: false, price: 5, left: 1, min: 1, ...more }] }, mine, now).modifiedAt;
+  assert.equal(modified({ issuedAt: now - 60_000 }), now - 60_000);
+  assert.equal(modified({ issuedAt: now - 7200_000 }), order.issuedAt);
+  assert.equal(modified({}), order.issuedAt); // saved before the market's date was kept
+  assert.equal(compareOrder(order, undefined, mine, now).modifiedAt, order.issuedAt);
+});
+
 test('market orders are read again as soon as EVE may have something newer, and not before', async (t) => {
   const asked = [];
   let fresh = 300_000;

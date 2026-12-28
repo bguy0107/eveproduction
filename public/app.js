@@ -156,7 +156,7 @@ async function show() {
   const { page } = asked;
   const mine = ++opened;
   updating = null;
-  tickJobs = null;
+  tickPage = null;
   lateAnswers.clear();
   try {
     if (me) drawNavigation(page); // answers the click at once, even if the data takes a moment
@@ -442,7 +442,7 @@ function drawTimers() {
 setInterval(async () => {
   if (!me || !clock) return;
   drawTimers();
-  tickJobs?.();
+  tickPage?.();
   const due = clock.loads.some((l) => l.at === null) ||
     [clock.prices, pageRead(), nextAssets()[0]?.at, ...clock.loads.map((l) => l.at)].some((at) => at !== null && at !== undefined && at <= Date.now());
   if (document.hidden || Date.now() - clock.askedAt < (due ? POLL_MS : IDLE_POLL_MS)) return;
@@ -964,7 +964,7 @@ const JOB_STATUSES = { ready: 'Ready to deliver', active: 'Running', paused: 'Pa
 
 const jobFilter = { text: '', activity: '', status: '' };
 const jobSort = { key: 'ends', down: false };
-let tickJobs = null; // keeps the time left on the open page current
+let tickPage = null; // keeps the times on the open page current
 
 function jobTimeLeft(ms) {
   const minutes = Math.ceil(ms / 60_000);
@@ -972,6 +972,9 @@ function jobTimeLeft(ms) {
   if (days) return `${days} d ${hours} h`;
   return hours ? `${hours} h ${minutes % 60} min` : `${minutes} min`;
 }
+
+/** How long ago something was: "3 h 12 min ago", or only the days after the first one. */
+const timeAgo = (at) => `${jobTimeLeft(Math.max(0, Date.now() + clock.ahead - at)).replace(/ \d+ h$/, '')} ago`;
 
 /** Says which logins or refusals keep jobs, contracts, market orders or wallets from showing, and what to do about each. */
 function readProblems({ logins, waiting, errors, reading }, noun) {
@@ -1075,7 +1078,7 @@ async function showJobs() {
     total, grid.box,
     !me.corporations.length && h('p', { class: 'quiet small' }, 'Corporation jobs show here once a Director or the CEO connects the corporation, or a director approves you. ', h('a', { href: '#characters' }, 'Go to Characters')));
 
-  tickJobs = () => {
+  tickPage = () => {
     // A job finished: its status, the counts and maybe the filters change.
     if (readyOnes() !== ready) return refilter();
     for (const el of grid.box.querySelectorAll('[data-ends]')) {
@@ -1251,7 +1254,8 @@ async function showOrders() {
     { key: 'owner', label: 'For', help: 'The character or corporation the order belongs to', text: true, rising: true, value: (o) => owners.get(o.owner),
       cell: (o) => h('div', {}, owners.get(o.owner)?.replace(' (corporation)', ''),
         o.owner.startsWith('corp:') ? h('small', {}, `Placed by ${o.issuer ?? 'someone unknown'}`) : o.forCorporation && h('small', {}, 'For the corporation')) },
-    { key: 'ends', label: 'Expires', help: 'Point at one for the date', rising: true, value: (o) => o.expiresAt, cell: (o) => h('span', { title: time(o.expiresAt) }, jobTimeLeft(o.expiresAt - Date.now() - clock.ahead).replace(/ [1-9]?\d h$/, '')) },
+    { key: 'modified', label: 'Last modified', help: 'Time since you placed the order or last changed it. Point at one for the date and when it expires.', value: (o) => -o.modifiedAt,
+      cell: (o) => h('span', { 'data-since': o.modifiedAt, title: `${time(o.modifiedAt)}. Expires ${time(o.expiresAt)}.` }, timeAgo(o.modifiedAt)) },
   ];
   // Jita is always there, so the page can start on it.
   const stations = new Map([[JITA_STATION, 'Jita IV - Moon 4 - Caldari Navy Assembly Plant'], ...rows.map((o) => [String(o.locationId), o.location ?? `Unknown location ${o.locationId}`])]);
@@ -1297,6 +1301,13 @@ async function showOrders() {
     h('p', { class: 'quiet small' }, 'Each item is checked on its own, every 5 minutes at first. After its status has stayed the same for more than 2 checks, the wait doubles each time, up to 1 hour. It goes back to 5 minutes when the status changes, or when you place an order for the item or change your price. Opening this page, or pressing Refresh all orders, checks everything older than 5 minutes right away. EVE has nothing newer before that. EVE updates the list of your own orders every 20 minutes, so a new order can take that long to show.'),
     h('p', { class: 'quiet small' }, 'A yellow sign means that the order in front of yours is small, so it may sell out soon: it has no more units left than any other of the five best-priced orders at the station. Your own orders count among those five.'),
     !me.corporations.length && h('p', { class: 'quiet small' }, 'Corporation orders show here once a Director or the CEO connects the corporation, or a director approves you. ', h('a', { href: '#characters' }, 'Go to Characters')));
+
+  tickPage = () => {
+    for (const el of grid.box.querySelectorAll('[data-since]')) {
+      const text = timeAgo(Number(el.dataset.since));
+      if (el.textContent !== text) el.textContent = text;
+    }
+  };
 }
 
 /** A plain table of items with what they are worth. withVolume: also how much room they take */
