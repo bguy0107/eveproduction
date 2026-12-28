@@ -610,7 +610,10 @@ function historySection(typeId, units) {
 const sumList = (sums) => h('dl', { class: 'sums' }, sums.flatMap(([label, text, sum]) =>
   [h('dt', { class: sum && 'sum' }, label), h('dd', { class: sum && 'sum' }, text)]));
 
-/** What building it costs, line by line, next to the materials it takes. */
+// Items whose materials are unfolded, so they still are after opening a material and coming back
+const unfolded = new Set();
+
+/** What building it costs, line by line. The materials are folded into their line. */
 function buildBreakdown(d, whose) {
   const print = {
     owned: ['Blueprint', 'You own it'],
@@ -620,22 +623,25 @@ function buildBreakdown(d, whose) {
     invention: ['Invention', d.blueprint.unknown ? 'Not included: a datacore or relic has no Jita price' : isk(d.blueprint.perRun * d.runs)],
   }[d.blueprint.source];
   return h('div', { class: 'breakdown' },
-    sumList([
-      ['Materials', isk(d.materialTotal) + (d.missing.length ? ', without the ones that have no price' : '')],
-      [`Job fees in ${d.facility.system}`, isk(d.jobFee)],
-      print,
-      ['Total', isk(d.total), true],
-      ['Build cost for one', isk(d.buildCost)],
-      [d.estimate ? 'Average price across EVE (none for sale in Jita)' : 'Jita price for one', isk(d.jita)],
-      ['Profit for one, after fees', signed(d.profit)],
-    ]),
+    h('details', { open: unfolded.has(d.productId),
+      ontoggle: (e) => unfolded[e.target.open ? 'add' : 'delete'](d.productId) },
+    h('summary', {}, h('span', {}, `Materials (${d.materials.length})`),
+      h('span', {}, isk(d.materialTotal) + (d.missing.length ? ', without the ones that have no price' : ''))),
     h('div', { class: 'scroll' }, h('table', {},
       h('thead', {}, h('tr', {}, ['Material', 'Needed', 'You have', 'Each', 'Total'].map((t) => h('th', { scope: 'col' }, t)))),
       h('tbody', {}, d.materials.map((m) => h('tr', {},
         h('td', {}, itemCell(m, m.build && 'Cheaper to build, priced that way', { whose, newTab: false })),
         h('td', {}, whole.format(m.quantity)),
         h('td', { class: m.held < m.quantity ? 'quiet' : '' }, whole.format(m.held)),
-        h('td', {}, isk(m.each)), h('td', {}, isk(m.total))))))));
+        h('td', {}, isk(m.each)), h('td', {}, isk(m.total)))))))),
+    sumList([
+      [`Job fees in ${d.facility.system}`, isk(d.jobFee)],
+      print,
+      ['Total', isk(d.total), true],
+      ['Build cost for one', isk(d.buildCost)],
+      [d.estimate ? 'Average price across EVE (none for sale in Jita)' : 'Jita price for one', isk(d.jita)],
+      ['Profit for one, after fees', signed(d.profit)],
+    ]));
 }
 
 async function showItem(typeId, asked) {

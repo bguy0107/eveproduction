@@ -111,8 +111,15 @@ tbody tr:hover td { background: color-mix(in srgb, var(--accent) 6%, transparent
 .back:hover { text-decoration: underline; }
 .heading { display: flex; gap: 1rem; align-items: center; }
 .heading p { margin: 0; }
-.breakdown { display: grid; grid-template-columns: minmax(20rem, 26rem) minmax(0, 1fr); gap: 0 2rem; align-items: start; }
-.breakdown .scroll { margin: 1.25rem 0; }
+.breakdown { max-width: 48rem; margin: 1.25rem 0; }
+.breakdown .sums { max-width: none; margin: .35rem 0 0; }
+.breakdown summary { display: flex; gap: .5rem; cursor: pointer; color: var(--quiet); font-variant-numeric: tabular-nums; }
+.breakdown summary:hover { color: var(--text); }
+.breakdown summary::-webkit-details-marker { display: none; }
+.breakdown summary::before { content: "▸"; }
+.breakdown [open] summary::before { content: "▾"; }
+.breakdown summary span:last-child { margin-left: auto; color: var(--text); text-align: right; }
+.breakdown .scroll { margin: .5rem 0 .75rem 1.25rem; }
 .sums { display: grid; grid-template-columns: 1fr auto; gap: .35rem 0; margin: 1.25rem 0; max-width: 34rem; font-variant-numeric: tabular-nums; }
 .sums dt { color: var(--quiet); }
 .sums dd { margin: 0; padding-left: 1.5rem; text-align: right; }
@@ -148,9 +155,6 @@ tbody tr:hover td { background: color-mix(in srgb, var(--accent) 6%, transparent
   #menu { flex-direction: row; position: static; padding: 0 .75rem; }
   #menu a { padding: .7rem .75rem; border-left: 0; border-bottom: 2px solid transparent; border-radius: 0; }
   #menu a[aria-current] { background: none; border-color: var(--accent); }
-}
-@media (max-width: 1100px) {
-  .breakdown { display: block; }
 }
 @media (max-width: 640px) {
   main { padding: 1rem; }
