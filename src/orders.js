@@ -163,8 +163,22 @@ export function compareOrder(order, book, mine, now) {
 }
 
 /**
+ * With several orders for one item at one place, only the best one matters once it has the best price there. The sell orders
+ * and the buy orders each count on their own. also: { orders, isk } is what the order that stays stands for besides itself
+ */
+export function leaveOutCovered(orders) {
+  const groups = Map.groupBy(orders, (o) => `${o.locationId}/${o.typeId}/${o.buy}`);
+  return [...groups.values()].flatMap((same) => {
+    const [first, ...others] = [...same].sort((a, b) => (a.buy ? b.price - a.price : a.price - b.price) || a.issuedAt - b.issuedAt);
+    if (first.state !== 'best') return same;
+    return [{ ...first, also: { orders: others.length, isk: others.reduce((sum, o) => sum + o.left * o.price, 0) } }];
+  });
+}
+
+/**
  * The open orders of these owners, each compared with the others at the same place.
  * visible: every owner this person can see. Their orders don't compete with each other.
+ * Leaves out the ones that another of these orders already covers.
  */
 export function comparedOrders(db, owners, visible, now) {
   const mine = new Set(db.prepare(`SELECT order_id FROM market_orders WHERE owner IN (${marks(visible)})`).all(...visible).map((r) => r.order_id));
@@ -180,14 +194,14 @@ export function comparedOrders(db, owners, visible, now) {
   };
   const rows = db.prepare(`SELECT * FROM market_orders WHERE owner IN (${marks(owners)}) ORDER BY owner`).all(...owners);
   // An order placed for a corporation can be in the lists of both, and is the corporation's.
-  return [...new Map(rows.map((r) => [r.order_id, r])).values()].map((r) => {
+  return leaveOutCovered([...new Map(rows.map((r) => [r.order_id, r])).values()].map((r) => {
     const o = JSON.parse(r.data);
     const issuedAt = Date.parse(o.issued);
     const order = { id: o.order_id, owner: r.owner, typeId: o.type_id, buy: Boolean(o.is_buy_order), forCorporation: Boolean(o.is_corporation),
       issuerId: o.issued_by ?? null, price: o.price, left: o.volume_remain, total: o.volume_total, min: o.min_volume ?? 1, range: o.range,
       locationId: o.location_id, issuedAt, expiresAt: issuedAt + o.duration * 86_400_000 };
     return { ...order, ...compareOrder(order, bookOf(o.location_id, o.type_id), mine, now) };
-  }).filter((o) => o.expiresAt > now && o.state !== 'gone'); // EVE can go on listing those for 20 minutes
+  }).filter((o) => o.expiresAt > now && o.state !== 'gone')); // EVE can go on listing those for 20 minutes
 }
 
 /** What the page lists, with names. */

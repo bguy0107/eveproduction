@@ -15,7 +15,7 @@ import { loadStaticData } from '../src/sde.js';
 import { seedSampleMarket } from '../src/demo.js';
 import { createJobSync } from '../src/jobs.js';
 import { createContractSync } from '../src/contracts.js';
-import { compareOrder, createOrderSync } from '../src/orders.js';
+import { compareOrder, createOrderSync, leaveOutCovered } from '../src/orders.js';
 import { createCourier } from '../src/courier.js';
 import { createNames } from '../src/names.js';
 import { createBlueprintOffers } from '../src/blueprint-sales.js';
@@ -843,14 +843,18 @@ test('market orders are compared with the others at the same station', async (t)
   const { rows, problems } = await director.get('/orders');
   const byId = Object.fromEntries(rows.map((r) => [r.id, r]));
   // 31: the corporation's own lower price, and a lower one at another station, don't count. 34 is in both lists.
-  assert.deepEqual(states(rows), { 31: 'best', 32: 'beaten', 33: 'beaten', 34: 'tied', 35: 'best' });
-  assert.deepEqual([byId[31].price, byId[31].left, byId[31].rival, byId[31].location], [695_000, 7, 698_000, 'Jita 4-4']); // fresher than the own list
+  // 31 and 35 are for the same item, and 35 is the lowest sell, so 31 is left out.
+  assert.deepEqual(states(rows), { 32: 'beaten', 33: 'beaten', 34: 'tied', 35: 'best' });
+  assert.deepEqual(byId[35].also, { orders: 1, isk: 7 * 695_000 });
   assert.deepEqual([byId[32].rival, byId[32].ahead, byId[32].unitsAhead], [4.2, 2, 14]); // not the one with a large minimum
   assert.deepEqual([byId[33].rival, byId[33].ahead], [4.9, 1]);
   assert.deepEqual([byId[34].owner, byId[34].issuer], [`corp:${HOME}`, 'Director']);
   assert.deepEqual(problems, { logins: [], waiting: [], errors: [], reading: [] });
   assert.equal((await director.get('/me')).beatenOrders, 2);
-  assert.deepEqual((await director.get('/orders?owner=char:1')).rows.map((r) => r.id), [31, 32, 33, 34]);
+  const own = (await director.get('/orders?owner=char:1')).rows;
+  assert.deepEqual(own.map((r) => r.id).sort(), [31, 32, 33, 34]);
+  const rifter = own.find((r) => r.id === 31);
+  assert.deepEqual([rifter.price, rifter.left, rifter.rival, rifter.location], [695_000, 7, 698_000, 'Jita 4-4']); // fresher than the own list
 });
 
 test('corporation orders are only for directors and people they approve', async (t) => {
@@ -880,7 +884,7 @@ test('a structure that refuses is not compared, and old logins are asked to sign
   assert.equal(await version(), known);
   delete PEOPLE[1].noDocking;
   db.exec('UPDATE market_books SET read_at = 1');
-  assert.equal(states((await pilot.get('/orders')).rows)[31], 'pending'); // too old to say anything
+  assert.equal(states((await pilot.get('/orders')).rows)[35], 'pending'); // too old to say anything
   await orders.sync();
   assert.equal(states((await pilot.get('/orders')).rows)[33], 'beaten');
   assert.notEqual(await version(), known);
@@ -896,7 +900,7 @@ test('an order that left the market leaves the page while EVE still lists it', a
   await pilot.signIn('1-corp');
   assert.equal((await pilot.get('/me')).beatenOrders, 2);
   db.exec("UPDATE market_books SET orders = '[]' WHERE type_id = 34 AND location_id = 60003760");
-  assert.deepEqual((await pilot.get('/orders')).rows.map((r) => r.id), [31, 33, 34, 35]);
+  assert.deepEqual((await pilot.get('/orders')).rows.map((r) => r.id).sort(), [33, 34, 35]);
   assert.equal((await pilot.get('/me')).beatenOrders, 1);
 });
 
@@ -907,6 +911,17 @@ test('an order that left the market is not called the best, unless it is too new
   assert.equal(compareOrder(order, book, new Set([1]), now + 2 * 3600_000).state, 'gone'); // also when the prices are old
   const fresh = compareOrder({ ...order, issuedAt: now - 60_000 }, book, new Set([1]), now);
   assert.deepEqual([fresh.state, fresh.rival], ['best', null]);
+});
+
+test('with several orders for one item, the best one covers the others of its kind at that station', () => {
+  const order = (id, buy, price, state, more) => ({ id, buy, price, state, left: 1, typeId: 1, locationId: 1, issuedAt: id, ...more });
+  const kept = (...orders) => leaveOutCovered(orders).map((o) => o.id);
+  assert.deepEqual(kept(order(1, false, 9, 'beaten'), order(2, false, 5, 'best'), order(3, false, 6, 'best')), [2]);
+  assert.deepEqual(kept(order(1, true, 3, 'beaten'), order(2, true, 4, 'best')), [2]);
+  assert.deepEqual(kept(order(1, true, 3, 'beaten'), order(2, false, 5, 'best')), [1, 2]); // a buy and a sell order
+  assert.deepEqual(kept(order(1, false, 9, 'beaten'), order(2, false, 5, 'best', { locationId: 2 })), [1, 2]);
+  assert.deepEqual(kept(order(1, false, 9, 'beaten'), order(2, false, 8, 'beaten')), [1, 2]);
+  assert.deepEqual(kept(order(1, false, 9, 'beaten'), order(2, false, 5, 'tied')), [1, 2]);
 });
 
 test('Ready To Sell lists the structures with items in the chosen corporation hangar', async (t) => {

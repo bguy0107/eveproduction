@@ -885,7 +885,8 @@ async function showOrders() {
       : h('div', { class: 'item' }, itemPicture(o), h('div', {}, o.name, h('small', {}, sideName(o)))) },
     { key: 'state', label: 'Status', help: 'Compared with other people’s orders at the same station', text: true, rising: true, value: (o) => Object.keys(ORDER_STATES).indexOf(o.state),
       cell: (o) => h('div', { title: ORDER_NOTES[o.state] }, h('span', { class: `order-state ${o.state}` }, orderStateName(o)),
-        o.state === 'beaten' && h('small', { title: `${whole.format(o.unitsAhead)} units at a better price` }, `${whole.format(o.ahead)} order${o.ahead > 1 ? 's' : ''} ahead`)) },
+        o.state === 'beaten' && h('small', { title: `${whole.format(o.unitsAhead)} units at a better price` }, `${whole.format(o.ahead)} order${o.ahead > 1 ? 's' : ''} ahead`),
+        o.also?.orders > 0 && h('small', { title: 'Your other orders for this item at this station. They aren’t listed, because this one has the best price.' }, `+${whole.format(o.also.orders)} more of yours`)) },
     { key: 'price', label: 'Your price', help: 'For one unit', value: (o) => o.price, cell: (o) => exact(o.price) },
     { key: 'rival', label: 'Best other price', help: 'The lowest sell or highest buy order of someone else at the same station', value: (o) => o.rival,
       cell: (o) => o.rival === null ? h('span', { class: 'quiet' }, compared(o) ? 'No other orders' : '–') : h('div', {}, exact(o.rival), h('small', {}, gapNote(o))) },
@@ -905,7 +906,7 @@ async function showOrders() {
   const drawTotal = () => {
     const shown = matches();
     const counts = Map.groupBy(shown, (o) => o.state);
-    const sum = (buy) => shown.filter((o) => o.buy === buy).reduce((all, o) => all + o.left * o.price, 0);
+    const sum = (buy) => shown.filter((o) => o.buy === buy).reduce((all, o) => all + o.left * o.price + (o.also?.isk ?? 0), 0);
     fill(total, Object.entries(ORDER_STATES).filter(([state]) => counts.has(state))
       .flatMap(([state, label], i) => [i > 0 && ', ', h('strong', {}, whole.format(counts.get(state).length)), ` ${label.toLowerCase()}`]),
     shown.length > 0 && ['. Selling ', h('strong', {}, `${isk(sum(false))} ISK`), ', buying for ', h('strong', {}, `${isk(sum(true))} ISK`), '.']);
@@ -925,7 +926,7 @@ async function showOrders() {
       select('Status', [['', 'Any status'], ...Object.entries(ORDER_STATES).filter(([key]) => !RARE_ORDER_STATES.includes(key) || key === orderFilter.state || rows.some((o) => o.state === key))],
         orderFilter.state, (v) => { orderFilter.state = v; refilter(); })),
     total, grid.box,
-    h('p', { class: 'quiet small' }, 'Only orders placed at the same station count, so a buy order from a nearby system that also reaches it doesn’t. Orders you can see here don’t compete with each other. Buy orders with a higher minimum amount than yours are left out. EVE can take 20 minutes to list an order you just placed.'),
+    h('p', { class: 'quiet small' }, 'Only orders placed at the same station count, so a buy order from a nearby system that also reaches it doesn’t. Your own orders don’t compete with each other. When one of several for the same item has the best price, only that one is listed, and the ISK totals still count the others. Buy orders with a higher minimum amount than yours are left out. EVE can take 20 minutes to list an order you just placed.'),
     !me.corporations.length && h('p', { class: 'quiet small' }, 'Corporation orders show here once a Director or the CEO connects the corporation, or a director approves you. ', h('a', { href: '#characters' }, 'Go to Characters')));
 }
 

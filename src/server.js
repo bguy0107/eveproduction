@@ -217,7 +217,7 @@ export function createServer({ db, config, sso, accounts, sync, jobs, contracts,
       beatenOrders: compared.filter((o) => o.state === 'beaten').length,
       ordersIn: schedule.msUntil(ORDER_JOB),
       // Not every change in a market matters, only those in how these orders compare.
-      ordersVersion: sha256(JSON.stringify(compared.map((o) => [o.id, o.state, o.price, o.left, o.rival, o.ahead]))),
+      ordersVersion: sha256(JSON.stringify(compared.map((o) => [o.id, o.state, o.price, o.left, o.rival, o.ahead, o.also]))),
       structuresToShip: hangarCounts(db, corporationOwners(req.user.id)).get(settingsOf(req.user, null).shipHangar) ?? 0,
       loads: progress.current(),
       ready: Boolean(getStaticData()?.types.size && getMeta(db, 'prices_at') && getMeta(db, 'industry_at')),
