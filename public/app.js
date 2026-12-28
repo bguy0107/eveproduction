@@ -710,7 +710,7 @@ async function showAssets() {
     { key: 'change', label: `Value change, ${periodName(period)}`, help: 'How the market price moved, times what you have now', value: gained,
       cell: (r) => r.changePct === null
         ? h('span', { class: 'quiet', title: 'Not enough sales on record for this period' }, '–')
-        : h('div', { class: r.changePct < 0 ? 'bad' : '' }, signed(gained(r)), h('small', {}, percent(r.changePct))) },
+        : h('div', { class: r.changePct < 0 ? 'bad' : r.changePct > 0 ? 'good' : '' }, signed(gained(r)), h('small', {}, percent(r.changePct))) },
     { key: 'cost', label: 'Build cost', help: 'For one unit', value: (r) => r.buildCost, cell: costCell },
     { key: 'verdict', label: 'Cheaper to', help: 'Building one now, or buying it at the Jita price', value: verdict, cell: verdictCell },
   ];
@@ -727,7 +727,7 @@ async function showAssets() {
     const change = sum(known, gained);
     const before = sum(known, worth) - change;
     fill(total, 'Worth ', h('strong', {}, `${isk(sum(rows, worth))} ISK`), ' in Jita',
-      before > 0 && [', ', h('strong', { class: change < 0 ? 'bad' : '' }, `${signed(change)} (${percent(change / before * 100)})`),
+      before > 0 && [', ', h('strong', { class: change < 0 ? 'bad' : change > 0 ? 'good' : '' }, `${signed(change)} (${percent(change / before * 100)})`),
         ` over the ${lastPeriod(period).toLowerCase().replace('1 ', '')}`,
         known.length < rows.length && h('span', { class: 'quiet' }, `, leaving out ${whole.format(rows.length - known.length)} item${rows.length - known.length > 1 ? 's' : ''} without enough sales on record`)]);
   };
