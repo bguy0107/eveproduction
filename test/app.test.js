@@ -650,7 +650,7 @@ test('pages only hear about new jobs when something changed, and removing a char
 });
 
 test('the contracts page lists personal and corporation contracts with what is in them', async (t) => {
-  const { browser } = await startApp(t);
+  const { db, browser } = await startApp(t);
   const director = browser();
   await director.signIn('1-corp');
   const { rows, problems } = await director.get('/contracts');
@@ -664,6 +664,12 @@ test('the contracts page lists personal and corporation contracts with what is i
   assert.deepEqual([byId[23].itemsState, byId[23].acceptor, byId[23].from, byId[23].to, byId[23].dueAt - byId[23].acceptedAt],
     ['hidden', 'Stranger', 'Jita 4-4', 'Unknown location', 3 * 86_400_000]);
   assert.deepEqual(problems, { logins: [], waiting: [], errors: [], reading: [] });
+
+  // For the count in the menu: one is in two lists but counts once, one is in progress, and expired ones don't count
+  const open = async () => (await director.get('/me')).openContracts.length;
+  assert.equal(await open(), 2);
+  db.exec("UPDATE contracts SET data = json_set(data, '$.date_expired', '2020-01-01T00:00:00Z') WHERE contract_id = 21");
+  assert.equal(await open(), 1);
 
   const auction = await director.get('/contracts/22');
   assert.deepEqual(auction.bids.map((b) => [b.bidder, b.amount]), [['Member', 9e6], ['Stranger', 7e6]]);
@@ -681,6 +687,7 @@ test('corporation contracts are only for directors and people they approve', asy
   assert.deepEqual((await member.get('/contracts')).rows.map((r) => r.id), [21, 22]);
   assert.equal((await member.send('/api/contracts/23')).status, 404);
   assert.ok(!(await member.get('/me')).contractsVersion.includes('corp:'));
+  assert.equal((await member.get('/me')).openContracts.length, 2);
   await director.send(`/api/corporations/${HOME}/viewers/2`, { method: 'PUT', body: '{"approved":true}' });
   assert.equal((await member.send('/api/contracts/23')).status, 200);
 });

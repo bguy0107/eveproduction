@@ -12,7 +12,7 @@ import { JITA_DAYS, jitaItem } from './jita-history.js';
 import { NotAllowedError } from './accounts.js';
 import { loginScopes } from './sso.js';
 import { JOBS, jobRows, jobWaits } from './jobs.js';
-import { contractDetails, contractRows, CONTRACTS } from './contracts.js';
+import { contractDetails, contractRows, CONTRACTS, openContracts } from './contracts.js';
 import { readProblems, readsVersion } from './reads.js';
 
 const SESSION_COOKIE = 'session';
@@ -187,6 +187,7 @@ export function createServer({ db, config, sso, accounts, sync, jobs, contracts,
       jobsIn: schedule.msUntil(INDUSTRY_JOB),
       jobWaits: jobWaits(db, visibleOwners(req.user.id), Date.now()),
       jobsVersion: readsVersion(db, JOBS, visibleOwners(req.user.id)),
+      openContracts: openContracts(db, visibleOwners(req.user.id), Date.now()),
       contractsIn: schedule.msUntil(CONTRACT_JOB),
       contractsVersion: readsVersion(db, CONTRACTS, visibleOwners(req.user.id)),
       loads: progress.current(),

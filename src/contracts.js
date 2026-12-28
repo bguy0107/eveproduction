@@ -159,6 +159,11 @@ export function createContractSync({ db, esi, accounts, names, log = console.log
   return { sync };
 }
 
+/** Milliseconds until each open contract of these owners expires. Open ones wait for someone to accept them. */
+export const openContracts = (db, owners, now) => db.prepare(`SELECT data ->> '$.date_expired' AS expires FROM contracts
+  WHERE owner IN (${owners.map(() => '?').join()}) AND data ->> '$.status' = 'outstanding' GROUP BY contract_id`).all(...owners)
+  .map((c) => Date.parse(c.expires) - now).filter((ms) => ms > 0);
+
 /** One row per contract these owners take part in, with the names of everyone and every place in it. */
 function readContracts(db, { systems }, owners, onlyId = null) {
   const personName = db.prepare('SELECT name FROM character_names WHERE id = ?');
