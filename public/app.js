@@ -70,7 +70,7 @@ function showSignIn() {
     h('p', {}, 'See what your assets cost to build, what they sell for in Jita, and what you could build from the materials you already have.'),
     error && h('p', { class: 'bad', role: 'alert' }, error),
     h('a', { class: 'button primary', href: '/auth/login' }, 'Sign in with EVE Online'),
-    h('p', { class: 'quiet small' }, 'You sign in on EVE’s own site. The app can read your assets, blueprints, industry jobs, contracts, market orders and wallets. It can also open the market window in your game when you ask it to. It can’t change anything else in game.')));
+    h('p', { class: 'quiet small' }, 'You sign in on EVE’s own site. The app can read your assets, blueprints, industry jobs, contracts, market orders, wallets and skills. It can also open the market window in your game when you ask it to. It can’t change anything else in game.')));
 }
 
 /** How many jobs are ready to deliver, contracts are open, orders are beaten and structures have items to ship, in the menu on every page. */
@@ -1222,6 +1222,15 @@ const smallFrontSign = (o) => withCard(h('span', { class: 'sign', tabIndex: 0, r
     ...o.smallFront.next.map((left, i) => [`Units in number ${i + 2}`, whole.format(left)]),
   ].map(([label, value]) => h('tr', {}, h('td', {}, label), h('td', {}, value))))));
 
+/** How many orders each character has open out of how many they can have, at all stations. Only the chosen one, if there is one. */
+function orderLimits(counts) {
+  const chosen = counts.filter((c) => owner === `char:${c.id}`);
+  return h('p', { class: 'total limits' }, (chosen.length ? chosen : counts).map((c) => h('span', {},
+    `${c.name}: `, h('strong', { title: c.limit === null ? null : c.open < c.limit ? `Room for ${whole.format(c.limit - c.open)} more. Orders at all stations count, also those placed for a corporation.` : 'No room for more orders.' },
+      c.limit === null ? whole.format(c.open) : `${whole.format(c.open)} of ${whole.format(c.limit)}`), ' orders open',
+    c.needsLogin && [' (', h('a', { href: `/auth/login${me.characters.find((m) => m.id === c.id)?.corpLogin ? '?corp=1' : ''}` }, 'sign in again'), ' to see how many are allowed)'])));
+}
+
 /** Asks EVE about all orders at once. It is kept outside the page, so an update meanwhile doesn't take it away. */
 const refreshOrders = (() => {
   const note = h('span', { class: 'quiet small', role: 'status' });
@@ -1242,7 +1251,7 @@ const refreshOrders = (() => {
 })();
 
 async function showOrders() {
-  const { rows, problems } = await forThisPage(api(`/orders?owner=${owner}${updating ? '' : '&opened=1'}`));
+  const { rows, counts, problems } = await forThisPage(api(`/orders?owner=${owner}${updating ? '' : '&opened=1'}`));
   const owners = new Map(ownerOptions());
   const compared = (o) => !RARE_ORDER_STATES.includes(o.state);
   const gap = (o) => o.rival === null ? null : Math.abs(o.rival - o.price) / o.price * 100;
@@ -1311,6 +1320,7 @@ async function showOrders() {
     h('div', { class: 'page-top' }, h('h1', {}, 'Market Orders'),
       h('label', { class: 'station' }, 'Station', select('Station', stationOptions, orderFilter.station, (v) => { orderFilter.station = v; refilter(); })), refreshOrders),
     h('p', { class: 'quiet' }, 'Your open orders, and whether each one is the lowest sell or the highest buy order at its station.'),
+    orderLimits(counts),
     problems && readProblems(problems, 'market orders'),
     h('div', { class: 'filters' },
       h('input', { type: 'search', placeholder: 'Search items, locations or people', 'aria-label': 'Search items, locations or people', value: orderFilter.text,

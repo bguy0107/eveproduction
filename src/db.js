@@ -65,7 +65,9 @@ CREATE TABLE IF NOT EXISTS characters (
   -- 1 for directors and the CEO. roles_checked_at is empty until EVE has been asked.
   is_director INTEGER NOT NULL DEFAULT 0, roles_checked_at INTEGER, scopes TEXT NOT NULL DEFAULT '',
   refresh_token TEXT, access_token TEXT, access_expires_at INTEGER DEFAULT 0,
-  synced_at INTEGER, sync_after INTEGER DEFAULT 0, sync_error TEXT);
+  synced_at INTEGER, sync_after INTEGER DEFAULT 0, sync_error TEXT,
+  -- How many market orders their skills allow. Empty until EVE has been asked.
+  order_limit INTEGER);
 CREATE TABLE IF NOT EXISTS corporations (
   id INTEGER PRIMARY KEY, name TEXT NOT NULL,
   synced_at INTEGER, sync_after INTEGER DEFAULT 0, sync_error TEXT);
@@ -173,7 +175,8 @@ export function openDb(file) {
     ['types', 'volume', 'REAL'], ['blueprints', 'root_location_id', 'INTEGER'],
     ['blueprints', 'container_id', 'INTEGER'], ['blueprints', 'container_type_id', 'INTEGER'], ['blueprints', 'container_name', 'TEXT'],
     ['assets', 'hangar', 'INTEGER'], ['assets', 'assembled', 'INTEGER'], ['market_books', 'due_at', 'INTEGER'],
-    ['market_books', 'status', 'TEXT'], ['market_books', 'quiet', 'INTEGER']];
+    ['market_books', 'status', 'TEXT'], ['market_books', 'quiet', 'INTEGER'],
+    ['characters', 'order_limit', 'INTEGER']];
   for (const [table, column, type] of added) {
     const columns = db.prepare('SELECT name FROM pragma_table_info(?)').all(table).map((c) => c.name);
     if (columns.includes(column)) continue;

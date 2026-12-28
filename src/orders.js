@@ -1,5 +1,5 @@
 import { transaction } from './db.js';
-import { CHARACTER_ORDERS_SCOPE, CORPORATION_ORDERS_SCOPE, STRUCTURE_MARKETS_SCOPE } from './sso.js';
+import { CHARACTER_ORDERS_SCOPE, CORPORATION_ORDERS_SCOPE, SKILLS_SCOPE, STRUCTURE_MARKETS_SCOPE } from './sso.js';
 import { isListed } from './inventory.js';
 import { FIRST_STRUCTURE_ID } from './names.js';
 import { createReader, noteRead } from './reads.js';
@@ -30,6 +30,14 @@ const SETTLED_MS = 10 * MINUTE;
 
 // The order in front is small when none of the best-priced orders, this many with itself, has fewer units.
 const TOP_ORDERS = 5;
+
+// Everyone can have 5 orders, and each level of these skills adds more: Trade, Retail, Wholesale and Tycoon.
+const BASE_ORDERS = 5;
+const ORDERS_PER_LEVEL = new Map([[3443, 4], [3444, 8], [16596, 16], [18580, 32]]);
+const SKILLS_WAIT_MS = 60 * MINUTE;
+
+/** How many market orders someone with these skills can have. The active level is lower than the trained one without a subscription. */
+export const orderLimit = (skills) => skills.reduce((sum, s) => sum + (ORDERS_PER_LEVEL.get(s.skill_id) ?? 0) * s.active_skill_level, BASE_ORDERS);
 
 const marks = (list) => list.map(() => '?').join();
 
@@ -118,6 +126,23 @@ export function createOrderSync({ db, esi, accounts, names, log = console.log })
   const listDue = new Map(); // `${owner}/${character that reads it}` -> when EVE may have a newer list
   const asked = []; // when each item was asked for, for the last 15 minutes
   let pausedUntil = 0; // after a failure
+
+  const skillsDue = new Map(); // character -> when to read the skills again
+
+  /** Reads how many orders each character can have. */
+  async function readLimits(userId) {
+    const rows = db.prepare('SELECT id, scopes FROM characters WHERE refresh_token IS NOT NULL AND (? IS NULL OR user_id = ?)').all(userId, userId);
+    for (const { id } of rows.filter((r) => r.scopes.split(' ').includes(SKILLS_SCOPE) && !(skillsDue.get(r.id) > Date.now()))) {
+      skillsDue.set(id, Date.now() + USUAL_WAIT_MS); // in case it fails
+      try {
+        const { data } = await esi.request(`/characters/${id}/skills`, { token: await accounts.accessToken(id) });
+        db.prepare('UPDATE characters SET order_limit = ? WHERE id = ?').run(orderLimit(data.skills), id);
+        skillsDue.set(id, Date.now() + SKILLS_WAIT_MS);
+      } catch (err) {
+        log(`Reading the skills of character ${id} failed: ${err.message}`); // the last known limit stays
+      }
+    }
+  }
 
   const readLists = createReader({ db, accounts, log, kind: ORDERS, async read(owner, path, token, characterId) {
     const key = `${owner}/${characterId}`;
@@ -228,8 +253,12 @@ export function createOrderSync({ db, esi, accounts, names, log = console.log })
     if (wake(userId)) await compareAll(userId);
   }, async sync(userId = null) {
     // Someone who signs in again or asks for updates doesn't have to wait after an earlier refusal.
-    if (userId !== null) for (const { id } of accounts.userCharacters(userId)) for (const key of listDue.keys()) if (key.endsWith(`/${id}`)) listDue.delete(key);
+    if (userId !== null) for (const { id } of accounts.userCharacters(userId)) {
+      for (const key of listDue.keys()) if (key.endsWith(`/${id}`)) listDue.delete(key);
+      skillsDue.delete(id);
+    }
     await readLists(userId);
+    await readLimits(userId);
     if (userId !== null) wake(userId, { evenOpened: true });
     await compareAll(userId);
     return pausedUntil <= Date.now(); // whether EVE answered
@@ -318,6 +347,16 @@ export function comparedOrders(db, owners, visible, now) {
   const opened = new Set(db.prepare('SELECT order_id FROM opened_orders').all().map((r) => r.order_id));
   return leaveOutCovered(openOrders(db, owners, visible, now))
     .map((o) => opened.has(o.id) && o.state !== 'hidden' ? { ...o, state: 'opened', smallFront: null } : o);
+}
+
+/**
+ * How many orders each of these characters has open, out of how many they can have. Those they placed for a corporation count too.
+ * limit: null when the app can't tell yet, needsLogin: whether that is because the login is from before it could read skills
+ */
+export function orderCounts(db, characters, visible, now) {
+  const orders = openOrders(db, visible, visible, now);
+  return characters.map((c) => ({ id: c.id, name: c.name, open: orders.filter((o) => o.owner === `char:${c.id}` || o.issuerId === c.id).length,
+    limit: c.order_limit, needsLogin: c.order_limit === null && !(c.refresh_token && c.scopes.split(' ').includes(SKILLS_SCOPE)) }));
 }
 
 /** The items these orders are buying, at any station. */

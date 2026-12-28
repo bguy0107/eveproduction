@@ -62,6 +62,7 @@ reached; the bar at the top says which. Nothing is kept after you stop it.
   - `esi-markets.read_character_orders.v1`
   - `esi-markets.structure_markets.v1`
   - `esi-ui.open_window.v1`
+  - `esi-skills.read_skills.v1`
   - `esi-wallet.read_character_wallet.v1`
   - `esi-assets.read_corporation_assets.v1`
   - `esi-corporations.read_blueprints.v1`
@@ -145,6 +146,7 @@ https://developers.eveonline.com *before* you update:
 - Contracts: `esi-contracts.read_character_contracts.v1` and `esi-contracts.read_corporation_contracts.v1`
 - Market Orders: `esi-markets.read_character_orders.v1`, `esi-markets.read_corporation_orders.v1` and `esi-markets.structure_markets.v1`
 - Open market in game: `esi-ui.open_window.v1`
+- How many market orders a character can have: `esi-skills.read_skills.v1`
 
 The app asks for them at every sign-in, and EVE refuses a sign-in that asks for scopes the application doesn't have. After
 the update, each character has to sign in once more, just once for all of them. The new pages say which, and so does the button. Until then everything else keeps working.
@@ -273,6 +275,8 @@ Each order is compared with everyone else's orders for the same item at the same
   sooner, if EVE already has newer prices.
 - **Modified** is the time since you placed the order or last changed its price. Sales don't count as a change. Point at it for the
   date and for when the order expires.
+- **Orders open** are shown for each of your characters, out of how many their Trade, Retail, Wholesale and Tycoon skills allow. Orders
+  at all stations count, also those a character placed for a corporation. Skills are read once an hour.
 - **Next refresh** counts down to the item's next check. It says "now" when the check is due, and the app starts those once a minute.
 - **The station** is picked at the top of the page. With "All stations", each order says where it is.
 - **Your own orders:** EVE updates that list every 20 minutes, so a new order can take that long to show. One that sold out or was

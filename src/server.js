@@ -19,7 +19,7 @@ import { LoginExpiredError, loginScopes } from './sso.js';
 import { marginRows } from './margins.js';
 import { JOBS, jobRows, jobWaits } from './jobs.js';
 import { contractDetails, contractRows, CONTRACTS, openContracts } from './contracts.js';
-import { comparedOrders, itemsBuying, orderOpened, orderRows, ORDERS } from './orders.js';
+import { comparedOrders, itemsBuying, orderCounts, orderOpened, orderRows, ORDERS } from './orders.js';
 import { WALLETS } from './wallets.js';
 import { dashboard, GRAPH_DAYS, HOUR } from './totals.js';
 import { readProblems, readsVersion } from './reads.js';
@@ -234,7 +234,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
       beatenOrders: compared.filter((o) => o.state === 'beaten' && !o.smallFront).length,
       ordersIn: schedule.msUntil(ORDER_JOB),
       // The page also shows when each item is checked next.
-      ordersVersion: sha256(JSON.stringify([ordersVersion, compared.map((o) => o.nextAt)])),
+      ordersVersion: sha256(JSON.stringify([ordersVersion, compared.map((o) => o.nextAt), orderCounts(db, accounts.userCharacters(req.user.id), visible, Date.now())])),
       marginsVersion: [getMeta(db, 'prices_at'), ...[...itemsBuying(compared)].sort((a, b) => a - b)].join('/'),
       walletsIn: schedule.msUntil(WALLET_JOB),
       // The graphs move on every hour, also when nothing else changed.
@@ -335,6 +335,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     }
     res.json({
       rows: orderRows(db, staticData(), ownersFor(req), visibleOwners(req.user.id), Date.now()),
+      counts: orderCounts(db, accounts.userCharacters(req.user.id), visibleOwners(req.user.id), Date.now()),
       problems: config.demo ? null : readProblems(db, ORDERS, accounts, req.user.id),
     });
   });

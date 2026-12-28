@@ -154,6 +154,7 @@ form.panel .fields { margin-top: 1rem; }
 .back { display: inline-block; margin-bottom: 1rem; text-decoration: none; }
 .back:hover { text-decoration: underline; }
 .page-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .25rem 1rem; }
+.limits { display: flex; flex-wrap: wrap; gap: .25rem 1.5rem; }
 .station { display: flex; align-items: center; gap: .6rem; margin-right: auto; }
 .station select { max-width: min(24rem, 60vw); }
 .refresh { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .75rem; }

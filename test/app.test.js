@@ -15,7 +15,7 @@ import { loadStaticData } from '../src/sde.js';
 import { seedSampleMarket } from '../src/demo.js';
 import { createJobSync } from '../src/jobs.js';
 import { createContractSync } from '../src/contracts.js';
-import { compareOrder, createOrderSync, leaveOutCovered, orderOpened, quietWait } from '../src/orders.js';
+import { compareOrder, createOrderSync, leaveOutCovered, orderCounts, orderLimit, orderOpened, quietWait } from '../src/orders.js';
 import { balancesAt, createWalletSync } from '../src/wallets.js';
 import { addPoints, overTime, recordTotals } from '../src/totals.js';
 import { createCourier } from '../src/courier.js';
@@ -47,6 +47,8 @@ function fakeEve(path, init) {
   }
   let m;
   if ((m = /^\/corporations\/(\d+)$/.exec(route))) return json({ name: `Corp ${m[1]}`, ceo_id: CEO });
+  if ((m = /^\/characters\/(\d+)\/skills$/.exec(route))) return json({ skills: [[3443, 5, 5], [3444, 5, 3], [16596, 0, 0], [3300, 5, 5]]
+    .map(([skill_id, trained_skill_level, active_skill_level]) => ({ skill_id, trained_skill_level, active_skill_level })) });
   if ((m = /^\/characters\/(\d+)\/roles$/.exec(route))) return json({ roles: PEOPLE[m[1]].roles });
   if ((m = /^\/characters\/(\d+)\/assets$/.exec(route))) {
     assert.equal(token, `Bearer access-${m[1]}`);
@@ -1236,6 +1238,28 @@ test('a small order in front gets a sign when none of the five best has fewer un
   assert.deepEqual(front([3, 10, 8, 5, 20, 9, 9], { own: 6 }), { left: 3, next: [10, 8, 5, 20] });
   assert.deepEqual(front([3, 10, 8], { buy: true }), { left: 3, next: [10, 8] });
   assert.equal(front([3, 10, 8], { own: 0 }), null); // already the best
+});
+
+test('open orders are counted out of what the skills of a character allow', async (t) => {
+  const all = (level) => [3443, 3444, 16596, 18580].map((skill_id) => ({ skill_id, active_skill_level: level }));
+  assert.deepEqual([[], all(1), all(5)].map(orderLimit), [5, 65, 305]);
+  const { db, orders, browser } = await startApp(t);
+  const pilot = browser();
+  await pilot.signIn('1-old');
+  assert.deepEqual((await pilot.get('/orders')).counts, [{ id: 1, name: 'Director', open: 0, limit: null, needsLogin: true }]);
+  const before = (await pilot.get('/me')).ordersVersion;
+  await pilot.signIn('1-corp');
+  // 31, 32 and 33, and 34 for the corporation, which is in both lists
+  assert.deepEqual((await pilot.get('/orders')).counts, [{ id: 1, name: 'Director', open: 4, limit: 49, needsLogin: false }]);
+  assert.notEqual((await pilot.get('/me')).ordersVersion, before);
+  // Only in the corporation's list, and still theirs
+  db.exec("DELETE FROM market_orders WHERE owner = 'char:1'");
+  assert.equal(orderCounts(db, db.prepare('SELECT * FROM characters').all(), ['char:1', `corp:${HOME}`], Date.now())[0].open, 1);
+  db.exec('UPDATE characters SET order_limit = NULL');
+  await orders.sync();
+  assert.equal((await pilot.get('/orders')).counts[0].limit, null); // read once an hour
+  await pilot.send('/api/orders/refresh', { method: 'POST' });
+  assert.equal((await pilot.get('/orders')).counts[0].limit, 49);
 });
 
 test('with several orders for one item, the best one covers the others of its kind at that station', () => {
