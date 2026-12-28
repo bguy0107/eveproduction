@@ -10,6 +10,8 @@
   --build: light-dark(#1b5fa8, #86b9f2);
   --buy: light-dark(#a04a08, #f0a76a);
   --chart: light-dark(#008c7f, #1fb3a2);
+  --jita-sell: light-dark(#a04a08, #d9772b);
+  --jita-buy: light-dark(#1b5fa8, #7a8cf0);
   --warn: light-dark(#8a5a00, #f2c14e);
   --bad: light-dark(#ac2a2a, #f29b95);
   font: 15px/1.5 system-ui, "Segoe UI", sans-serif;
@@ -127,7 +129,7 @@ tbody tr:hover td { background: color-mix(in srgb, var(--accent) 6%, transparent
 
 .history { margin-top: 1.75rem; }
 .history h2 { margin: 0; }
-.history details + h2 { margin-top: 1.75rem; }
+.history details + h2, .history h2 ~ h2 { margin-top: 1.75rem; }
 .history .scroll { margin: .75rem 0; }
 .history p { margin: .4rem 0; }
 .history .top { display: flex; gap: 1rem; align-items: center; }
@@ -136,7 +138,7 @@ tbody tr:hover td { background: color-mix(in srgb, var(--accent) 6%, transparent
 .tall { max-height: 18rem; overflow-y: auto; }
 .chart { position: relative; margin-top: .75rem; }
 /* Holds its place until it is drawn, so scrolling back to it works. */
-.chart:empty { min-height: 280px; }
+.chart { min-height: 280px; }
 .chart svg { display: block; touch-action: pan-y; }
 .chart text { fill: var(--quiet); font-size: 12px; font-variant-numeric: tabular-nums; }
 .chart .grid { stroke: var(--line); }
@@ -144,8 +146,17 @@ tbody tr:hover td { background: color-mix(in srgb, var(--accent) 6%, transparent
 .chart .band { fill: var(--chart); opacity: .16; }
 .chart .line { fill: none; stroke: var(--chart); stroke-width: 2; stroke-linejoin: round; }
 .chart .dot { fill: var(--chart); stroke: var(--panel); stroke-width: 2; }
+.chart .line.sell { stroke: var(--jita-sell); }
+.chart .line.buy { stroke: var(--jita-buy); }
+.chart .dot.sell { fill: var(--jita-sell); }
+.chart .dot.buy { fill: var(--jita-buy); }
+.legend { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; margin-bottom: .5rem; font-size: .85rem; }
+.legend span { color: var(--text); }
+.legend span::before { content: ''; display: inline-block; width: 1rem; border-top: 3px solid var(--chart); margin-right: .45rem; vertical-align: middle; }
+.legend .sell::before { border-color: var(--jita-sell); }
+.legend .buy::before { border-color: var(--jita-buy); }
 .chart .bar-mark { fill: var(--chart); opacity: .7; }
-.tip { position: absolute; top: 8px; pointer-events: none; background: var(--ground); border: 1px solid var(--line); border-radius: 6px; padding: .45rem .65rem; font-size: .85rem; white-space: nowrap; }
+.tip { position: absolute; top: 2.5rem; pointer-events: none; background: var(--ground); border: 1px solid var(--line); border-radius: 6px; padding: .45rem .65rem; font-size: .85rem; white-space: nowrap; }
 .tip[hidden] { display: none; }
 
 /* Narrow windows need the full width for tables, so the menu becomes a row under the banner. */

@@ -12,6 +12,8 @@ import { loadStaticData, updateStaticData } from './sde.js';
 import { updateIndustryData, updateJitaPrices } from './market.js';
 import { updateBlueprintSales } from './blueprint-sales.js';
 import { createHistory, importArchives, tradedTypes, typesToFollow } from './history.js';
+import { dropOldJitaDays, importJitaDays, JITA_DAYS } from './jita-history.js';
+import { createSalesTracker, saveSales } from './jita-sales.js';
 import { seedDemoAccount, seedSampleMarket } from './demo.js';
 
 const demo = process.argv.includes('--demo');
@@ -51,12 +53,17 @@ const refreshHistory = async () => {
   const count = await history.refresh(typesToFollow(db, staticData));
   if (count) console.log(`Market history updated for ${count} items.`);
 };
+// Orders are compared with the reading before, so that one may be a little over two refreshes old.
+const sales = createSalesTracker({ maxGapMs: Math.max(2 * 3600_000, 2.5 * config.marketRefreshMs) });
 const refreshPrices = async () => {
+  const reading = sales.start();
   const load = progress.start('prices');
   const startedAt = Date.now();
   let read = 0;
   try {
-    const count = await updateJitaPrices(db, esi, (pages) => load.step(pages - ++read));
+    const count = await updateJitaPrices(db, esi, (pages) => load.step(pages - ++read), reading.add);
+    const sold = reading.finish();
+    if (sold) saveSales(db, sold);
     progress.took('prices', Date.now() - startedAt);
     console.log(`Jita prices updated for ${count} items.`);
   } finally {
@@ -106,18 +113,37 @@ if (!getMeta(db, 'sample_market')) {
     if (count) console.log(`Checked which of ${count} blueprints are for sale.`);
   });
 }
+// Unpacking files is heavy work, so on a small server these loads take turns.
+let turn = Promise.resolve();
+const takeTurns = (job) => (turn = turn.catch(() => {}).then(job));
 if (config.historyDays) {
+  repeat('Jita price history', 6 * 3600_000, async () => {
+    await whenStaticDataReady;
+    await takeTurns(async () => {
+      const load = progress.start('jita');
+      try {
+        const count = await importJitaDays(db, { typeIds: tradedTypes(staticData), wanted: Math.min(JITA_DAYS, config.jitaKeepDays),
+          contact: config.contact, dbFile: config.dbFile, onDay: load.step });
+        if (count) console.log(`Jita price history is up to date, ${count} days read.`);
+      } finally {
+        load.end();
+      }
+    });
+  });
   repeat('Older market history', 6 * 3600_000, async () => {
     await whenStaticDataReady;
-    const load = progress.start('history');
-    try {
-      const count = await importArchives(db, { typeIds: tradedTypes(staticData), historyDays: config.historyDays,
-        contact: config.contact, dbFile: config.dbFile, onDay: load.step });
-      if (count) console.log(`Older market history is complete, ${count} days read.`);
-    } finally {
-      load.end();
-    }
+    await takeTurns(async () => {
+      const load = progress.start('history');
+      try {
+        const count = await importArchives(db, { typeIds: tradedTypes(staticData), historyDays: config.historyDays,
+          contact: config.contact, dbFile: config.dbFile, onDay: load.step });
+        if (count) console.log(`Older market history is complete, ${count} days read.`);
+      } finally {
+        load.end();
+      }
+    });
   });
 }
+if (!demo) repeat('Jita history cleanup', 24 * 3600_000, () => dropOldJitaDays(db, config.jitaKeepDays));
 // Looks for new or outdated items often. Each one is only downloaded once a day.
 if (!getMeta(db, 'sample_market')) repeat('Market history update', 5 * 60_000, refreshHistory);

@@ -12,7 +12,7 @@ each item costs to build, and compares that with current Jita 4-4 prices.
 - **Characters**: add alts, connect corporation assets, and choose which corpmates can see them.
 
 While assets or prices load, a warning at the top says the app may be slow and about how long it will take. While older
-market history loads, it says longer time frames may be missing. Loads that take under 10 seconds don't show one.
+market history loads, it says longer time frames may be missing, and while Jita price history loads, that those prices may be. Loads that take under 10 seconds don't show one.
 
 It runs in Docker. You need Docker with the Compose plugin, version 2.24 or newer.
 
@@ -122,7 +122,8 @@ again. With several characters or corporations, it counts down to the first one.
 
 ## Market history
 
-History covers The Forge, the region around Jita, because EVE doesn't offer it per station. "Sold per day" counts days
+Sales history covers The Forge, the region around Jita, because EVE doesn't offer it per station. An item's page shows
+[what is known about Jita IV-4 itself](#jita-iv-4-prices-and-sales) next to it. "Sold per day" counts days
 without sales as zero. EVE publishes one figure per day, at about 11:05 UTC the next day, so "Latest day" is the last
 full day, not the last 24 hours.
 
@@ -143,6 +144,24 @@ sold.
   and whenever someone opens an item. The first time, 1,000 items take about 20 minutes.
 - **Up to three years** comes from [EVE Ref](https://everef.net), a community archive, for everything on the market. It
   loads in the background, see below.
+
+### Jita IV-4 prices and sales
+
+- **Prices** are the best sell and buy orders at the end of each day, from EVE Ref. They are what people asked and
+  offered, not sales. Over a period, the page shows the middle one of those prices. The last 90 days load in the
+  background, newest first: about 500 MB to download and 50 MB on disk, in 10 minutes or more depending on the server. After that, one day is
+  added every day. With `HISTORY_DAYS=0` this is off.
+- **Units sold** are an estimate, made by comparing the Jita orders at each price refresh with the refresh before. Units that left an
+  order certainly sold, which gives the low figure. An order that disappeared sold out or was cancelled, and EVE doesn't
+  say which, so only the high figure counts those. The high figure is never more than The Forge's real sales that day. Orders placed and
+  sold out between two refreshes are missed, and a sale to a buy order placed in Jita counts even if the item was
+  handed over elsewhere in its range.
+
+The estimate can't be filled in for the past. It starts when the app does, and only shows days on which the app ran for at
+least 20 hours. A restart loses the time since the last refresh, half an hour at most by default.
+
+Jita figures are kept forever and take a few hundred MB a year. To limit that, set `JITA_HISTORY_DAYS` in `.env`.
+Deleted sales can't be loaded again.
 
 ### The first load takes a while
 
@@ -194,6 +213,7 @@ With [Node.js](https://nodejs.org) 22.13 or newer you can also run it without Do
 | `src/market.js`, `src/sde.js` | Jita prices, cost indices and EVE's static data |
 | `src/blueprint-sales.js` | Which blueprints are really for sale |
 | `src/history.js`, `src/archive*.js` | Market history from EVE and EVE Ref |
+| `src/jita-history.js`, `src/jita-sales.js` | Daily Jita prices from EVE Ref, and the sales estimate |
 | `src/progress.js` | How long running loads will still take, for the warning at the top |
 | `src/sync.js` | Reads assets and blueprints |
 | `src/schedule.js` | Runs the background jobs and knows when each is next |

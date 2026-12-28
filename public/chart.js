@@ -22,26 +22,41 @@ function ticks(low, high, count) {
   return out;
 }
 
+const mean = (list) => (list.length ? list.reduce((a, b) => a + b, 0) / list.length : null);
+
+/** Puts The Forge's sales and Jita's order prices of each day together. */
+function joinDays(forge, jita) {
+  const days = new Map(forge.filter((d) => d.volume).map((d) => [d.date, { ...d, sell: null, buy: null }]));
+  for (const { date, sell, buy } of jita) {
+    if (sell === null && buy === null) continue;
+    days.set(date, { average: null, volume: 0, ...days.get(date), date, sell, buy });
+  }
+  return [...days.values()].map((d) => ({ ...d, at: Date.parse(d.date) })).sort((a, b) => a.at - b.at);
+}
+
 /** Groups days into weeks, so three years still fit as separate bars. */
 function byWeek(days, start) {
   const weeks = new Map();
   for (const d of days) {
     const at = start + Math.floor((d.at - start) / (7 * DAY)) * 7 * DAY;
-    const w = weeks.get(at) ?? { at, value: 0, volume: 0, highest: -Infinity, lowest: Infinity };
+    const w = weeks.get(at) ?? { at, value: 0, volume: 0, highest: -Infinity, lowest: Infinity, sell: [], buy: [] };
+    weeks.set(at, w);
+    for (const side of ['sell', 'buy']) if (d[side] !== null) w[side].push(d[side]);
+    if (!d.volume) continue;
     w.value += d.average * d.volume;
     w.volume += d.volume;
     w.highest = Math.max(w.highest, d.highest);
     w.lowest = Math.min(w.lowest, d.lowest);
-    weeks.set(at, w);
   }
-  return [...weeks.values()].filter((w) => w.volume).map((w) => ({ ...w, average: w.value / w.volume }));
+  return [...weeks.values()].map((w) => ({ ...w, average: w.volume ? w.value / w.volume : null, sell: mean(w.sell), buy: mean(w.buy) }));
 }
 
 /**
- * Price as a line with its low-to-high range, and units sold as bars below, on one shared time axis.
+ * The Forge's average price as a line with its low-to-high range, Jita's sell and buy prices as two more lines, and units
+ * sold in The Forge as bars below, on one shared time axis.
  * Days nobody traded have no price point and no bar. Longer periods are shown by the week.
  */
-export function historyChart(allDays, lastDay, range, format, count) {
+export function historyChart(forge, jita, lastDay, range, format, count) {
   const box = document.createElement('div');
   box.className = 'chart';
   const tip = document.createElement('div');
@@ -51,25 +66,41 @@ export function historyChart(allDays, lastDay, range, format, count) {
   const end = Date.parse(lastDay);
   const start = end - (range - 1) * DAY;
   const weekly = range > 200;
-  const daily = allDays.map((d) => ({ ...d, at: Date.parse(d.date) })).filter((d) => d.at >= start);
+  const daily = joinDays(forge, jita).filter((d) => d.at >= start && d.at <= end);
   const days = weekly ? byWeek(daily, start) : daily;
   const span = weekly ? 7 : 1;
   if (!days.length) {
-    box.textContent = 'No sales in this period.';
+    box.textContent = 'No sales or Jita prices in this period.';
     return box;
   }
+  const traded = days.filter((d) => d.volume);
+  const LINES = [
+    { key: 'sell', name: 'Jita sell price' }, { key: 'buy', name: 'Jita buy price' }, { key: 'average', name: 'The Forge average' },
+  ].filter((l) => days.some((d) => d[l.key] !== null));
+  const legend = document.createElement('div');
+  legend.className = 'legend';
+  for (const { key, name } of LINES) {
+    const entry = document.createElement('span');
+    entry.className = key;
+    entry.textContent = name;
+    legend.append(entry);
+  }
+  const plot = document.createElement('div');
+  box.append(legend, plot);
   const date = (at, options) => new Date(at).toLocaleDateString('en', { timeZone: 'UTC', ...options });
 
   function draw(width) {
     const inner = width - PAD.left - PAD.right;
     const slot = inner / range;
     const x = (at) => PAD.left + ((at - start) / DAY + span / 2) * slot;
-    let low = Math.min(...days.map((d) => d.lowest));
-    let high = Math.max(...days.map((d) => d.highest));
-    // One typing mistake in a price would flatten the rest, so the range is cut off around the averages.
-    const averages = days.map((d) => d.average);
-    low = Math.max(low, Math.min(...averages) * 0.8);
-    high = Math.min(high, Math.max(...averages) * 1.2);
+    // One typing mistake in a price would flatten the rest, so the range is cut off around what people pay. Orders can
+    // ask for anything, so those only widen it when they are within reach of that. Without sales, the orders are all there is.
+    const paid = traded.map((d) => d.average);
+    const asked = days.flatMap((d) => [d.sell, d.buy]).filter((v) => v !== null);
+    const usual = paid.length ? paid : asked;
+    const near = [...paid, ...asked.filter((v) => v >= Math.min(...usual) / 1.5 && v <= Math.max(...usual) * 1.5)];
+    let low = Math.max(Math.min(...traded.map((d) => d.lowest), ...near), Math.min(...near) * 0.8);
+    let high = Math.min(Math.max(...traded.map((d) => d.highest), ...near), Math.max(...near) * 1.2);
     if (low === high) { low *= 0.95; high *= 1.05; }
     const y = (v) => PRICE.top + (1 - (Math.min(Math.max(v, low), high) - low) / (high - low)) * PRICE.height;
     const most = Math.max(...days.map((d) => d.volume), 1);
@@ -77,13 +108,13 @@ export function historyChart(allDays, lastDay, range, format, count) {
     const base = VOLUME.top + VOLUME.height;
 
     const svg = s('svg', { width, height: HEIGHT, role: 'img',
-      'aria-label': `Average price and units sold ${weekly ? 'per week' : 'per day'}, ${date(start, { dateStyle: 'medium' })} to ${date(end, { dateStyle: 'medium' })}. The same numbers are in the table below.` });
+      'aria-label': `Jita order prices, and average price and units sold in The Forge ${weekly ? 'per week' : 'per day'}, ${date(start, { dateStyle: 'medium' })} to ${date(end, { dateStyle: 'medium' })}. The same numbers are in the table below.` });
 
     for (const v of ticks(low, high, 4)) {
       svg.append(s('line', { class: 'grid', x1: PAD.left, x2: width - PAD.right, y1: y(v), y2: y(v) }),
         s('text', { x: PAD.left - 8, y: y(v) + 4, 'text-anchor': 'end' }, format(v)));
     }
-    svg.append(s('text', { x: PAD.left, y: VOLUME.top - 8 }, weekly ? 'Units sold per week' : 'Units sold per day'),
+    svg.append(s('text', { x: PAD.left, y: VOLUME.top - 8 }, `Units sold in The Forge per ${weekly ? 'week' : 'day'}`),
       s('text', { x: PAD.left - 8, y: VOLUME.top + 4, 'text-anchor': 'end' }, count(most)),
       s('line', { class: 'base', x1: PAD.left, x2: width - PAD.right, y1: base, y2: base }));
     const labels = Math.min(range, Math.max(2, Math.min(range <= 7 ? 7 : 6, Math.floor(inner / (range <= 7 ? 60 : 110)))));
@@ -94,21 +125,30 @@ export function historyChart(allDays, lastDay, range, format, count) {
     }
 
     const path = (list, v) => list.map((d, i) => `${i ? 'L' : 'M'}${x(d.at).toFixed(1)} ${y(v(d)).toFixed(1)}`).join('');
-    svg.append(
-      s('path', { class: 'band', d: `${path(days, (d) => d.highest)}${path([...days].reverse(), (d) => d.lowest).replace('M', 'L')}Z` }),
-      s('path', { class: 'line', d: path(days, (d) => d.average) }));
-    // A few days make a short line or none, so mark each one.
-    if (days.length <= 7) for (const d of days) svg.append(s('circle', { class: 'dot', cx: x(d.at), cy: y(d.average), r: 4 }));
+    if (traded.length) svg.append(s('path', { class: 'band', d: `${path(traded, (d) => d.highest)}${path([...traded].reverse(), (d) => d.lowest).replace('M', 'L')}Z` }));
+    const inView = (v) => v !== null && v >= low && v <= high;
+    for (const { key } of LINES) {
+      // Jita's line stops where nobody had an order or where one is off the chart. A day without sales is only skipped.
+      const runs = [[]];
+      for (const d of key === 'average' ? traded : days) {
+        if (key === 'average' || inView(d[key])) runs.at(-1).push(d); else runs.push([]);
+      }
+      for (const run of runs.filter((r) => r.length)) {
+        svg.append(s('path', { class: `line ${key}`, d: path(run, (d) => d[key]) }));
+        // A few days make a short line or none, so mark each one.
+        if (days.length <= 7 || run.length === 1) for (const d of run) svg.append(s('circle', { class: `dot ${key}`, cx: x(d.at), cy: y(d[key]), r: days.length <= 7 ? 4 : 2 }));
+      }
+    }
     const place = slot * span;
     const barWidth = Math.min(48, Math.max(1, place > 5 ? place - 2 : place * 0.7));
-    for (const d of days) {
+    for (const d of traded) {
       const height = Math.max(1, bar(d.volume));
       svg.append(s('rect', { class: 'bar-mark', x: x(d.at) - barWidth / 2, y: base - height, width: barWidth, height, rx: Math.min(2, barWidth / 3) }));
     }
 
     const cursor = s('line', { class: 'cursor', y1: PRICE.top, y2: base, visibility: 'hidden' });
-    const dot = s('circle', { class: 'dot', r: 4, visibility: 'hidden' });
-    svg.append(cursor, dot);
+    const dots = LINES.map(({ key }) => ({ key, el: s('circle', { class: `dot ${key}`, r: 4, visibility: 'hidden' }) }));
+    svg.append(cursor, ...dots.map((d) => d.el));
 
     let shown = -1;
     const show = (i) => {
@@ -116,10 +156,15 @@ export function historyChart(allDays, lastDay, range, format, count) {
       const d = days[i];
       const at = x(d.at);
       for (const [k, v] of [['x1', at], ['x2', at], ['visibility', 'visible']]) cursor.setAttribute(k, v);
-      for (const [k, v] of [['cx', at], ['cy', y(d.average)], ['visibility', 'visible']]) dot.setAttribute(k, v);
+      for (const { key, el } of dots) {
+        const seen = key === 'average' ? d.average !== null : inView(d[key]);
+        for (const [k, v] of [['cx', at], ['cy', seen ? y(d[key]) : 0], ['visibility', seen ? 'visible' : 'hidden']]) el.setAttribute(k, v);
+      }
       const line = (text, strong) => { const el = document.createElement(strong ? 'strong' : 'div'); el.textContent = text; return el; };
-      tip.replaceChildren(line(`${weekly ? 'Week from ' : ''}${date(d.at, { dateStyle: 'medium' })}`, true), line(`Average ${format(d.average)}`),
-        line(`Range ${format(d.lowest)} to ${format(d.highest)}`), line(`${count(d.volume)} sold`));
+      tip.replaceChildren(line(`${weekly ? 'Week from ' : ''}${date(d.at, { dateStyle: 'medium' })}`, true), 
+        ...LINES.filter(({ key }) => key !== 'average').map(({ key, name }) => line(`${name} ${d[key] === null ? '–' : format(d[key])}`)),
+        ...(d.volume ? [line(`The Forge average ${format(d.average)}`), line(`Range ${format(d.lowest)} to ${format(d.highest)}`), line(`${count(d.volume)} sold`)]
+          : [line('No sales in The Forge')]));
       tip.hidden = false;
       tip.style.left = `${Math.max(0, Math.min(at + 12 + tip.offsetWidth > width ? at - 12 - tip.offsetWidth : at + 12, width - tip.offsetWidth))}px`;
     };
@@ -127,7 +172,7 @@ export function historyChart(allDays, lastDay, range, format, count) {
       shown = -1;
       tip.hidden = true;
       cursor.setAttribute('visibility', 'hidden');
-      dot.setAttribute('visibility', 'hidden');
+      for (const { el } of dots) el.setAttribute('visibility', 'hidden');
     };
     svg.addEventListener('pointermove', (e) => {
       const px = e.clientX - svg.getBoundingClientRect().left;
@@ -144,13 +189,13 @@ export function historyChart(allDays, lastDay, range, format, count) {
       show(shown < 0 ? days.length - 1 : Math.max(0, Math.min(days.length - 1, shown + step)));
     });
     svg.addEventListener('blur', hide);
-    box.replaceChildren(svg, tip);
+    plot.replaceChildren(svg, tip);
   }
 
   let last = 0;
   new ResizeObserver(([entry]) => {
     const width = Math.floor(entry.contentRect.width);
     if (width && width !== last) { last = width; draw(width); }
-  }).observe(box);
+  }).observe(plot);
   return box;
 }

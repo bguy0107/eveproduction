@@ -34,9 +34,9 @@ export const toDate = (day) => new Date(day * DAY_MS).toISOString().slice(0, 10)
 /** The newest day EVE had published at a given moment. */
 export const lastPublishedDay = (now) => Math.floor((now - PUBLISHED_AT_MS) / DAY_MS) - 1;
 
-const addRows = (db, rows) => {
+const rowWriter = (db) => {
   const add = db.prepare('INSERT OR REPLACE INTO history_days VALUES (?, ?, ?, ?, ?, ?)');
-  for (const r of rows) add.run(r.typeId, r.day, r.average, r.highest, r.lowest, r.volume);
+  return (r) => add.run(r.typeId, r.day, r.average, r.highest, r.lowest, r.volume);
 };
 
 /** Saves one item's history from EVE's own API, which goes back a little over a year. */
@@ -46,7 +46,7 @@ export function saveHistory(db, typeId, rows, now, refreshAfter) {
   // Missing days before the first row may only mean that EVE's list starts there.
   const from = days.length ? Math.min(...days.map((d) => d.day)) : to + 1;
   transaction(db, () => {
-    addRows(db, days);
+    days.forEach(rowWriter(db));
     db.prepare(`INSERT INTO history_types VALUES (?, ?, ?, ?) ON CONFLICT (type_id) DO UPDATE SET
       refresh_after = excluded.refresh_after, covered_from = MIN(covered_from, excluded.covered_from),
       covered_to = excluded.covered_to`).run(typeId, refreshAfter, from, to);
@@ -110,7 +110,7 @@ export function compare(db, typeIds, period, now) {
 // An asking price this many times the usual price isn't what the item is worth. Often it is a lone order with a typo.
 const STRAY_ASK_FACTOR = 10;
 
-const median = (numbers) => {
+export const median = (numbers) => {
   const sorted = [...numbers].sort((a, b) => a - b);
   const mid = sorted.length >> 1;
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
@@ -334,17 +334,22 @@ export function missingDays(db, totals, historyDays, now) {
 const ROWS_PER_WRITE = 500;
 const WRITE_GAP_MS = 20;
 
+/** Writes rows in small portions, sorted by item because that is how the tables are stored. */
+export async function writeSlowly(db, rows, write, gapMs = WRITE_GAP_MS) {
+  rows.sort((a, b) => a.typeId - b.typeId || a.day - b.day);
+  for (let i = 0; i < rows.length; i += ROWS_PER_WRITE) {
+    transaction(db, () => rows.slice(i, i + ROWS_PER_WRITE).forEach(write));
+    await new Promise((r) => setTimeout(r, gapMs));
+  }
+}
+
 /**
  * Saves archive files: [{ day, total, rows }]. Each item's days are stored together, so writing several files at once
  * takes hardly more disk work than writing one. A day only counts as read at the very end, so if this is cut short,
  * those files are simply read again.
  */
-export async function saveArchives(db, files, gapMs = WRITE_GAP_MS) {
-  const rows = files.flatMap((f) => f.rows).sort((a, b) => a.typeId - b.typeId || a.day - b.day);
-  for (let i = 0; i < rows.length; i += ROWS_PER_WRITE) {
-    transaction(db, () => addRows(db, rows.slice(i, i + ROWS_PER_WRITE)));
-    await new Promise((r) => setTimeout(r, gapMs));
-  }
+export async function saveArchives(db, files, gapMs) {
+  await writeSlowly(db, files.flatMap((f) => f.rows), rowWriter(db), gapMs);
   transaction(db, () => {
     const add = db.prepare('INSERT OR REPLACE INTO history_files VALUES (?, ?, 1)');
     for (const { day, total } of files) add.run(day, total);
@@ -352,7 +357,7 @@ export async function saveArchives(db, files, gapMs = WRITE_GAP_MS) {
 }
 
 /** Downloads, unpacks and saves in a worker, because each of those would hold up the web pages. */
-function createArchiveReader({ contact, dbFile }) {
+export function createArchiveReader({ contact, dbFile }) {
   const worker = new Worker(new URL('./archive-worker.js', import.meta.url), { workerData: { contact, dbFile } });
   let crash = null; // a worker that crashed never answers again
   worker.on('error', (err) => { crash = err; });
@@ -373,6 +378,8 @@ function createArchiveReader({ contact, dbFile }) {
     totals: () => ask({ kind: 'totals' }),
     read: (file, typeIds) => ask({ kind: 'read', file, typeIds }),
     save: () => ask({ kind: 'save' }),
+    readJita: (file, typeIds) => ask({ kind: 'readJita', file, typeIds }),
+    saveJita: () => ask({ kind: 'saveJita' }),
     close: () => worker.terminate(),
   };
 }

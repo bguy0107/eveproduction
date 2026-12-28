@@ -240,6 +240,7 @@ const newData = h('button', { class: 'small', onclick: () => show() }, 'Show new
 
 const LOADS = {
   history: 'Loading older market history',
+  jita: 'Loading Jita price history',
   assets: 'Refreshing assets',
   prices: 'Refreshing Jita prices',
 };
@@ -265,8 +266,9 @@ function drawWarning() {
   loadWarning.hidden = !lines.length;
   // Changing this is what makes screen readers speak, so it stays the same while a load runs.
   // Loading history doesn't slow the pages, but longer time frames need it.
-  const title = !lines.length ? '' : clock.loads.some((l) => l.kind !== 'history')
-    ? 'The app may be slow while data loads' : 'Longer time frames may be missing for now';
+  const title = !lines.length ? '' : clock.loads.some((l) => !['history', 'jita'].includes(l.kind))
+    ? 'The app may be slow while data loads' : clock.loads.some((l) => l.kind === 'history')
+      ? 'Longer time frames may be missing for now' : 'Jita price history may be missing for now';
   if (loadWarning.firstChild.textContent !== title) loadWarning.firstChild.textContent = title;
   fill(loadTimes, lines.map((line) => h('li', {}, line)));
 }
@@ -570,37 +572,73 @@ const archiveNote = (a) => a && a.days < a.wanted * 0.95 && h('p', { class: 'sma
  * units: what one job makes, for items that can be built
  */
 function historySection(typeId, units) {
-  const section = h('section', { class: 'history' }, h('h2', {}, 'Market history in The Forge'), h('p', { class: 'quiet small' }, 'Loading…'));
-  const title = () => h('h2', {}, 'Market history in The Forge');
-  api(`/history/${typeId}`).then(({ days, periods, lastDay }) => {
-    if (!days.length) return fill(section, title(), h('p', { class: 'quiet small' }, 'No trades on record in The Forge.'));
+  const title = () => h('h2', {}, 'Market history');
+  const section = h('section', { class: 'history' }, title(), h('p', { class: 'quiet small' }, 'Loading…'));
+  const count = (n) => (n >= 1e6 ? short : whole).format(n);
+  const cells = (tag, list) => h('tr', {}, list.map((c) => h(tag, { scope: tag === 'th' && 'col' }, c)));
+  const grid = (heads, rows, tall) => h('div', { class: `scroll${tall ? ' tall' : ''}` }, h('table', {},
+    h('thead', {}, cells('th', heads)), h('tbody', {}, rows.map((r) => cells('td', r)))));
+  const onRecord = (p) => p.days < p.period * 0.95 && h('div', { class: 'quiet small' }, `Only ${p.days} days on record`);
+
+  api(`/history/${typeId}`).then(({ days, periods, lastDay, jita }) => {
+    if (!days.length && !jita.days.length) {
+      return fill(section, title(), h('p', { class: 'quiet small' }, jita.loading
+        ? 'No trades on record in The Forge. Jita prices are still loading.' : 'No trades on record in The Forge, and no orders in Jita IV-4.'));
+    }
     const chart = h('div');
-    const full = PERIODS.filter(([d]) => periods.find((p) => p.period === Number(d)).days >= d * 0.95);
+    const full = PERIODS.filter(([d]) => [...periods, ...jita.periods].some((p) => p.period === Number(d) && p.days >= d * 0.95));
     const charted = full.length ? full : PERIODS.slice(0, 1);
-    const drawChart = (range) => fill(chart, historyChart(days, lastDay, Number(range), isk, (n) => (n >= 1e6 ? short : whole).format(n)));
+    const drawChart = (range) => fill(chart, historyChart(days, jita.days, lastDay, Number(range), isk, count));
     const month = periods.find((p) => p.period === 30);
     const week = periods.find((p) => p.period === 7);
     // How long one job's output would last if you were the only seller
     const wait = units && month.dailyVolume ? Math.ceil(units / month.dailyVolume) : null;
+
+    // Both places side by side, day by day
+    const byDate = new Map(days.map((d) => [d.date, d]));
+    const jitaByDate = new Map(jita.days.map((d) => [d.date, d]));
+    const dates = [...new Set([...byDate.keys(), ...jitaByDate.keys()])].sort().reverse();
+    const estimate = (low, high, format = whole.format) => low === null || low === undefined ? '–'
+      : format(low) === format(high) ? format(low) : `${format(low)} to ${format(high)}`;
+
+    // Jita's history is shorter, so periods it doesn't reach are left out instead of repeating the same figures.
+    const reached = jita.periods.filter((p) => p.days >= p.period * 0.95);
+    const jitaPeriods = reached.length ? reached : jita.periods.slice(0, 1);
+
     fill(section,
       h('div', { class: 'top' }, h('h2', {}, 'Price and sales over time'), select('Period to chart', charted, charted.at(-1)[0] < 90 ? charted.at(-1)[0] : '90', drawChart)),
-      h('p', { class: 'quiet small' }, 'The line is the average price in ISK in The Forge. The shaded area runs from the lowest to the highest sale.'),
+      h('p', { class: 'quiet small' }, 'Jita lines are what orders asked and offered in Jita IV-4 at the end of each day. The Forge figures are real sales across the whole region.'),
       chart,
-      h('details', {}, h('summary', {}, 'Show every day as a table'), h('div', { class: 'scroll tall' }, h('table', {},
-        h('thead', {}, h('tr', {}, ['Day', 'Average', 'Lowest', 'Highest', 'Sold'].map((t) => h('th', { scope: 'col' }, t)))),
-        h('tbody', {}, [...days].reverse().map((d) => h('tr', {}, h('td', {}, d.date), [d.average, d.lowest, d.highest].map((n) => h('td', {}, isk(n))), h('td', {}, whole.format(d.volume)))))))),
-      title(),
-      h('p', { class: 'small' }, wait
-        ? `One job makes ${whole.format(units)}. Everyone together sells that many in ${wait === 1 ? 'a day or less' : `about ${whole.format(wait)} days`}. `
-        : !month.dailyVolume && 'No sales in the last 30 days. ',
-      week.average !== null && `Average price over the last 7 days: ${isk(week.average)}. `,
-      `EVE’s latest day is ${lastDay}.`),
-      h('div', { class: 'scroll' }, h('table', {},
-        h('thead', {}, h('tr', {}, ['Period', 'Average price', 'Price change', 'Lowest', 'Highest', 'Sold per day'].map((t) => h('th', { scope: 'col' }, t)))),
-        h('tbody', {}, periods.map((p) => h('tr', {},
-          h('td', {}, lastPeriod(p.period), p.days < p.period * 0.95 && h('div', { class: 'quiet small' }, `Only ${p.days} days on record`)),
-          h('td', {}, isk(p.average)), h('td', {}, percent(p.changePct), p.changePct !== null && h('div', { class: 'quiet small' }, `vs ${comparedWith(p.period)}`)), h('td', {}, isk(p.lowest)), h('td', {}, isk(p.highest)), h('td', {}, perDay(p.dailyVolume))))))),
-      h('p', { class: 'quiet small' }, 'From 30 days up, the price change compares the last 7 days with the average for that period.'));
+      h('details', {}, h('summary', {}, 'Show every day as a table'), grid(
+        ['Day', 'Jita sell price', 'Jita buy price', 'Jita sold (estimate)', 'Forge average', 'Forge lowest', 'Forge highest', 'Forge sold'],
+        dates.map((date) => {
+          const f = byDate.get(date), j = jitaByDate.get(date);
+          return [date, isk(j?.sell), isk(j?.buy), estimate(j?.low, j?.high), isk(f?.average), isk(f?.lowest), isk(f?.highest), f ? whole.format(f.volume) : '–'];
+        }), true)),
+
+      h('h2', {}, 'Jita IV-4'),
+      jita.loading && h('p', { class: 'small' }, 'Jita prices are still loading, newest days first.'),
+      grid(['Period', 'Sell price', 'Buy price', 'Sold per day (estimate)'], jitaPeriods.map((p) => [
+        [lastPeriod(p.period), onRecord(p)], isk(p.sell), isk(p.buy),
+        [estimate(p.low, p.high, perDay), p.salesDays > 0 && p.salesDays < p.period * 0.95 && h('div', { class: 'quiet small' }, `From ${p.salesDays} day${p.salesDays > 1 ? 's' : ''}`)],
+      ])),
+      h('p', { class: 'quiet small' }, 'Prices are the best orders at the end of each day, and the middle one of those over a period. They aren’t sales.'),
+      h('p', { class: 'quiet small' }, 'EVE doesn’t publish sales for Jita alone, so the app estimates them from how orders change. The low figure is units that certainly sold. The high one adds orders that disappeared, which either sold out or were cancelled. ',
+        !jita.periods.some((p) => p.salesDays) && 'Estimates start with the first full day the app runs, and show up here the day after.'),
+
+      h('h2', {}, 'The Forge'),
+      days.length ? [
+        h('p', { class: 'small' }, wait
+          ? `One job makes ${whole.format(units)}. Everyone together sells that many in ${wait === 1 ? 'a day or less' : `about ${whole.format(wait)} days`}. `
+          : !month.dailyVolume && 'No sales in the last 30 days. ',
+        week.average !== null && `Average price over the last 7 days: ${isk(week.average)}. `,
+        `EVE’s latest day is ${lastDay}.`),
+        grid(['Period', 'Average price', 'Price change', 'Lowest', 'Highest', 'Sold per day'], periods.map((p) => [
+          [lastPeriod(p.period), onRecord(p)], isk(p.average),
+          [percent(p.changePct), p.changePct !== null && h('div', { class: 'quiet small' }, `vs ${comparedWith(p.period)}`)],
+          isk(p.lowest), isk(p.highest), perDay(p.dailyVolume)])),
+        h('p', { class: 'quiet small' }, 'From 30 days up, the price change compares the last 7 days with the average for that period.'),
+      ] : h('p', { class: 'quiet small' }, 'No trades on record in The Forge.'));
     drawChart(Math.min(90, charted.at(-1)[0]));
   }).catch((err) => { if (me) fill(section, title(), h('p', { class: 'bad small' }, err.message)); })
     .finally(() => { if (section.isConnected) returnToPlace(); });

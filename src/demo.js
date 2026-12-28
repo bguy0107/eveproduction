@@ -82,6 +82,21 @@ export function seedSampleMarket(db) {
     });
     saveHistory(db, id, days, now, Number.MAX_SAFE_INTEGER);
   });
+  const today = Math.floor(now / 86_400_000);
+  const addPrice = db.prepare('INSERT OR REPLACE INTO jita_days VALUES (?, ?, ?, ?)');
+  const addSales = db.prepare(`INSERT OR REPLACE INTO jita_sales SELECT type_id, day, volume * 0.6, volume * 0.9
+    FROM history_days WHERE type_id = ? AND day = ?`);
+  transaction(db, () => {
+    for (let day = today - 90; day < today; day++) {
+      db.prepare('INSERT OR REPLACE INTO jita_files VALUES (?)').run(day);
+      if (day >= today - 20) db.prepare('INSERT OR REPLACE INTO jita_sales_days VALUES (?, 1440)').run(day);
+      SAMPLE.prices.forEach(([id, sell, buy], n) => {
+        const wave = 0.97 + 0.06 * Math.sin(day / 9 + n);
+        addPrice.run(id, day, sell * wave, buy * wave);
+        if (day >= today - 20) addSales.run(id, day);
+      });
+    }
+  });
   setMeta(db, 'sample_market', 1);
 }
 

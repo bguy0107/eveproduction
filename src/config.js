@@ -31,6 +31,8 @@ export function loadConfig({ demo = false } = {}) {
     assetRefreshMs: minutes(env.ASSET_REFRESH_MINUTES, 60, 60),
     // How far back to fill in market history from EVE Ref's archives. 0 turns that off.
     historyDays: demo ? 0 : Math.min(Math.max(Number(env.HISTORY_DAYS ?? 1095) || 0, 0), 3650),
+    // How many days of Jita prices and sales to keep. Left empty, nothing is deleted.
+    jitaKeepDays: Math.max(Math.floor(Number(env.JITA_HISTORY_DAYS)) || 0, 0) || Infinity,
     dbFile: path.join(ROOT, 'data', demo ? 'demo.sqlite' : 'app.sqlite'),
   };
 

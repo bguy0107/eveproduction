@@ -8,6 +8,7 @@ import { bestBlueprints, blueprintRows, isListed, itemRows, readOwned } from './
 import {
   archiveProgress, availablePeriods, closestPeriod, compare, historyPending, overpriced, PERIODS, priceChanges, tradeReader, typesToFollow,
 } from './history.js';
+import { JITA_DAYS, jitaItem } from './jita-history.js';
 import { NotAllowedError } from './accounts.js';
 import { CORPORATION_SCOPES, PERSONAL_SCOPES } from './sso.js';
 
@@ -245,7 +246,9 @@ export function createServer({ db, config, sso, accounts, sync, history, schedul
     const { types, recipeByProduct } = staticData();
     if (!recipeByProduct.has(typeId) && !isListed(types.get(typeId))) throw new HttpError(404, 'There is no page for this item.');
     try {
-      res.json(await history.item(typeId));
+      const item = await history.item(typeId);
+      const filling = config.historyDays ? Math.min(JITA_DAYS, config.jitaKeepDays) : 0;
+      res.json({ ...item, jita: jitaItem(db, typeId, Date.now(), filling) });
     } catch (err) {
       console.error(`Market history failed for type ${typeId}: ${err.message}`);
       throw new HttpError(503, 'EVE’s market history isn’t available right now. Try again in a few minutes.');
