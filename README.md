@@ -12,6 +12,7 @@ each item costs to build, and compares that with current Jita 4-4 prices.
   how many are ready.
 - **Contracts**: item exchanges, couriers and auctions your characters and corporation issued, accepted or were offered, in every
   status. Open one for its items, what they are worth in Jita, its bids and all its dates.
+  The menu shows how many are open.
 - **Settings**: each person picks their own price basis, build system, structure, rigs and taxes.
 - **Characters**: add alts, connect corporation assets, and choose which corpmates can see them.
 

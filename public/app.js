@@ -73,12 +73,12 @@ function showSignIn() {
     h('p', { class: 'quiet small' }, 'You sign in on EVE’s own site. The app can read your assets, blueprints, industry jobs and contracts. It can’t change anything in game.')));
 }
 
-/** How many jobs are ready to deliver, next to Jobs in the menu on every page. */
-const readyBubble = h('span', { class: 'bubble', hidden: true });
+/** How many jobs are ready to deliver and how many contracts are open, in the menu on every page. */
+const bubbles = { jobs: h('span', { class: 'bubble', hidden: true }), contracts: h('span', { class: 'bubble', hidden: true }) };
 
 function drawNavigation(page) {
   const links = (pages) => Object.entries(pages).map(([key, label]) =>
-    h('a', { href: `#${key}`, 'aria-current': key === page && 'page' }, label, key === 'jobs' && readyBubble));
+    h('a', { href: `#${key}`, 'aria-current': key === page && 'page' }, label, bubbles[key]));
   fill(menu, links(MENU_PAGES));
   fill(header, loadWarning,
     h('div', { class: 'bar' },
@@ -212,6 +212,7 @@ function setClock(m) {
   clock.loads = m.loads.map((l) => ({ kind: l.kind, at: at(l.msLeft) }));
   clock.reads = { jobs: at(m.jobsIn), contracts: at(m.contractsIn) };
   clock.jobsReady = m.jobWaits.map(at);
+  clock.contractsEnd = m.openContracts.map(at);
   clock.latest = dataVersion(m, clock.page);
   clock.askedAt = Date.now();
 }
@@ -283,13 +284,18 @@ function drawWarning() {
   fill(loadTimes, lines.map((line) => h('li', {}, line)));
 }
 
-function drawBubble() {
-  // Counted from when each job ends, so it is right between two reads from EVE too.
-  const ready = clock.jobsReady.filter((t) => t <= Date.now()).length;
-  if (readyBubble.dataset.ready === String(ready)) return;
-  readyBubble.dataset.ready = ready;
-  readyBubble.hidden = !ready;
-  fill(readyBubble, ready > 0 && [whole.format(ready), h('span', { class: 'unseen' }, ' ready to deliver')]);
+function drawBubble(bubble, count, meaning) {
+  if (bubble.dataset.count === String(count)) return;
+  bubble.dataset.count = count;
+  bubble.hidden = !count;
+  fill(bubble, count > 0 && [whole.format(count), h('span', { class: 'unseen' }, ` ${meaning}`)]);
+}
+
+/** Counted from when each job or contract ends, so they are right between two reads from EVE too. */
+function drawBubbles() {
+  const now = Date.now();
+  drawBubble(bubbles.jobs, clock.jobsReady.filter((t) => t <= now).length, 'ready to deliver');
+  drawBubble(bubbles.contracts, clock.contractsEnd.filter((t) => t > now).length, 'open');
 }
 
 /** When what this page shows is read next, if it has its own timer. */
@@ -297,7 +303,7 @@ const pageRead = () => clock.reads[READ_FOR[clock.page]] ?? null;
 
 function drawTimers() {
   drawWarning();
-  drawBubble();
+  drawBubbles();
   const [next] = nextAssets();
   eveTimer.value.textContent = eveClock(Date.now() + clock.ahead);
   if (next) assetTimer.value.textContent = countdown(next.at);
