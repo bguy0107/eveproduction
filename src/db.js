@@ -35,6 +35,15 @@ CREATE TABLE IF NOT EXISTS history_types (
 CREATE TABLE IF NOT EXISTS history_files (
   day INTEGER PRIMARY KEY, total INTEGER NOT NULL, all_items INTEGER NOT NULL DEFAULT 0);
 
+-- The best Jita 4-4 prices at the end of each day, and the days read
+CREATE TABLE IF NOT EXISTS jita_days (
+  type_id INTEGER, day INTEGER, sell REAL, buy REAL, PRIMARY KEY (type_id, day)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS jita_files (day INTEGER PRIMARY KEY);
+-- Estimated sales in Jita 4-4, and for how many minutes of each day its orders were watched
+CREATE TABLE IF NOT EXISTS jita_sales (
+  type_id INTEGER, day INTEGER, low INTEGER NOT NULL, high INTEGER NOT NULL, PRIMARY KEY (type_id, day)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS jita_sales_days (day INTEGER PRIMARY KEY, minutes REAL NOT NULL);
+
 -- People
 CREATE TABLE IF NOT EXISTS users (
   id INTEGER PRIMARY KEY, settings TEXT NOT NULL DEFAULT '{}', created_at INTEGER NOT NULL);
