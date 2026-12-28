@@ -30,7 +30,7 @@ class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
-export function createServer({ db, config, sso, accounts, sync, history, schedule, getStaticData }) {
+export function createServer({ db, config, sso, accounts, sync, history, schedule, progress, getStaticData }) {
   const app = express();
   app.disable('x-powered-by');
   const cookieOptions = {
@@ -167,6 +167,7 @@ export function createServer({ db, config, sso, accounts, sync, history, schedul
       sampleMarket: getMeta(db, 'sample_market') === '1',
       pricesAt: Number(getMeta(db, 'prices_at')) || null,
       pricesIn: schedule.msUntil(PRICE_JOB),
+      loads: progress.current(),
       ready: Boolean(getStaticData()?.types.size && getMeta(db, 'prices_at') && getMeta(db, 'industry_at')),
       characters: accounts.userCharacters(req.user.id).map((c) => ({
         id: c.id, name: c.name, corporationId: c.corporation_id,

@@ -7,6 +7,7 @@ import { createAccounts } from './accounts.js';
 import { createSync } from './sync.js';
 import { ASSET_JOB, createServer, PRICE_JOB } from './server.js';
 import { createSchedule } from './schedule.js';
+import { createProgress } from './progress.js';
 import { loadStaticData, updateStaticData } from './sde.js';
 import { updateIndustryData, updateJitaPrices } from './market.js';
 import { updateBlueprintSales } from './blueprint-sales.js';
@@ -29,7 +30,8 @@ const sso = createSso(config);
 const accounts = createAccounts({
   db, sso, esi, vault: createVault(config.appSecret || 'demo'), allowedCorporations: config.allowedCorporations,
 });
-const sync = createSync({ db, esi, accounts, minIntervalMs: config.assetRefreshMs });
+const progress = createProgress({ db });
+const sync = createSync({ db, esi, accounts, progress, minIntervalMs: config.assetRefreshMs });
 const history = createHistory({ db, esi });
 
 let staticData = loadStaticData(db);
@@ -50,8 +52,16 @@ const refreshHistory = async () => {
   if (count) console.log(`Market history updated for ${count} items.`);
 };
 const refreshPrices = async () => {
-  const count = await updateJitaPrices(db, esi);
-  console.log(`Jita prices updated for ${count} items.`);
+  const load = progress.start('prices');
+  const startedAt = Date.now();
+  let read = 0;
+  try {
+    const count = await updateJitaPrices(db, esi, (pages) => load.step(pages - ++read));
+    progress.took('prices', Date.now() - startedAt);
+    console.log(`Jita prices updated for ${count} items.`);
+  } finally {
+    load.end();
+  }
 };
 
 if (demo) {
@@ -68,7 +78,7 @@ if (demo) {
   seedDemoAccount(db);
 }
 
-const server = createServer({ db, config, sso, accounts, sync, history, schedule, getStaticData: () => staticData })
+const server = createServer({ db, config, sso, accounts, sync, history, schedule, progress, getStaticData: () => staticData })
   .listen(config.port, () => console.log(`Open ${config.baseUrl}${demo ? ' (sample data)' : ''}`));
 
 // Docker sends SIGTERM to stop a container.
@@ -99,8 +109,14 @@ if (!getMeta(db, 'sample_market')) {
 if (config.historyDays) {
   repeat('Older market history', 6 * 3600_000, async () => {
     await whenStaticDataReady;
-    const count = await importArchives(db, { typeIds: tradedTypes(staticData), historyDays: config.historyDays, contact: config.contact });
-    if (count) console.log(`Older market history is complete, ${count} days read.`);
+    const load = progress.start('history');
+    try {
+      const count = await importArchives(db, { typeIds: tradedTypes(staticData), historyDays: config.historyDays,
+        contact: config.contact, onDay: load.step });
+      if (count) console.log(`Older market history is complete, ${count} days read.`);
+    } finally {
+      load.end();
+    }
   });
 }
 // Looks for new or outdated items often. Each one is only downloaded once a day.

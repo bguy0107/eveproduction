@@ -77,7 +77,7 @@ function drawNavigation(page) {
   const links = (pages) => Object.entries(pages).map(([key, label]) =>
     h('a', { href: `#${key}`, 'aria-current': key === page && 'page' }, label));
   fill(menu, links(MENU_PAGES));
-  fill(header,
+  fill(header, loadWarning,
     h('div', { class: 'bar' },
       h('span', { class: 'brand' }, 'EVE Production Manager'),
       h('nav', { 'aria-label': 'Setup' }, links(BANNER_PAGES)),
@@ -109,8 +109,10 @@ async function show() {
 // ---- Refresh timers ----
 
 const POLL_MS = 10_000;
+// How often to ask when nothing is due, to notice loads that start without a timer.
+const IDLE_POLL_MS = 60_000;
 const timers = h('div', { class: 'timers' });
-let clock = null; // { page, shown, latest, ahead, prices, assets, askedAt }
+let clock = null; // { page, shown, latest, ahead, prices, assets, loads, askedAt }
 
 /** Tells whether the server has read anything since. */
 const dataVersion = (m) => JSON.stringify([m.pricesAt, [...m.characters, ...m.corporations].map((x) => [x.id, x.syncedAt])]);
@@ -121,6 +123,7 @@ function setClock(m) {
   const at = (ms) => ms === null ? null : Date.now() + ms;
   clock.prices = at(m.pricesIn);
   clock.assets = [...m.characters, ...m.corporations].map((x) => ({ name: x.name, at: at(x.refreshIn) }));
+  clock.loads = m.loads.map((l) => ({ kind: l.kind, at: at(l.msLeft) }));
   clock.latest = dataVersion(m);
   clock.askedAt = Date.now();
 }
@@ -156,7 +159,39 @@ assetTimer.el.setAttribute('aria-describedby', 'hover-card');
 const eveTimer = timer('EVE time');
 const newData = h('button', { class: 'small', onclick: () => show() }, 'Show new data');
 
+const LOADS = {
+  history: 'Loading older market history',
+  assets: 'Refreshing assets',
+  prices: 'Refreshing Jita prices',
+};
+const loadTimes = h('ul');
+const loadWarning = h('div', { class: 'warning', hidden: true },
+  h('strong', { role: 'status' }), loadTimes);
+
+/** Rounded, so the text doesn't change every second. The moment it ends helps with waits worth walking away from. */
+function timeLeft(at) {
+  if (at === null) return 'no estimate yet';
+  const minutes = Math.ceil((at - Date.now()) / 60_000);
+  if (minutes <= 0) return 'almost done';
+  if (minutes === 1) return 'less than a minute left';
+  const hours = Math.floor(minutes / 60);
+  const span = hours ? `${hours} h ${minutes % 60} min` : `${minutes} minutes`;
+  return `about ${span} left, done around ${eveClock(at + clock.ahead)} EVE time`;
+}
+
+function drawWarning() {
+  const lines = clock.loads.map((l) => `${LOADS[l.kind]}: ${timeLeft(l.at)}`);
+  if (lines.join() === loadWarning.dataset.shown) return;
+  loadWarning.dataset.shown = lines.join();
+  loadWarning.hidden = !lines.length;
+  // Changing this is what makes screen readers speak, so it stays the same while a load runs.
+  const title = lines.length ? 'The app may be slow while data loads' : '';
+  if (loadWarning.firstChild.textContent !== title) loadWarning.firstChild.textContent = title;
+  fill(loadTimes, lines.map((line) => h('li', {}, line)));
+}
+
 function drawTimers() {
+  drawWarning();
   const [next] = nextAssets();
   eveTimer.value.textContent = eveClock(Date.now() + clock.ahead);
   if (next) assetTimer.value.textContent = countdown(next.at);
@@ -175,8 +210,9 @@ function drawTimers() {
 setInterval(async () => {
   if (!me || !clock) return;
   drawTimers();
-  const due = [clock.prices, nextAssets()[0]?.at].some((at) => at !== null && at !== undefined && at <= Date.now());
-  if (!due || document.hidden || Date.now() - clock.askedAt < POLL_MS) return;
+  const due = clock.loads.some((l) => l.at === null) ||
+    [clock.prices, nextAssets()[0]?.at, ...clock.loads.map((l) => l.at)].some((at) => at !== null && at !== undefined && at <= Date.now());
+  if (document.hidden || Date.now() - clock.askedAt < (due ? POLL_MS : IDLE_POLL_MS)) return;
   clock.askedAt = Date.now();
   const asked = clock;
   try {

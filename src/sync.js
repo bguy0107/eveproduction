@@ -33,7 +33,7 @@ export function saveAssets(db, owner, assets, blueprints) {
   });
 }
 
-export function createSync({ db, esi, accounts, minIntervalMs, log = console.log }) {
+export function createSync({ db, esi, accounts, progress, minIntervalMs, log = console.log }) {
   const running = new Map();
   /** Two requests to sync the same thing share one run. */
   const once = (key, fn) => {
@@ -79,12 +79,14 @@ export function createSync({ db, esi, accounts, minIntervalMs, log = console.log
   }
 
   async function pull(owner, base, token) {
+    const startedAt = Date.now();
     const [assets, blueprints] = await Promise.all([
       esi.all(`${base}/assets`, { token, concurrency: 5 }),
       esi.all(`${base}/blueprints`, { token, concurrency: 5 }),
     ]);
     saveAssets(db, owner, assets.data, blueprints.data);
     await nameLocations(owner, token);
+    progress.took(owner, Date.now() - startedAt);
     return Math.max(assets.expires, blueprints.expires);
   }
 
@@ -134,12 +136,30 @@ export function createSync({ db, esi, accounts, minIntervalMs, log = console.log
     db.prepare('UPDATE corporations SET sync_error = ? WHERE id = ?').run(problem, corporationId);
   });
 
+  const dueCharacters = (userId) => db.prepare(`SELECT * FROM characters WHERE refresh_token IS NOT NULL
+    AND sync_after <= ? AND (? IS NULL OR user_id = ?)`).all(Date.now(), userId, userId);
+
+  /** Directors who can read the corporations that are due, by corporation. */
+  const dueCorporations = (userId) => Map.groupBy(db.prepare(`SELECT c.id, c.name, c.corporation_id FROM corporations
+      JOIN characters c ON c.corporation_id = corporations.id AND c.is_director = 1
+        AND c.refresh_token IS NOT NULL
+      WHERE corporations.sync_after <= ? AND (? IS NULL OR c.user_id = ?) ORDER BY c.id`)
+    .all(Date.now(), userId, userId), (d) => d.corporation_id);
+
   /** Syncs everything that is due, for one user or for everyone. */
   async function syncDue(userId = null) {
+    const load = progress.start('assets', [
+      ...dueCharacters(userId).map((c) => `char:${c.id}`), ...[...dueCorporations(userId).keys()].map((id) => `corp:${id}`)]);
+    try {
+      await syncAll(userId);
+    } finally {
+      load.end();
+    }
+  }
+
+  async function syncAll(userId) {
     const now = Date.now();
-    const due = db.prepare(`SELECT * FROM characters WHERE refresh_token IS NOT NULL AND sync_after <= ?
-      AND (? IS NULL OR user_id = ?)`).all(now, userId, userId);
-    for (const row of due) await syncCharacter(row);
+    for (const row of dueCharacters(userId)) await syncCharacter(row);
 
     // Someone may have been made a director since. Look again at once when a person asks, else once an hour.
     const unsure = db.prepare(`SELECT * FROM characters WHERE refresh_token IS NOT NULL AND is_director = 0
@@ -153,12 +173,7 @@ export function createSync({ db, esi, accounts, minIntervalMs, log = console.log
       }
     }
 
-    const directors = db.prepare(`SELECT c.id, c.name, c.corporation_id FROM corporations
-      JOIN characters c ON c.corporation_id = corporations.id AND c.is_director = 1
-        AND c.refresh_token IS NOT NULL
-      WHERE corporations.sync_after <= ? AND (? IS NULL OR c.user_id = ?) ORDER BY c.id`)
-      .all(Date.now(), userId, userId);
-    for (const [corporationId, members] of Map.groupBy(directors, (d) => d.corporation_id)) {
+    for (const [corporationId, members] of dueCorporations(userId)) {
       await syncCorporation(corporationId, members);
     }
   }

@@ -11,6 +11,9 @@ each item costs to build, and compares that with current Jita 4-4 prices.
 - **Settings**: each person picks their own price basis, build system, structure, rigs and taxes.
 - **Characters**: add alts, connect corporation assets, and choose which corpmates can see them.
 
+While older market history, assets or prices load, a warning at the top says the app may be slow and about how long it
+will take. Loads that take under 10 seconds don't show one.
+
 It runs in Docker. You need Docker with the Compose plugin, version 2.24 or newer.
 
 ## Try it without an EVE login
@@ -189,6 +192,7 @@ With [Node.js](https://nodejs.org) 22.13 or newer you can also run it without Do
 | `src/market.js`, `src/sde.js` | Jita prices, cost indices and EVE's static data |
 | `src/blueprint-sales.js` | Which blueprints are really for sale |
 | `src/history.js`, `src/archive*.js` | Market history from EVE and EVE Ref |
+| `src/progress.js` | How long running loads will still take, for the warning at the top |
 | `src/sync.js` | Reads assets and blueprints |
 | `src/schedule.js` | Runs the background jobs and knows when each is next |
 | `src/accounts.js`, `src/sso.js` | EVE login, and who can see what |

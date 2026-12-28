@@ -91,17 +91,17 @@ export function createEsi({ contact, fetch = globalThis.fetch, wait = sleep }) {
     }
   }
 
-  /** Reads every page of a list. Calls onPage(rows) for each, in no fixed order. */
+  /** Reads every page of a list. Calls onPage(rows, pages) for each, in no fixed order. */
   async function eachPage(path, { token, concurrency = 10 } = {}, onPage) {
     const url = (page) => `${path}${path.includes('?') ? '&' : '?'}page=${page}`;
     const first = await request(url(1), { token });
-    onPage(first.data);
+    onPage(first.data, first.pages);
     let next = 2;
     const worker = async () => {
       while (next <= first.pages) {
         const page = next++;
         try {
-          onPage((await request(url(page), { token })).data);
+          onPage((await request(url(page), { token })).data, first.pages);
         } catch (err) {
           // The list got shorter while we were reading it.
           if (err.status === 404) continue;

@@ -29,9 +29,12 @@ export function createOrderBook() {
   };
 }
 
-export async function updateJitaPrices(db, esi) {
+export async function updateJitaPrices(db, esi, onPage = () => {}) {
   const { book, add } = createOrderBook();
-  await esi.eachPage(`/markets/${THE_FORGE}/orders?order_type=all`, { concurrency: 10 }, add);
+  await esi.eachPage(`/markets/${THE_FORGE}/orders?order_type=all`, { concurrency: 10 }, (orders, pages) => {
+    add(orders);
+    onPage(pages);
+  });
   if (!book.size) throw new Error('EVE returned no Jita orders, so the old prices were kept.');
   savePrices(db, book);
   return book.size;

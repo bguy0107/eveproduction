@@ -350,12 +350,13 @@ function createArchiveReader(contact) {
 
 /** Fills in the days we don't have yet, one file at a time. Safe to stop and run again. */
 export async function importArchives(db, { typeIds, historyDays, contact, now = Date.now, gapMs = 250,
-  reader = createArchiveReader(contact), log = console.log }) {
+  reader = createArchiveReader(contact), log = console.log, onDay = () => {} }) {
   try {
     const files = missingDays(db, await reader.totals(), historyDays, now());
     if (files.length > 3) log(`Reading ${files.length} days of older market history. This runs in the background.`);
     for (const [i, file] of files.entries()) {
       saveArchive(db, file, await reader.day(file.date, typeIds));
+      onDay(files.length - i - 1);
       if ((i + 1) % 100 === 0) log(`Older market history: ${i + 1} of ${files.length} days, back to ${file.date}.`);
       await new Promise((r) => setTimeout(r, gapMs));
     }

@@ -7,6 +7,7 @@ import { createAccounts } from '../src/accounts.js';
 import { createSync } from '../src/sync.js';
 import { ASSET_JOB, createServer, PRICE_JOB } from '../src/server.js';
 import { createSchedule } from '../src/schedule.js';
+import { createProgress } from '../src/progress.js';
 import { loadStaticData } from '../src/sde.js';
 import { seedSampleMarket } from '../src/demo.js';
 import { CORPORATION_SCOPES, LoginExpiredError, PERSONAL_SCOPES } from '../src/sso.js';
@@ -70,10 +71,11 @@ async function startApp(t, overrides = {}, eve = fakeEve) {
     ...overrides,
   };
   const accounts = createAccounts({ db, sso, esi, vault: createVault('x'.repeat(32)), patienceMs: 100 });
-  const sync = createSync({ db, esi, accounts, minIntervalMs: 3600_000, log: () => {} });
+  const progress = createProgress({ db });
+  const sync = createSync({ db, esi, accounts, progress, minIntervalMs: 3600_000, log: () => {} });
   const data = loadStaticData(db);
   const schedule = createSchedule();
-  const server = createServer({ db, config: { baseUrl: 'http://localhost', demo: false }, sso, accounts, sync, schedule, getStaticData: () => data })
+  const server = createServer({ db, config: { baseUrl: 'http://localhost', demo: false }, sso, accounts, sync, schedule, progress, getStaticData: () => data })
     .listen(0);
   await new Promise((resolve) => server.once('listening', resolve));
   t.after(() => server.close());
@@ -103,7 +105,7 @@ async function startApp(t, overrides = {}, eve = fakeEve) {
       },
     };
   }
-  return { db, sync, accounts, schedule, browser };
+  return { db, sync, accounts, schedule, progress, browser };
 }
 
 test('signing in reads all pages of assets and finds the build costs', async (t) => {
@@ -421,4 +423,27 @@ test('a failed corporation check is not repeated on every page', async (t) => {
   db.prepare('UPDATE characters SET corp_checked_at = 0').run();
   for (let i = 0; i < 4; i++) assert.equal((await pilot.send('/api/me')).status, 200);
   assert.equal(checks, 5); // one check, with its retries
+});
+
+test('pages are told about a slow asset refresh while it runs, with an estimate from the last one', async (t) => {
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  let hold = false;
+  const { db, sync, progress, browser } = await startApp(t, {}, async (path, init) => {
+    if (hold && /\/assets/.test(path)) await held;
+    return fakeEve(path, init);
+  });
+  const pilot = browser();
+  await pilot.signIn('1-basic');
+  assert.deepEqual((await pilot.get('/me')).loads, []);
+  progress.took('char:1', 30_000);
+  db.exec('UPDATE characters SET sync_after = 0');
+  hold = true;
+  const running = sync.syncDue();
+  const [load] = (await pilot.get('/me')).loads;
+  assert.equal(load.kind, 'assets');
+  assert.ok(load.msLeft > 25_000 && load.msLeft <= 30_000);
+  release();
+  await running;
+  assert.deepEqual((await pilot.get('/me')).loads, []);
 });
