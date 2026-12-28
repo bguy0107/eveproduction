@@ -3,7 +3,7 @@ import { dropContracts } from './contracts.js';
 import { dropOrders } from './orders.js';
 import { atMost } from './patience.js';
 import { randomToken, sha256 } from './secrets.js';
-import { CORPORATION_SCOPES, LoginExpiredError } from './sso.js';
+import { CORPORATION_SCOPES, LoginExpiredError, OPEN_WINDOW_SCOPE } from './sso.js';
 
 const SESSION_MS = 30 * 24 * 3600_000;
 const CORP_CHECK_MS = 3600_000;
@@ -226,6 +226,7 @@ export function createAccounts({ db, vault, sso, esi, allowedCorporations = [],
     completeLogin, accessToken, userCharacters, userHasAccess, refreshMembership, visibleCorporations,
     isDirector, hasReader, corporationMembers, setViewer,
 
+    canOpenWindows: (row) => Boolean(row.refresh_token) && row.scopes.split(' ').includes(OPEN_WINDOW_SCOPE),
     wantsCorporation: (row) => hasAll(row.scopes.split(' '), CORPORATION_SCOPES),
 
     removeCharacter(userId, id) {

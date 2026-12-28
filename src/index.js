@@ -97,7 +97,7 @@ if (demo) {
   seedDemoAccount(db);
 }
 
-const server = createServer({ db, config, sso, accounts, sync, jobs, contracts, orders, history, blueprintOffers, courier, schedule, progress, getStaticData: () => staticData })
+const server = createServer({ db, config, esi, sso, accounts, sync, jobs, contracts, orders, history, blueprintOffers, courier, schedule, progress, getStaticData: () => staticData })
   .listen(config.port, () => console.log(`Open ${config.baseUrl}${demo ? ' (sample data)' : ''}`));
 
 // Docker sends SIGTERM to stop a container.

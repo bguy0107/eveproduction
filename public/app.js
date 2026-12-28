@@ -70,7 +70,7 @@ function showSignIn() {
     h('p', {}, 'See what your assets cost to build, what they sell for in Jita, and what you could build from the materials you already have.'),
     error && h('p', { class: 'bad', role: 'alert' }, error),
     h('a', { class: 'button primary', href: '/auth/login' }, 'Sign in with EVE Online'),
-    h('p', { class: 'quiet small' }, 'You sign in on EVE’s own site. The app can read your assets, blueprints, industry jobs, contracts and market orders. It can’t change anything in game.')));
+    h('p', { class: 'quiet small' }, 'You sign in on EVE’s own site. The app can read your assets, blueprints, industry jobs, contracts and market orders. It can also open the market window in your game when you ask it to. It can’t change anything else in game.')));
 }
 
 /** How many jobs are ready to deliver, contracts are open, orders are beaten and structures have items to ship, in the menu on every page. */
@@ -366,7 +366,48 @@ const suggestSystems = (list) => async (e) => {
   fill(list, ...names.map((n) => h('option', { value: n })));
 };
 
-/** A sortable, filterable table. columns: { key, label, cell(row), value(row) }. rising: starts with the lowest value */
+// ---- Opening the market window in the game ----
+
+const notice = h('div', { class: 'toast', role: 'status', popover: 'manual' });
+document.body.append(notice);
+let noticeTimer;
+/** Says something at the bottom of the window, so it is seen from anywhere on a long page. */
+function notify(...content) {
+  clearTimeout(noticeTimer);
+  fill(notice, content);
+  notice.showPopover();
+  noticeTimer = setTimeout(() => notice.hidePopover(), 10_000);
+}
+window.addEventListener('hashchange', () => notice.hidePopover());
+
+const GAME_CHARACTER = 'game-character';
+/** Whose game the market window opens in. Remembered in this browser, also for items opened in a new tab. */
+const gameCharacter = () => me.characters.find((c) => String(c.id) === localStorage.getItem(GAME_CHARACTER))
+  ?? me.characters.find((c) => c.opensWindows) ?? me.characters[0];
+
+/** Lets someone with several characters choose. */
+const gameCharacterSelect = () => me.characters.length > 1 && select('Character whose game opens the market', me.characters.map((c) => [String(c.id), `In game: ${c.name}`]),
+  String(gameCharacter().id), (v) => localStorage.setItem(GAME_CHARACTER, v));
+
+async function openMarket(button, typeId, name) {
+  const character = gameCharacter();
+  if (!character.opensWindows) {
+    return notify(`${character.name} has to sign in once more before the app can open windows in the game. `,
+      h('a', { href: `/auth/login${character.corpLogin ? '?corp=1' : ''}` }, 'Sign in again'));
+  }
+  button.disabled = true;
+  try {
+    await api(`/items/${typeId}/open-market`, { method: 'POST', body: JSON.stringify({ characterId: character.id }) });
+    notify(`Asked EVE to open ${name} for ${character.name}. If nothing shows, check that ${character.name} is logged in to the game.`);
+  } catch (err) {
+    if (me) notify(err.message);
+  } finally { button.disabled = false; }
+}
+
+const marketButton = (typeId, name, label, props) => h('button', { type: 'button', title: 'Opens the market window for this item in your running game', ...props,
+  onclick: (e) => openMarket(e.currentTarget, typeId, name) }, label);
+
+/** A sortable, filterable table. columns: { key, label, cell(row), value(row) }, without value when it can't be sorted. rising: starts with the lowest value */
 function table(columns, rows, sort, emptyText) {
   sort.limit ??= PAGE_SIZE; // kept with the sort order, so coming back to a long table finds the same rows
   let current = rows;
@@ -386,7 +427,7 @@ function table(columns, rows, sort, emptyText) {
       h('thead', {}, h('tr', {}, columns.map((c) => {
         const active = c.key === sort.key;
         return h('th', { scope: 'col', class: c.text && 'text', 'aria-sort': active && (sort.down ? 'descending' : 'ascending') },
-          h('button', { title: c.help, onclick: () => {
+          !c.value ? h('span', { title: c.help }, c.label) : h('button', { title: c.help, onclick: () => {
             sort.down = active ? !sort.down : c.key !== 'name' && !c.rising;
             sort.key = c.key;
             draw();
@@ -884,6 +925,7 @@ async function showOrders() {
   const columns = [
     { key: 'name', label: 'Item', value: (o) => o.name, cell: (o) => o.hasPage ? itemCell(o, sideName(o))
       : h('div', { class: 'item' }, itemPicture(o), h('div', {}, o.name, h('small', {}, sideName(o)))) },
+    { key: 'game', label: 'In game', text: true, cell: (o) => marketButton(o.typeId, o.name, 'Open', { class: 'small', 'aria-label': `Open ${o.name} in the in-game market` }) },
     { key: 'state', label: 'Status', help: 'Compared with other people’s orders at the same station', text: true, rising: true, value: (o) => Object.keys(ORDER_STATES).indexOf(o.state),
       cell: (o) => h('div', { title: ORDER_NOTES[o.state] }, h('span', { class: `order-state ${o.state}` }, orderStateName(o)),
         o.state === 'beaten' && h('small', { title: `${whole.format(o.unitsAhead)} units at a better price` }, `${whole.format(o.ahead)} order${o.ahead > 1 ? 's' : ''} ahead`),
@@ -932,7 +974,8 @@ async function showOrders() {
       select('Station', stationOptions, orderFilter.station, (v) => { orderFilter.station = v; refilter(); }),
       select('Type', [['', 'Buy and sell'], ['sell', 'Sell orders'], ['buy', 'Buy orders']], orderFilter.side, (v) => { orderFilter.side = v; refilter(); }),
       select('Status', [['', 'Any status'], ...Object.entries(ORDER_STATES).filter(([key]) => !RARE_ORDER_STATES.includes(key) || key === orderFilter.state || rows.some((o) => o.state === key))],
-        orderFilter.state, (v) => { orderFilter.state = v; refilter(); })),
+        orderFilter.state, (v) => { orderFilter.state = v; refilter(); }),
+      gameCharacterSelect()),
     total, grid.box,
     h('p', { class: 'quiet small' }, 'Only orders placed at the same station count, so a buy order from a nearby system that also reaches it doesn’t. Your own orders don’t compete with each other. Of several for the same item, only the one with your best price is listed, and the ISK totals still count the others. Buy orders with a higher minimum amount than yours are left out. EVE can take 20 minutes to list an order you just placed.'),
     !me.corporations.length && h('p', { class: 'quiet small' }, 'Corporation orders show here once a Director or the CEO connects the corporation, or a director approves you. ', h('a', { href: '#characters' }, 'Go to Characters')));
@@ -1343,7 +1386,8 @@ async function showItem(typeId, asked) {
   fill(main, backLink(),
     h('div', { class: 'heading' }, icon(typeId),
       h('div', {}, h('div', { class: 'name' }, h('h1', {}, d.name),
-        h('div', { class: 'moves' }, h('span', {}, 'Jita'), priceMoves(d.changes))), h('p', { class: 'quiet small' }, job ?? 'Can’t be built'))),
+        h('div', { class: 'moves' }, h('span', {}, 'Jita'), priceMoves(d.changes))), h('p', { class: 'quiet small' }, job ?? 'Can’t be built')),
+      d.onMarket && h('div', { class: 'in-game' }, gameCharacterSelect(), marketButton(typeId, d.name, 'Open market in game'))),
     d.kind ? buildBreakdown(d, whose) : sumList([
       d.estimate ? ['Average price across EVE (none for sale in Jita)', isk(d.jita)] : ['Jita sell price', isk(d.sell)],
       ['Jita buy price', isk(d.buy)],

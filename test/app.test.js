@@ -149,7 +149,7 @@ async function startApp(t, overrides = {}, eve = fakeEve, courier = createCourie
   const sync = createSync({ db, esi, accounts, names, progress, minIntervalMs: 3600_000, log: () => {} });
   const data = loadStaticData(db);
   const schedule = createSchedule();
-  const server = createServer({ db, config: { baseUrl: 'http://localhost', demo: false }, sso, accounts, sync, jobs, contracts, orders, blueprintOffers: createBlueprintOffers({ db, esi, names }), courier, schedule, progress, getStaticData: () => data })
+  const server = createServer({ db, config: { baseUrl: 'http://localhost', demo: false }, esi, sso, accounts, sync, jobs, contracts, orders, blueprintOffers: createBlueprintOffers({ db, esi, names }), courier, schedule, progress, getStaticData: () => data })
     .listen(0);
   await new Promise((resolve) => server.once('listening', resolve));
   t.after(() => server.close());
@@ -249,12 +249,46 @@ test('every item has a page, with a cost breakdown when it can be built', async 
   const { changes, ...tritanium } = await pilot.get('/items/34');
   assert.deepEqual(changes.map((c) => [c.period, typeof c.changePct]), [[3, 'number'], [7, 'number'], [30, 'number'], [90, 'number']]);
   assert.deepEqual(tritanium,
-    { kind: null, name: 'Tritanium', held: 500, sell: 4.2, buy: 3.9, estimate: false, jita: 4.2 });
+    { kind: null, name: 'Tritanium', onMarket: true, held: 500, sell: 4.2, buy: 3.9, estimate: false, jita: 4.2 });
   // Blueprints and items that don't exist have none
   for (const id of [691, 999_999]) {
     assert.equal((await pilot.send(`/api/items/${id}`)).status, 404);
     assert.equal((await pilot.send(`/api/history/${id}`)).status, 404);
   }
+});
+
+test('the market window opens in the game of the person who asks', async (t) => {
+  const opened = [];
+  let status = 204;
+  const { browser } = await startApp(t, {}, (path, init) => {
+    const url = new URL(path);
+    if (url.pathname !== '/ui/openwindow/marketdetails') return fakeEve(path, init);
+    opened.push([init.method, url.search, init.headers.Authorization]);
+    return new Response(status === 204 ? null : '{}', { status });
+  });
+  t.mock.method(console, 'error', () => {});
+  const director = browser(), member = browser();
+  await director.signIn('1-basic');
+  await member.signIn('2-old');
+  const open = (who, characterId, typeId = 587) => who.send(`/api/items/${typeId}/open-market`, { method: 'POST', body: JSON.stringify({ characterId }) });
+  assert.equal((await open(director, 1)).status, 200);
+  assert.deepEqual(opened, [['POST', '?type_id=587', 'Bearer access-1']]);
+
+  assert.equal((await open(director, 2)).status, 403); // someone else's character
+  assert.equal((await open(director, 1, 11372)).status, 404); // not on the market
+  const refused = await open(member, 2); // signed in before the app asked for this
+  assert.equal(refused.status, 409);
+  assert.match((await refused.json()).error, /Sign in with Member again/);
+  assert.equal(opened.length, 1);
+  assert.equal((await director.get('/me')).characters[0].opensWindows, true);
+  assert.equal((await member.get('/me')).characters[0].opensWindows, false);
+
+  // A window that opens minutes later is no use, so it asks only once
+  status = 502;
+  assert.equal((await open(director, 1)).status, 503);
+  assert.equal(opened.length, 2);
+  status = 403;
+  assert.equal((await open(director, 1)).status, 409);
 });
 
 test('someone without a blueprint is shown where it is sold, closest to Jita first', async (t) => {

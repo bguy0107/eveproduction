@@ -14,7 +14,7 @@ import {
 } from './history.js';
 import { jitaChanges, JITA_DAYS, jitaItem } from './jita-history.js';
 import { NotAllowedError } from './accounts.js';
-import { loginScopes } from './sso.js';
+import { LoginExpiredError, loginScopes } from './sso.js';
 import { JOBS, jobRows, jobWaits } from './jobs.js';
 import { contractDetails, contractRows, CONTRACTS, openContracts } from './contracts.js';
 import { comparedOrders, orderRows, ORDERS } from './orders.js';
@@ -48,7 +48,7 @@ class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
-export function createServer({ db, config, sso, accounts, sync, jobs, contracts, orders, history, blueprintOffers, courier, schedule, progress, getStaticData }) {
+export function createServer({ db, config, esi, sso, accounts, sync, jobs, contracts, orders, history, blueprintOffers, courier, schedule, progress, getStaticData }) {
   const app = express();
   app.disable('x-powered-by');
   const cookieOptions = {
@@ -226,6 +226,9 @@ export function createServer({ db, config, sso, accounts, sync, jobs, contracts,
         corporation: db.prepare('SELECT name FROM corporations WHERE id = ?').get(c.corporation_id)?.name ?? null,
         syncedAt: c.synced_at, error: c.sync_error,
         refreshIn: c.refresh_token ? schedule.msUntil(ASSET_JOB, c.sync_after) : null,
+        opensWindows: config.demo || accounts.canOpenWindows(c),
+        // A plain login would not replace one that covers the corporation.
+        corpLogin: Boolean(c.is_director) || accounts.wantsCorporation(c),
         needsLogin: !c.refresh_token && !config.demo, director: Boolean(c.is_director),
         // Corporation access was granted in the login, but the character lacks the role in game.
         missingDirector: accounts.wantsCorporation(c) && !c.is_director && c.roles_checked_at !== null,
@@ -351,16 +354,17 @@ export function createServer({ db, config, sso, accounts, sync, jobs, contracts,
     const stock = new Map();
     for (const a of holdings.assets) stock.set(a.type_id, (stock.get(a.type_id) ?? 0) + a.quantity);
     const name = (id) => data.types.get(id)?.name ?? `Type ${id}`;
+    const onMarket = Boolean(data.types.get(typeId)?.marketGroupId);
     const changes = jitaChanges(db, typeId, HEADLINE_PERIODS, prices.prices.get(typeId)?.sell, Date.now());
     if (!result || result.blueprint.source === 'none') {
-      return res.json({ kind: null, name: name(typeId), changes, held: stock.get(typeId) ?? 0, ...calculator.jitaPrice(typeId) });
+      return res.json({ kind: null, name: name(typeId), onMarket, changes, held: stock.get(typeId) ?? 0, ...calculator.jitaPrice(typeId) });
     }
     const mine = usableBlueprints(req);
     const toBuy = blueprintToBuy(data, typeId, mine, market().unsold);
     const locationName = db.prepare('SELECT name FROM locations WHERE id = ?');
     const volumes = result.materials.map((m) => data.types.get(m.typeId)?.volume ?? null);
     res.json({
-      ...result, name: name(typeId), changes, held: stock.get(typeId) ?? 0,
+      ...result, name: name(typeId), onMarket, changes, held: stock.get(typeId) ?? 0,
       facility: calculator.facilities[result.kind],
       materialVolume: volumes.includes(null) ? null : result.materials.reduce((sum, m, i) => sum + m.quantity * volumes[i], 0),
       blueprints: blueprintPlaces(data, holdings.blueprints, typeId)
@@ -371,6 +375,26 @@ export function createServer({ db, config, sso, accounts, sync, jobs, contracts,
       copies: blueprintCopies(data, recipe.blueprintId, mine),
       materials: result.materials.map((m) => ({ ...m, name: name(m.typeId), held: stock.get(m.typeId) ?? 0 })),
     });
+  });
+
+  /** Shows an item's market window in the game, on the screen of one of this person's characters. */
+  api.post('/items/:typeId/open-market', async (req, res) => {
+    const type = staticData().types.get(Number(req.params.typeId));
+    if (!type?.marketGroupId) throw new HttpError(404, 'This item isn’t on the market.');
+    const character = accounts.userCharacters(req.user.id).find((c) => c.id === req.body?.characterId);
+    if (!character) throw new HttpError(403, 'That isn’t one of your characters.');
+    if (config.demo) throw new HttpError(400, 'Sample pilots aren’t in the game, so there is no window to open.');
+    const signInAgain = `Sign in with ${character.name} again, so the app can open windows in the game.`;
+    if (!accounts.canOpenWindows(character)) throw new HttpError(409, signInAgain);
+    try {
+      const token = await accounts.accessToken(character.id);
+      await esi.request(`/ui/openwindow/marketdetails?type_id=${Number(req.params.typeId)}`, { method: 'POST', token, once: true });
+    } catch (err) {
+      console.error(`Opening the market window failed for character ${character.id}: ${err.message}`);
+      if (err instanceof LoginExpiredError || [401, 403].includes(err.status)) throw new HttpError(409, signInAgain);
+      throw new HttpError(503, `EVE didn’t open the window. Check that ${character.name} is logged in to the game, then try again.`);
+    }
+    res.json({ ok: true });
   });
 
   api.get('/items/:typeId/blueprint-offers', async (req, res) => {

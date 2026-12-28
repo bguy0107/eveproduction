@@ -34,10 +34,13 @@ export function createEsi({ contact, fetch = globalThis.fetch, wait = sleep }) {
     return Math.max(until, allPausedUntil);
   }
 
-  async function request(path, { token, method = 'GET', body } = {}) {
+  /** once: gives up at the first problem, for things that are no use when they happen late. */
+  async function request(path, { token, method = 'GET', body, once = false } = {}) {
+    const maxAttempts = once ? 1 : MAX_ATTEMPTS;
     const allowance = allowanceOf(path, token);
     for (let attempt = 1; ; attempt++) {
       const pause = pausedUntil(allowance) - Date.now();
+      if (pause > 0 && once) throw new EsiError(429, path, 'too many requests');
       if (pause > 0) await wait(pause);
 
       let res;
@@ -52,10 +55,10 @@ export function createEsi({ contact, fetch = globalThis.fetch, wait = sleep }) {
             ...(body && { 'Content-Type': 'application/json' }),
           },
           body: body && JSON.stringify(body),
-          signal: AbortSignal.timeout(30_000),
+          signal: AbortSignal.timeout(once ? 10_000 : 30_000),
         });
       } catch (err) {
-        if (attempt >= MAX_ATTEMPTS) {
+        if (attempt >= maxAttempts) {
           throw new Error(`Could not reach the EVE API for ${path}: ${err.cause?.message ?? err.message}`);
         }
         await wait(1000 * 2 ** attempt);
@@ -64,7 +67,7 @@ export function createEsi({ contact, fetch = globalThis.fetch, wait = sleep }) {
 
       if (res.ok) {
         return {
-          data: await res.json(),
+          data: res.status === 204 ? null : await res.json(),
           pages: Number(res.headers.get('x-pages')) || 1,
           expires: Date.parse(res.headers.get('expires') ?? '') || 0,
         };
@@ -79,7 +82,7 @@ export function createEsi({ contact, fetch = globalThis.fetch, wait = sleep }) {
         if (res.status === 420) allPausedUntil = Math.max(allPausedUntil, until);
         else pauses.set(allowance, Math.max(pauses.get(allowance) ?? 0, until));
       }
-      if (attempt < MAX_ATTEMPTS && (throttled || res.status >= 500)) {
+      if (attempt < maxAttempts && (throttled || res.status >= 500)) {
         await res.body?.cancel();
         if (!throttled) await wait(1000 * 2 ** attempt);
         continue;

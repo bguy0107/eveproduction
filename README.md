@@ -55,6 +55,7 @@ reached; the bar at the top says which. Nothing is kept after you stop it.
   - `esi-contracts.read_character_contracts.v1`
   - `esi-markets.read_character_orders.v1`
   - `esi-markets.structure_markets.v1`
+  - `esi-ui.open_window.v1`
   - `esi-assets.read_corporation_assets.v1`
   - `esi-corporations.read_blueprints.v1`
   - `esi-characters.read_corporation_roles.v1`
@@ -128,15 +129,16 @@ To avoid typing both files each time, add `COMPOSE_FILE=docker-compose.yml:docke
 
 ## Update and back up
 
-**From a version without the Jobs, Contracts or Market Orders page:** add the scopes that page needs to your application at
+**From a version without the Jobs, Contracts or Market Orders page, or without the Open market in game button:** add the scopes that part needs to your application at
 https://developers.eveonline.com *before* you update:
 
 - Jobs: `esi-industry.read_character_jobs.v1` and `esi-industry.read_corporation_jobs.v1`
 - Contracts: `esi-contracts.read_character_contracts.v1` and `esi-contracts.read_corporation_contracts.v1`
 - Market Orders: `esi-markets.read_character_orders.v1`, `esi-markets.read_corporation_orders.v1` and `esi-markets.structure_markets.v1`
+- Open market in game: `esi-ui.open_window.v1`
 
 The app asks for them at every sign-in, and EVE refuses a sign-in that asks for scopes the application doesn't have. After
-the update, each character has to sign in once more, just once for all of them. The new pages say which. Until then everything else keeps working.
+the update, each character has to sign in once more, just once for all of them. The new pages say which, and so does the button. Until then everything else keeps working.
 
 Update with `git pull`, then the same `docker compose` command with `up -d --build`. Your data is in a Docker volume
 and stays. New settings have defaults, so your `.env` keeps working.
@@ -218,6 +220,14 @@ Each order is compared with everyone else's orders for the same item at the same
 
 EVE shows a corporation's orders to characters with the Accountant, Trader or Director role, and the app asks with a director's
 login. The same people can see them who can see the corporation's assets.
+
+## Open the market in game
+
+**Open market in game** on an item's page, and **Open** on each row of Market Orders, show that item's market window with all its
+active orders in the running EVE client. With several characters, pick whose client next to the button. The browser remembers it.
+
+The character has to be logged in to the game. EVE doesn't tell the app whether the window opened. This uses
+`esi-ui.open_window.v1`, which can only open windows: the app can't place, change or cancel orders.
 
 ## Ready To Sell
 
