@@ -259,7 +259,7 @@ Each order is compared with everyone else's orders for the same item at the same
   list, unless you pick the status "Best price". The ISK totals count all of them.
 - **A yellow sign** left of the Open button means that the order in front of yours is small, so it may sell out soon: it has no more units
   left than any other of the five best-priced orders at the station. Your own orders count among those five.
-  The number in the menu leaves these orders out.
+  These orders come after the others that are undercut or outbid, and the number in the menu leaves them out.
 - **Buy orders placed elsewhere** don't count, even when their range reaches the station.
 - **Buy orders with a minimum amount** higher than yours don't count, because they don't take smaller sales.
 - **Player structures** only show their market to characters who can use it, which is what `esi-markets.structure_markets.v1` is for. If EVE

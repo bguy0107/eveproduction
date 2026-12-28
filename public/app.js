@@ -1197,6 +1197,8 @@ const ORDER_STATES = { beaten: 'Undercut or outbid', tied: 'Tied for best', open
 // Only offered as a filter when there are such orders
 const RARE_ORDER_STATES = ['opened', 'hidden', 'pending'];
 const orderStateName = (o) => o.state === 'beaten' ? (o.buy ? 'Outbid' : 'Undercut') : o.state === 'best' ? (o.buy ? 'Highest buy' : 'Lowest sell') : ORDER_STATES[o.state];
+/** Where an order comes when sorted by status. Those behind a small order come after the others that are beaten, because they may not need a new price. */
+const statusRank = (o) => Object.keys(ORDER_STATES).indexOf(o.state) + (o.smallFront ? 0.5 : 0);
 const ORDER_NOTES = {
   opened: 'You opened this item in the game, so its price may have changed. It is checked again about 5 minutes after that.',
   hidden: 'EVE only shows a structure’s market to characters who can use it.',
@@ -1262,7 +1264,7 @@ async function showOrders() {
         Object.assign(o, { state: 'opened', smallFront: null, nextAt: Date.now() + clock.ahead + OPENED_WAIT_MS });
         refilter();
       } })) },
-    { key: 'state', label: 'Status', help: 'Compared with other people’s orders at the same station', text: true, rising: true, value: (o) => Object.keys(ORDER_STATES).indexOf(o.state),
+    { key: 'state', label: 'Status', help: 'Compared with other people’s orders at the same station', text: true, rising: true, value: statusRank,
       cell: (o) => h('div', { title: ORDER_NOTES[o.state] }, h('span', { class: `order-state ${o.state}` }, orderStateName(o)),
         o.state === 'beaten' && h('small', { title: `${whole.format(o.unitsAhead)} units at a better price` }, `${whole.format(o.ahead)} order${o.ahead > 1 ? 's' : ''} ahead`),
         o.also?.orders > 0 && h('small', { title: 'Your other orders for this item at this station. They aren’t listed, because this one has the best price of yours.' }, `+${whole.format(o.also.orders)} more of yours`)) },
@@ -1321,7 +1323,7 @@ async function showOrders() {
     total, grid.box,
     h('p', { class: 'quiet small' }, 'Only orders placed at the same station count, so a buy order from a nearby system that also reaches it doesn’t. Your own orders don’t compete with each other. Of several for the same item, only the one with your best price is listed, and none once that is the lowest sell or highest buy. Pick the status Best price to see those too. The ISK totals count them all. Buy orders with a higher minimum amount than yours are left out.'),
     h('p', { class: 'quiet small' }, 'Each item is checked on its own, every 5 minutes at first. After its status has stayed the same for more than 2 checks, the wait doubles each time, up to 1 hour. It goes back to 5 minutes when the status changes, or when you place an order for the item or change your price. Opening this page, or pressing Refresh all orders, checks everything older than 5 minutes right away. EVE has nothing newer before that. After you press Open, an item says Pending Refresh until it is checked again about 5 minutes later. EVE updates the list of your own orders every 20 minutes, so a new order can take that long to show.'),
-    h('p', { class: 'quiet small' }, 'A yellow sign means that the order in front of yours is small, so it may sell out soon: it has no more units left than any other of the five best-priced orders at the station. Your own orders count among those five. The number in the menu leaves out orders with this sign.'),
+    h('p', { class: 'quiet small' }, 'A yellow sign means that the order in front of yours is small, so it may sell out soon: it has no more units left than any other of the five best-priced orders at the station. Your own orders count among those five. Orders with this sign come after the others that are undercut or outbid, and the number in the menu leaves them out.'),
     !me.corporations.length && h('p', { class: 'quiet small' }, 'Corporation orders show here once a Director or the CEO connects the corporation, or a director approves you. ', h('a', { href: '#characters' }, 'Go to Characters')));
 
   tickPage = () => {
