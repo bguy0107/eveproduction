@@ -64,6 +64,9 @@ The first start downloads EVE's item data and Jita prices, which takes a few min
 the background for [about 2 hours](#the-first-load-takes-a-while), and 2 and 3 year figures are missing until then. Sign in first yourself: unless you set
 `ALLOWED_CORPORATION_IDS`, the first person to sign in decides which corporation can use the app.
 
+Keep the app running from then on. The estimate of what sells in Jita needs that, and its first figures take
+[a day or two](#why-the-server-has-to-keep-running).
+
 **5. Connect corporation assets.** On the Characters page, choose "Connect corporation assets and jobs" and sign in with a
 character that is the CEO or has the **Director** role. EVE doesn't share these assets with any lesser role. Nobody else sees
 the assets or jobs until you tick their name on that page.
@@ -84,6 +87,8 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 ```
 
 Caddy gets the certificate and renews it. The app itself is only reachable through Caddy.
+
+Leave it running: the estimate of what sells in Jita [only covers the time the app is on](#why-the-server-has-to-keep-running).
 
 To avoid typing both files each time, add `COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml` to the server's `.env`.
 
@@ -172,8 +177,38 @@ sold.
   sold out between two refreshes are missed, and a sale to a buy order placed in Jita counts even if the item was
   handed over elsewhere in its range.
 
-The estimate can't be filled in for the past. It starts when the app does, and only shows days on which the app ran for at
-least 20 hours. A restart loses the time since the last refresh, half an hour at most by default.
+#### Why the server has to keep running
+
+Nobody publishes what sells in Jita alone. The app has to see it happen, by reading the Jita orders every 30 minutes and
+noting what changed. While it is off, asleep or offline, nobody is watching, and those sales can't be looked up later.
+Everything else catches up by itself:
+
+| Data | After the app was off |
+| --- | --- |
+| Jita units sold (estimate) | **Lost for good** for the time it was off |
+| Jita sell and buy prices | Filled in from EVE Ref, up to 90 days back |
+| The Forge's sales and prices | Filled in from EVE and EVE Ref |
+| Current prices, assets and jobs | Read again when it starts |
+
+So run it on a machine that stays on, such as a VPS, rather than a computer that sleeps. Nobody has to have the page open.
+
+**When a day shows up.** Days are EVE days, from 00:00 to 24:00 EVE time.
+
+- A day counts once the app has watched at least 20 of its 24 hours. Days with less show "–" and are left out of the
+  averages, not counted as zero sales.
+- A finished day shows from about 11:05 EVE time the next day, when EVE publishes The Forge's sales for it.
+- After installing, the first estimate is therefore for the first full EVE day the app runs, or for the day you installed it if
+  it started before about 03:30 EVE time. Longer periods say how many days they are based on, and get more reliable as days
+  build up.
+
+**What a restart costs.** The first reading after a start only gives the next one something to compare with. So each
+restart or update loses the time since the last refresh, up to 30 minutes, plus however long the app was off. One update a day
+is no problem, but several hours of downtime can cost the whole day. If EVE can't be reached for more than 2 hours, that time
+is lost too. Raising `MARKET_REFRESH_MINUTES` makes each restart cost more, and misses more orders that sell out between
+two refreshes.
+
+**Moving to another server.** The estimates only exist in the app's database, so take a [backup](#update-and-back-up) along.
+Starting fresh on the new server starts them from nothing.
 
 Jita figures are kept forever and take a few hundred MB a year. To limit that, set `JITA_HISTORY_DAYS` in `.env`.
 Deleted sales can't be loaded again.
