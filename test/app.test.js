@@ -326,6 +326,24 @@ test('the Margin Finder warns when building costs less than the highest buy orde
   assert.equal(await buildAt(buildCost * 2), null);
 });
 
+test('the five highest buy orders in Jita 4-4 are read when someone asks', async (t) => {
+  let down = false;
+  const order = (order_id, price, volume_remain, more = {}) => ({ order_id, price, volume_remain, location_id: STATION, is_buy_order: true, min_volume: 1, ...more });
+  const { browser } = await startApp(t, {}, (path, init) => {
+    if (!path.includes('order_type=buy')) return fakeEve(path, init);
+    return down ? new Response('{}', { status: 403 }) : new Response(JSON.stringify([
+      order(1, 5, 10), order(2, 9, 20), order(3, 7, 30), order(9, 7, 40), order(5, 6, 50), order(6, 4, 60),
+      order(7, 99, 1, { min_volume: 100 }), order(8, 99, 1, { location_id: STATION + 1 })]));
+  });
+  t.mock.method(console, 'error', () => {});
+  const pilot = browser();
+  await pilot.signIn('1-basic');
+  assert.deepEqual(await pilot.get('/items/587/top-buy-orders'), { units: [20, 30, 40, 50, 10] });
+  assert.equal((await pilot.send('/api/items/11372/top-buy-orders')).status, 404); // not on the market
+  down = true;
+  assert.equal((await pilot.send('/api/items/587/top-buy-orders')).status, 503);
+});
+
 test('the Margin Finder marks what someone already has a buy order for', async (t) => {
   const { db, browser } = await startApp(t);
   const director = browser(), member = browser();

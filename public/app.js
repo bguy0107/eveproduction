@@ -515,12 +515,22 @@ const salesPopup = h('div', { class: 'popup', role: 'dialog', 'aria-labelledby':
 document.body.append(salesPopup);
 window.addEventListener('hashchange', () => salesPopup.hidePopover());
 
-/** Shows how many of an item are sold a day in the middle of the window. It stays until it is closed, because people switch to the game meanwhile. Returns a way to add how opening the market went. */
-function showSales(name, sold, span) {
+/**
+ * Shows how many of an item are sold a day, and how big the best buy orders are, in the middle of the window. It stays until
+ * it is closed, because people switch to the game meanwhile. Returns a way to add how opening the market went.
+ */
+function showSales(typeId, name, sold, span) {
   const outcome = h('p', { class: 'small quiet', role: 'status' }, 'Asking EVE to open the market window…');
-  fill(salesPopup, h('h2', { id: 'popup-title' }, name), h('p', { class: 'figure' }, sold, h('small', {}, ' sold per day')), h('p', { class: 'quiet' }, span), outcome,
+  const orders = h('div', { role: 'status' }, h('p', { class: 'quiet' }, 'Reading the top buy orders…'));
+  fill(salesPopup, h('h2', { id: 'popup-title' }, name), h('p', { class: 'figure' }, sold, h('small', {}, ' sold per day')), h('p', { class: 'quiet' }, span), orders, outcome,
     h('button', { type: 'button', autofocus: true, onclick: () => salesPopup.hidePopover() }, 'Close'));
   salesPopup.showPopover();
+  api(`/items/${typeId}/top-buy-orders`).then(({ units }) => {
+    if (!units.length) return fill(orders, h('p', { class: 'quiet' }, 'No buy orders in Jita 4-4 right now.'));
+    fill(orders, h('p', { class: 'figure' }, perDay(units.reduce((sum, n) => sum + n, 0) / units.length), h('small', {}, ' units per buy order')),
+      h('p', { class: 'quiet' }, units.length === 1 ? 'The only buy order in Jita 4-4' : [`Average of the top ${units.length} buy orders in Jita 4-4`,
+        h('small', {}, `Best price first: ${units.map((n) => whole.format(n)).join(' · ')}`)]));
+  }).catch((err) => { if (me) fill(orders, h('p', { class: 'quiet' }, `Couldn’t read the buy orders. ${err.message}`)); });
   return (...content) => fill(outcome, content);
 }
 
@@ -879,7 +889,7 @@ async function showMargins() {
     { key: 'name', label: 'Item', value: (r) => r.name, cell: (r) => itemCell(r, r.group) },
     { key: 'game', label: 'In game', text: true, cell: (r) => h('div', { class: 'with-sign' }, h('span', { class: 'sign-place' }, r.build && buildSign(r)),
       marketButton(r.typeId, r.name, 'Open', { class: 'small', 'aria-label': `Open ${r.name} in the in-game market`,
-        onclick: (e) => openMarket(e.currentTarget, r.typeId, r.name, showSales(r.name, perDay(r.dailyVolume), salesSpan)) })) },
+        onclick: (e) => openMarket(e.currentTarget, r.typeId, r.name, showSales(r.typeId, r.name, perDay(r.dailyVolume), salesSpan)) })) },
     { key: 'price', label: 'Unit price', help: 'What you pay for one: the highest buy order in Jita 4-4, before the broker fee. Point at a price to see what it sells for.', value: (r) => r.buy,
       cell: (r) => h('span', { title: `Lowest sell order: ${isk(r.sell)}` }, isk(r.buy)) },
     { key: 'sales', label: 'Sold per day', help: salesSpan, value: (r) => r.dailyVolume,

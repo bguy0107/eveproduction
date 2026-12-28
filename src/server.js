@@ -6,7 +6,7 @@ import { ROOT } from './config.js';
 import { getMeta } from './db.js';
 import { copiesForSale } from './blueprint-copies.js';
 import { blueprintToBuy } from './blueprint-sales.js';
-import { loadMarket } from './market.js';
+import { loadMarket, topBuyOrders } from './market.js';
 import { createCalculator, readSettings } from './costs.js';
 import { bestBlueprints, blueprintPlaces, blueprintRows, isListed, itemRows, readOwned } from './inventory.js';
 import {
@@ -439,6 +439,17 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
       throw new HttpError(503, `EVE didn’t open the window. Check that ${character.name} is logged in to the game, then try again.`);
     }
     res.json({ ok: true });
+  });
+
+  api.get('/items/:typeId/top-buy-orders', async (req, res) => {
+    const typeId = Number(req.params.typeId);
+    if (!staticData().types.get(typeId)?.marketGroupId) throw new HttpError(404, 'This item isn’t on the market.');
+    try {
+      res.json({ units: await topBuyOrders(esi, typeId) });
+    } catch (err) {
+      console.error(`Buy orders failed for type ${typeId}: ${err.message}`);
+      throw new HttpError(503, 'EVE’s market isn’t available right now. Try again in a few minutes.');
+    }
   });
 
   api.get('/items/:typeId/blueprint-offers', async (req, res) => {

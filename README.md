@@ -200,7 +200,8 @@ your settings.
   order is filled, cancelled or expired. EVE updates the list of your orders every 20 minutes, so both can take that long.
 - **The yellow caution sign** next to Open means that building the item costs less than its highest buy order. Point at it for the numbers. It uses the
   [build cost](#how-costs-are-worked-out) with your settings, so the price of a blueprint original you don't own isn't included. Items that need a copy nobody sells never show it.
-- **Open** opens the item's market window in the game, and shows how many are sold per day in the middle of the page until you close it.
+- **Open** opens the item's market window in the game. Until you close it, the middle of the page shows how many are sold per day, and the average number of units
+  left in the five highest buy orders in Jita 4-4, read from EVE at that moment. Orders that only take a larger minimum amount are left out.
 - **Blueprints** aren't listed, because the app keeps no sales history for them.
 - With `HISTORY_DAYS=0`, only items people here own or could build have a sales history, so only those are listed.
 

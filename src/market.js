@@ -51,6 +51,16 @@ export function savePrices(db, book, at = Date.now()) {
   });
 }
 
+const TOP_ORDERS = 5;
+
+/** Units left in each of the highest-priced buy orders for an item in Jita 4-4 right now, best price first. */
+export async function topBuyOrders(esi, typeId) {
+  const { data } = await esi.all(`/markets/${THE_FORGE}/orders?order_type=buy&type_id=${typeId}`);
+  // Orders for a large minimum amount are left out, as they are in the prices. At the same price, the older order goes first.
+  return data.filter((o) => o.is_buy_order && o.location_id === JITA_4_4 && !(o.min_volume > 1))
+    .sort((a, b) => b.price - a.price || a.order_id - b.order_id).slice(0, TOP_ORDERS).map((o) => o.volume_remain);
+}
+
 export async function updateIndustryData(db, esi) {
   const [adjusted, systems] = await Promise.all([esi.all('/markets/prices'), esi.all('/industry/systems')]);
   if (!adjusted.data.length || !systems.data.length) throw new Error('EVE returned no industry data.');
