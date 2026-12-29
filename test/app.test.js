@@ -520,12 +520,19 @@ test('the Margin Finder marks what someone already has an order for', async (t) 
   await member.signIn('2-basic');
   const ordered = async (who) => (await who.get('/margins')).rows.filter((r) => r.ordered).map((r) => r.typeId).sort((a, b) => a - b);
   assert.deepEqual(await ordered(director), [34, 587, 11545]); // whether they buy or sell it
+  assert.deepEqual((await director.get('/margins?station=60008494')).rows.filter((r) => r.ordered), []); // those orders are in Jita
   assert.deepEqual(await ordered(member), []); // someone else's personal order
   const version = async () => (await director.get('/me')).marginsVersion;
   const before = await version();
   db.prepare("DELETE FROM market_orders WHERE data ->> '$.type_id' = 587").run();
   assert.deepEqual(await ordered(director), [34, 11545]);
-  assert.notEqual(await version(), before); // so an open page shows it again
+  const without = await version();
+  assert.notEqual(without, before); // so an open page shows it again
+  // An order only counts where it is
+  db.prepare("UPDATE market_orders SET data = json_set(data, '$.location_id', 60008494) WHERE data ->> '$.type_id' = 11545").run();
+  assert.deepEqual(await ordered(director), [34]);
+  assert.deepEqual((await director.get('/margins?station=60008494')).rows.filter((r) => r.ordered).map((r) => r.typeId), [11545]);
+  assert.notEqual(await version(), without);
 });
 
 test('the market window opens in the game of the person who asks', async (t) => {

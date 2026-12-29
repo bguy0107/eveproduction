@@ -231,7 +231,7 @@ The margin is what is left when you buy with a buy order at the highest buy pric
 - **Very high margins** usually come from a 0.01 ISK buy order or a lone overpriced sell order. The maximum margin hides them.
 - **Unit price** is the highest buy order. Price and profit per day are the unit price and the profit each, times sold per day. They
   count everything sold across the region, so they are the most there is to make, not what one trader can expect.
-- **Items you already trade** are left out: those with an open buy or sell order on your Market Orders page, at any station. They come back once the
+- **Items you already trade** are left out: those with an open buy or sell order at the station you picked. An order at another station doesn't hide them. They come back once the
   last of those orders is filled, cancelled or expired. EVE updates the list of your orders every 20 minutes, so both can take that long.
 - **The yellow caution sign** next to Open means that building the item costs less than its highest buy order at the station, with materials at Jita prices. Point at it for the numbers. It uses the
   [build cost](#how-costs-are-worked-out) with your settings, so the price of a blueprint original you don't own isn't included. Items that need a copy nobody sells never show it.

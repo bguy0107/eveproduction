@@ -1066,7 +1066,7 @@ async function showMargins() {
   const drawTotal = () => {
     const n = matches().length, ordered = chosen().length - n;
     fill(total, h('strong', {}, whole.format(n)), n === 1 ? ' item' : ' items',
-      ordered > 0 && h('span', { class: 'quiet' }, `, leaving out ${whole.format(ordered)} you already have a buy or sell order for`));
+      ordered > 0 && h('span', { class: 'quiet' }, `, leaving out ${whole.format(ordered)} you already have a buy or sell order for in ${station.short}`));
   };
   const refilter = () => { grid.filter(matches()); drawTotal(); };
   const limit = (key, label) => h('input', { type: 'number', step: 'any', class: 'limit', placeholder: 'Any', 'aria-label': label, value: marginFilter[key],
@@ -1088,7 +1088,7 @@ async function showMargins() {
     total, grid.box, archiveNote(data.archive, inJita ? undefined : `Sales history for ${station.region}`),
     h('p', { class: 'quiet small' }, `After a ${feeText(data.brokerFee)} broker fee on both orders and ${feeText(data.salesTax)} sales tax on the sale. Prices in ${station.short} from ${time(station.pricesAt)}. `, feesFrom(station.short, data.standingsKnown)),
     h('p', { class: 'quiet small' }, h('span', { class: 'sign' }), ` Building this item costs less than the highest buy order, with your build settings${inJita ? '' : ' and materials from Jita'}. Point at the sign for the numbers.`),
-    h('p', { class: 'quiet small' }, `Very high margins usually come from a buy order far below what the item is worth, such as 0.01 ISK, or from a lone sell order far above it. The maximum margin hides them. Items with an open buy or sell order on the Market Orders page, at any station, aren’t listed. To see everything, empty the margin and profit fields and pick Sells 1+ a day. Price and profit per day count everything sold across ${station.region}, so your own share will be smaller. Blueprints aren’t listed, because the app keeps no sales history for them.`));
+    h('p', { class: 'quiet small' }, `Very high margins usually come from a buy order far below what the item is worth, such as 0.01 ISK, or from a lone sell order far above it. The maximum margin hides them. Items with an open buy or sell order in ${station.short} on the Market Orders page aren’t listed. To see everything, empty the margin and profit fields and pick Sells 1+ a day. Price and profit per day count everything sold across ${station.region}, so your own share will be smaller. Blueprints aren’t listed, because the app keeps no sales history for them.`));
 }
 
 // ---- Invention: Recommended Jobs ----

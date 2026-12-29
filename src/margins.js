@@ -26,7 +26,7 @@ function cheaperBuild(recipe, calculator, buy) {
  * One row for each item with both a buy and a sell order at a station that is known to sell often enough.
  * prices, settings: the best prices there, and the fees. calculator: for build costs, which always count with Jita's prices
  * traded: how each item traded, from compare(). Items that aren't in it are left out.
- * ordered: the items this person already has a buy or sell order for
+ * ordered: the items this person already has a buy or sell order for at that station
  */
 export function marginRows(data, prices, traded, settings, calculator, ordered = new Set()) {
   const rows = [];

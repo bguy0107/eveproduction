@@ -284,7 +284,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
       ordersIn: schedule.msUntil(ORDER_JOB),
       // The page also shows when each item is checked next.
       ordersVersion: sha256(JSON.stringify([ordersVersion, compared.map((o) => o.nextAt), orderCounts(db, accounts.userCharacters(req.user.id), visible, Date.now())])),
-      marginsVersion: [getMeta(db, 'prices_at'), ...[...itemsOrdered(compared)].sort((a, b) => a - b)].join('/'),
+      marginsVersion: [getMeta(db, 'prices_at'), ...STATIONS.map((s) => [...itemsOrdered(compared, s.id)].sort((a, b) => a - b))].join('/'),
       walletsIn: schedule.msUntil(WALLET_JOB),
       // The graphs move on every hour, also when nothing else changed.
       dashboardVersion: [getMeta(db, 'prices_at'), ...accounts.userCharacters(req.user.id).map((c) => c.synced_at), ...corporations.map((c) => c.synced_at),
@@ -372,7 +372,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     const { data, prices, settings, calculator } = context(req);
     const station = stationOf(req);
     const visible = visibleOwners(req.user.id);
-    const ordered = itemsOrdered(comparedOrders(db, visible, visible, Date.now()));
+    const ordered = itemsOrdered(comparedOrders(db, visible, visible, Date.now()), station.id);
     const character = tradingCharacter(req);
     const about = { station: station.id, standingsKnown: Boolean(character) && (characterFees(character, station).faction ?? null) !== null };
     // The calculator goes on with Jita's prices and fees, because that is where materials are bought.
