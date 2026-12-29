@@ -368,6 +368,16 @@ test('profits count with the fees of the character someone trades with', async (
   assert.deepEqual([saved.characterFees, saved.salesTax, saved.brokerFee], [false, 6, 2]);
 });
 
+test('Recommended Jobs only counts the blueprints of whoever is picked', async (t) => {
+  const { browser } = await startApp(t);
+  const pilot = browser();
+  await pilot.signIn('1-basic');
+  const { rows, inventionSkill } = await pilot.get('/invention');
+  assert.equal(inventionSkill, 4);
+  assert.deepEqual(rows.map((r) => [r.job, r.name, r.source]), [['invent', 'Wolf', 'Rifter Blueprint']]);
+  assert.equal((await pilot.send('/api/invention?owner=char:999')).status, 403);
+});
+
 test('the Margin Finder warns when building costs less than the highest buy order', async (t) => {
   const { db, browser } = await startApp(t);
   const pilot = browser();

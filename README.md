@@ -13,6 +13,8 @@ each item costs to build, and compares that with current Jita 4-4 prices.
 - **Margin Finder**: every item with a buy and a sell order in Jita 4-4 that sells at least once a day, highest margin first, after
   broker fees and sales tax. It starts with margins from 30% to 100%, items that sold 10 or more a day over the last 7 days,
   and a profit of at least 10 million ISK per day. You can change all of these.
+- **Invention**: a part of the menu that folds, for pages about invention. **Recommended Jobs** compares building from the Tech II
+  blueprints you have with inventing from your Tech I originals, most profitable job first.
 - **Jobs**: the industry jobs of your characters and corporation that are running, paused or ready to deliver. The menu shows
   how many are ready, and tiles at the top count the running ones by activity.
 - **Contracts**: item exchanges, couriers and auctions your characters and corporation issued, accepted or were offered, in every
@@ -223,6 +225,18 @@ The margin is what is left when you buy with a buy order at the highest buy pric
   left in the ten highest buy orders in Jita 4-4, without the three largest, read from EVE at that moment. With fewer than six orders, it leaves out only the largest, and with one or two, none. Orders that only take a larger minimum amount are left out.
 - **Blueprints** aren't listed, because the app keeps no sales history for them.
 - With `HISTORY_DAYS=0`, only items people here own or could build have a sales history, so only those are listed.
+
+## Recommended Jobs
+
+Under Invention in the menu. Each row is one job, for the characters and corporations you pick:
+
+- **Build**: a Tech II blueprint you have, one row for each ME. A copy counts as free, because what it took to invent is spent either way. What To Build
+  counts what inventing a new one costs, unless you turned that off in Settings, so it shows a lower profit for the same item.
+- **Invent**: a Tech II blueprint you could invent from a Tech I original you have. The [cost](#how-costs-are-worked-out) includes datacores, copying and
+  invention fees, averaged over failed attempts, with the skill level from Settings and without a decryptor. It always counts, whatever Settings says about invention.
+  Tech I blueprints you only have copies of aren't listed, and neither is Tech III, which is invented from relics.
+- **Profit per job** is the profit on everything one copy makes: the copy with the most runs you have, or a newly invented one. For a Tech II original it uses the job size from Settings.
+- **Sold per day** covers The Forge. Items below 1 a day are left out unless you pick **Any sales**.
 
 ## Times
 
@@ -458,6 +472,7 @@ With [Node.js](https://nodejs.org) 22.13 or newer you can also run it without Do
 | `src/progress.js` | How long running loads will still take, for the warning at the top |
 | `src/fees.js` | Sales tax and broker fee from a character's skills and standings |
 | `src/margins.js` | What is left between Jita's buy and sell orders after fees |
+| `src/invention.js` | Tech II jobs to build or invent with the blueprints someone has |
 | `src/sync.js`, `src/jobs.js`, `src/contracts.js` | Reads assets and blueprints, industry jobs, and contracts |
 | `src/orders.js` | Reads market orders and compares them with the others at the same station |
 | `src/shipping.js` | What is waiting in the hangar for the market |

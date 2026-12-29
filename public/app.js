@@ -4,9 +4,10 @@ const main = document.querySelector('#main');
 const header = document.querySelector('#header');
 const menu = document.querySelector('#menu');
 
-const MENU_PAGES = { dashboard: 'Dashboard', assets: 'Assets', blueprints: 'What To Build', margins: 'Margin Finder', jobs: 'Jobs', contracts: 'Contracts', orders: 'Market Orders', shipping: 'Ready To Sell', courier: 'Shipping Calculator' };
+// A list of pages is a part of the menu that folds.
+const MENU = { dashboard: 'Dashboard', assets: 'Assets', blueprints: 'What To Build', margins: 'Margin Finder', Invention: { 'invention-jobs': 'Recommended Jobs' }, jobs: 'Jobs', contracts: 'Contracts', orders: 'Market Orders', shipping: 'Ready To Sell', courier: 'Shipping Calculator' };
 const BANNER_PAGES = { settings: 'Settings', characters: 'Characters' };
-const PAGES = { ...MENU_PAGES, ...BANNER_PAGES };
+const PAGES = { ...Object.fromEntries(Object.entries(MENU).flatMap(([key, entry]) => typeof entry === 'string' ? [[key, entry]] : Object.entries(entry))), ...BANNER_PAGES };
 const ITEM_TAB = 'Item Details';
 const PAGE_SIZE = 150;
 let me = null;
@@ -79,10 +80,26 @@ function showSignIn() {
 /** How many jobs are ready to deliver, contracts are open, orders are beaten and structures have items to ship, in the menu on every page. */
 const bubbles = Object.fromEntries(['jobs', 'contracts', 'orders', 'shipping'].map((key) => [key, h('span', { class: 'bubble', hidden: true })]));
 
+/** Where this browser remembers which parts of the menu someone folded. */
+const foldedKey = (name) => `menu-folded-${name}`;
+
+/** A part of the menu that folds. The page that is open always shows, so going to one unfolds its part. */
+function menuGroup(name, pages, page, links) {
+  const inside = Object.hasOwn(pages, page);
+  const list = h('div', { class: 'group-pages', id: `menu-${name}`, role: 'group', 'aria-label': name, hidden: !inside && localStorage.getItem(foldedKey(name)) === '1' }, links(pages));
+  const button = h('button', { type: 'button', 'aria-expanded': String(!list.hidden), 'aria-controls': list.id, onclick: () => {
+    list.hidden = !list.hidden;
+    button.setAttribute('aria-expanded', String(!list.hidden));
+    if (list.hidden) localStorage.setItem(foldedKey(name), '1');
+    else localStorage.removeItem(foldedKey(name));
+  } }, name);
+  return h('div', { class: 'group' }, button, list);
+}
+
 function drawNavigation(page) {
-  const links = (pages) => Object.entries(pages).map(([key, label]) =>
+  const links = (pages) => Object.entries(pages).map(([key, label]) => typeof label !== 'string' ? menuGroup(key, label, page, links) :
     h('a', { href: `#${key}`, 'aria-current': key === page && 'page' }, label, bubbles[key]));
-  fill(menu, links(MENU_PAGES));
+  fill(menu, links(MENU));
   fill(header, updateNotice, loadWarning,
     h('div', { class: 'bar' },
       h('span', { class: 'brand' }, 'EVE Production Manager'),
@@ -152,7 +169,7 @@ function route() {
   return { page: Object.hasOwn(PAGES, page) ? page : 'assets' };
 }
 
-const drawPage = ({ page, id, whose }) => ({ dashboard: showDashboard, assets: showAssets, blueprints: showBlueprints, margins: showMargins, settings: showSettings, characters: showCharacters, jobs: showJobs, contracts: showContracts, orders: showOrders, shipping: showShipping, courier: showCourier, contract: () => showContract(id), item: () => showItem(id, whose) }[page]());
+const drawPage = ({ page, id, whose }) => ({ dashboard: showDashboard, assets: showAssets, blueprints: showBlueprints, margins: showMargins, 'invention-jobs': showInventionJobs, settings: showSettings, characters: showCharacters, jobs: showJobs, contracts: showContracts, orders: showOrders, shipping: showShipping, courier: showCourier, contract: () => showContract(id), item: () => showItem(id, whose) }[page]());
 
 async function show() {
   const asked = route();
@@ -1002,6 +1019,71 @@ async function showMargins() {
     h('p', { class: 'quiet small' }, `After a ${feeText(data.brokerFee)} broker fee on both orders and ${feeText(data.salesTax)} sales tax on the sale. Jita prices from ${time(me.pricesAt)}. `, feesFrom()),
     h('p', { class: 'quiet small' }, h('span', { class: 'sign' }), ' Building this item costs less than the highest buy order, with your build settings. Point at the sign for the numbers.'),
     h('p', { class: 'quiet small' }, 'Very high margins usually come from a buy order far below what the item is worth, such as 0.01 ISK, or from a lone sell order far above it. The maximum margin hides them. Items with an open buy order on the Market Orders page, at any station, aren’t listed. To see everything, empty the margin and profit fields and pick Sells 1+ a day. Price and profit per day count everything sold across The Forge, so your own share will be smaller. Blueprints aren’t listed, because the app keeps no sales history for them.'));
+}
+
+// ---- Invention: Recommended Jobs ----
+
+const inventionFilter = { text: '', job: '', sales: '1', period: '30' };
+const inventionSort = { key: 'jobProfit', down: true };
+const INVENTION_JOBS = { build: 'Build', invent: 'Invent' };
+const plural = (n, one, many = `${one}s`) => `${whole.format(n)} ${n === 1 ? one : many}`;
+
+async function showInventionJobs() {
+  const data = await pageData(`/invention?owner=${owner}&period=${inventionFilter.period}`);
+  const { period, rows } = data;
+  const colored = (n, text) => h('span', { class: n < 0 ? 'bad' : n > 0 ? 'good' : '' }, text);
+  const from = (r) => r.job === 'invent' ? `from ${r.source}`
+    : r.original ? `${plural(r.prints, 'original')} · ME ${r.me}` : `${plural(r.prints, 'copy', 'copies')}, ${plural(r.runsLeft, 'run')} · ME ${r.me}`;
+  const usual = 'The Jita price is more than 10 times what people have paid this month, so the profit counts with the usual price.';
+  const columns = [
+    { key: 'name', label: 'Tech II item', value: (r) => r.name, cell: (r) => itemCell(r, r.group) },
+    { key: 'job', label: 'Job', help: 'Build with a Tech II blueprint you have, or invent one from a Tech I original you have', text: true, value: (r) => INVENTION_JOBS[r.job],
+      cell: (r) => h('div', {}, h('strong', { class: r.job === 'build' ? 'build' : 'buy' }, INVENTION_JOBS[r.job]), h('small', {}, from(r))) },
+    { key: 'jobProfit', label: 'Profit per job', help: 'Profit on everything one blueprint copy makes. For a Tech II original, on the job size from Settings.', value: (r) => r.jobProfit,
+      cell: (r) => h('div', {}, colored(r.jobProfit, signed(r.jobProfit)), h('small', {}, plural(r.units, 'unit'))) },
+    { key: 'profit', label: 'Profit each', help: 'After sales tax and broker fee', value: (r) => r.profit, cell: (r) => colored(r.profit, signed(r.profit)) },
+    { key: 'margin', label: 'Margin', help: 'Profit as a share of the cost', value: (r) => r.margin, cell: (r) => colored(r.margin, percent(r.margin)) },
+    { key: 'invention', label: 'Invention cost', help: 'What one successful copy costs on average, failed attempts included', value: (r) => r.job === 'build' ? 0 : r.copyCost,
+      cell: (r) => r.job === 'build' ? h('span', { class: 'quiet' }, 'None, you have it')
+        : r.copyCost === null ? h('span', { class: 'quiet', title: 'A datacore has no Jita price right now' }, 'No datacore price')
+          : h('div', {}, isk(r.copyCost), h('small', {}, `${(r.chance * 100).toFixed(0)}% chance`)) },
+    { key: 'cost', label: 'Cost each', help: 'For one unit: materials, job fee and invention', value: (r) => r.buildCost, cell: (r) => r.buildCost === null ? costCell(r) : isk(r.buildCost) },
+    { key: 'jita', label: 'Jita price', help: 'For one unit', value: (r) => r.jita,
+      cell: (r) => r.usualPrice === null ? priceCell(r) : h('div', { title: usual }, isk(r.jita), h('small', {}, `usually ${isk(r.usualPrice)}`)) },
+    { key: 'sales', label: 'Sold per day', help: period === 1 ? 'On the latest day EVE has published, across The Forge region' : `Average over ${periodName(period)}, across The Forge region`, value: (r) => r.dailyVolume,
+      cell: (r) => perDay(r.dailyVolume) },
+  ];
+  const chosen = () => rows.filter((r) => (!inventionFilter.job || r.job === inventionFilter.job) &&
+    `${r.name} ${r.group} ${r.source ?? ''}`.toLowerCase().includes(inventionFilter.text.toLowerCase()));
+  // Without a figure the sales history hasn't loaded yet, which doesn't make it a slow seller.
+  const matches = () => chosen().filter((r) => !inventionFilter.sales || (r.dailyVolume === null ? inventionFilter.sales === '1' : r.dailyVolume >= Number(inventionFilter.sales)));
+  const grid = table(columns, matches(), inventionSort, rows.length ? 'Nothing matches these filters.'
+    : 'No Tech II blueprints, and no Tech I originals that something can be invented from. Blueprints appear here after the first sync, which you can check under Characters.');
+  const total = h('p', { class: 'total', role: 'status' });
+  const drawTotal = () => {
+    const list = matches(), slow = chosen().length - list.length;
+    fill(total, h('strong', {}, plural(list.length, 'job')), `, ${whole.format(list.filter((r) => r.profit > 0).length)} with a profit`,
+      slow > 0 && h('span', { class: 'quiet' }, `, leaving out ${whole.format(slow)} that ${slow === 1 ? 'sells' : 'sell'} too slowly`));
+  };
+  const refilter = () => { grid.filter(matches()); drawTotal(); };
+  drawTotal();
+
+  fill(main,
+    h('h1', {}, 'Recommended Jobs'),
+    h('p', { class: 'quiet' }, 'The Tech II blueprints you have, next to what you could invent from your Tech I originals, most profitable job first.'),
+    h('div', { class: 'filters' },
+      h('input', { type: 'search', placeholder: 'Search items or blueprints', 'aria-label': 'Search items or blueprints', value: inventionFilter.text,
+        oninput: (e) => { inventionFilter.text = e.target.value; refilter(); } }),
+      select('Whose blueprints', ownerOptions(), owner, (v) => { owner = v; assetFilter.location = ''; show(); }),
+      select('Job', [['', 'Build and invent'], ['build', 'Build: Tech II I have'], ['invent', 'Invent: from my originals']], inventionFilter.job,
+        (v) => { inventionFilter.job = v; refilter(); }),
+      periodSelect('Sales period', data, (v) => { inventionFilter.period = v; show(); }),
+      select('Sold per day', [['', 'Any sales'], ...SALES_CHOICES], inventionFilter.sales, (v) => { inventionFilter.sales = v; refilter(); }),
+      traderSelect()),
+    total, grid.box, archiveNote(data.archive),
+    h('p', { class: 'quiet small' }, 'A Tech II copy you already have counts as free here, because what it took to invent is spent either way. What To Build counts what a new one costs, unless you turned that off in Settings, so its profits are lower. ',
+      `Inventing counts datacores, copying and job fees, with your invention skills at level ${data.inventionSkill} and no decryptor, for a copy with ME 2.`),
+    feesNote(), assumptions(data.facilities));
 }
 
 // ---- Jobs ----

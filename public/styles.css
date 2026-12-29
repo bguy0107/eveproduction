@@ -53,11 +53,17 @@ nav a[aria-current] { color: var(--text); border-color: var(--accent); }
 
 /* The menu's column is as tall as the page, while its links stay in view on long tables. */
 .shell { flex: 1; display: flex; }
-.side { flex: none; width: 12rem; background: var(--panel); border-right: 1px solid var(--line); }
+.side { flex: none; width: 13.25rem; background: var(--panel); border-right: 1px solid var(--line); }
 .side:has(#menu:empty) { display: none; }
 #menu { flex-direction: column; position: sticky; top: 0; padding: 1.25rem .75rem; }
 #menu a { padding: .55rem .75rem; border-bottom: 0; border-left: 2px solid transparent; border-radius: 0 6px 6px 0; }
 #menu a[aria-current] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+#menu .group button { display: flex; gap: .5rem; width: 100%; padding: .55rem .75rem; border: 0; border-left: 2px solid transparent; background: none; color: var(--quiet); text-align: left; white-space: nowrap; }
+#menu .group button:hover { color: var(--text); }
+#menu .group button::after { content: "▸"; margin-left: auto; }
+#menu .group button[aria-expanded=true]::after { content: "▾"; }
+.group-pages { display: flex; flex-direction: column; gap: .25rem; margin-left: .75rem; }
+.group-pages[hidden] { display: none; }
 
 .bubble { display: inline-block; min-width: 1.35rem; margin-left: .5rem; padding: 0 .4rem; border-radius: 1rem; background: var(--accent); color: var(--on-accent); font-size: .8rem; font-weight: 650; line-height: 1.35rem; text-align: center; font-variant-numeric: tabular-nums; }
 .bubble[hidden] { display: none; }
@@ -276,6 +282,9 @@ td button.small { padding: .15rem .6rem; }
   #menu { flex-direction: row; position: relative; padding: 0 .75rem; }
   #menu a { padding: .7rem .75rem; border-left: 0; border-bottom: 2px solid transparent; border-radius: 0; }
   #menu a[aria-current] { background: none; border-color: var(--accent); }
+  #menu .group { display: flex; }
+  #menu .group button { width: auto; padding: .7rem .75rem; }
+  .group-pages { flex-direction: row; margin-left: 0; }
 }
 @media (max-width: 640px) {
   main { padding: 1rem; }
