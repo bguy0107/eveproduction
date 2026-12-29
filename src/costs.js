@@ -7,6 +7,8 @@
  *  - job fee = EIV × (system cost index × (1 − structure bonus) + facility tax + 4% SCC surcharge)
  *  - copying and invention are charged on 2% of the EIV
  */
+import { JITA, STATIONS } from './stations.js';
+
 const SCC_SURCHARGE = 0.04;
 const SCIENCE_JOB_SHARE = 0.02;
 const BLUEPRINT_CATEGORY = 9;
@@ -23,6 +25,8 @@ const RIGS = { none: 0, t1: 0.02, t2: 0.024 };
 export const DEFAULT_SETTINGS = {
   materialPrice: 'sell',      // buy materials from sell orders, or with your own buy orders
   productPrice: 'sell',       // sell with your own sell orders, or straight to buy orders
+  sellStation: String(JITA.id), // where the pages about building start to sell, by station
+  materialsStation: 'same',   // and where they get materials: a station too, or the same one
   runs: 10,                   // job size used for rounding
   buildComponents: false,     // build components when that is cheaper than buying them
   defaultMe: 10,              // for blueprints you don't own
@@ -49,6 +53,7 @@ const LIMITS = {
 const WHOLE = new Set(['runs', 'defaultMe', 'inventionSkill']);
 const CHOICES = {
   materialPrice: ['sell', 'buy'], productPrice: ['sell', 'buy'],
+  sellStation: STATIONS.map((s) => String(s.id)), materialsStation: ['same', ...STATIONS.map((s) => String(s.id))],
   structure: Object.keys(STRUCTURES), rig: Object.keys(RIGS), reactionRig: Object.keys(RIGS),
   shipHangar: ['none', '1', '2', '3', '4', '5', '6', '7'],
 };

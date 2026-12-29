@@ -255,7 +255,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     const compared = comparedOrders(db, visible, visible, Date.now());
     // Not every change in a market matters, only those in how these orders compare.
     const ordersVersion = sha256(JSON.stringify(compared.map((o) => [o.id, o.state, o.price, o.left, o.rival, o.ahead, o.smallFront, o.also])));
-    const { characterFees: fromCharacter, salesTax, brokerFee, skillLevels = null } = pricingOf(req, null);
+    const { characterFees: fromCharacter, salesTax, brokerFee, skillLevels = null, sellStation, materialsStation } = pricingOf(req, null);
     res.json({
       now: Date.now(),
       // What counts on every page. The characters below say what theirs come from.
@@ -266,6 +266,8 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
       pricesAt: Number(getMeta(db, 'prices_at')) || null,
       stations: STATIONS.map((s) => ({ id: s.id, name: s.name, short: s.short, region: s.region,
         pricesAt: s === JITA ? Number(getMeta(db, 'prices_at')) || null : hubPricesAt(db, s.id) })),
+      // Where the pages about building start, until someone picks another station there
+      defaultStations: { station: sellStation, materials: materialsStation === 'same' ? sellStation : materialsStation },
       pricesIn: schedule.msUntil(PRICE_JOB),
       jobsIn: schedule.msUntil(INDUSTRY_JOB),
       jobWaits: jobWaits(db, visibleOwners(req.user.id), Date.now()),

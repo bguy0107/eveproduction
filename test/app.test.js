@@ -439,6 +439,21 @@ test('an item page and the Build Queue sell at one trade hub and buy materials a
   for (const path of ['items/587', 'queue']) assert.equal((await pilot.send(`/api/${path}?station=1`)).status, 400);
 });
 
+test('the default stations are a setting, and materials follow the one to sell at unless another is picked', async (t) => {
+  const { browser } = await startApp(t);
+  const pilot = browser();
+  await pilot.signIn('1-basic');
+  const save = async (body) => (await pilot.send('/api/settings', { method: 'PUT', body: JSON.stringify(body) })).status;
+  const defaults = async () => (await pilot.get('/me')).defaultStations;
+  assert.deepEqual(await defaults(), { station: '60003760', materials: '60003760' });
+  assert.equal(await save({ sellStation: '60008494' }), 200);
+  assert.deepEqual(await defaults(), { station: '60008494', materials: '60008494' });
+  assert.equal(await save({ sellStation: '60008494', materialsStation: '60005686' }), 200);
+  assert.deepEqual(await defaults(), { station: '60008494', materials: '60005686' });
+  assert.equal((await pilot.get('/settings')).materialsStation, '60005686');
+  for (const wrong of [{ sellStation: 'same' }, { sellStation: '1' }, { materialsStation: 60005686 }]) assert.equal(await save(wrong), 400);
+});
+
 test('trading fees follow skills and unmodified standings', () => {
   const fees = (accounting, brokerRelations, faction, owner) => Object.values(tradingFees({ accounting, brokerRelations, faction, owner }));
   assert.deepEqual(fees(0, 0, 0, 0), [7.5, 3]);

@@ -551,24 +551,33 @@ const stationSelect = (label, value, onchange) => h('label', { class: 'station' 
 
 const JITA_STATION = '60003760';
 /**
- * Where someone sells what they build and gets the materials, on every page about building. The browser remembers it, because
- * items open in a new tab. An open tab keeps its own, so its numbers don't change behind someone's back.
+ * Where someone sells what they build and gets the materials, on every page about building. It starts with the defaults from
+ * their settings. The browser remembers what they pick instead, because items open in a new tab, until those defaults change.
+ * An open tab keeps its own, so its numbers don't change behind someone's back.
  */
-const SELL_AT = 'sell-at', MATERIALS_FROM = 'materials-from';
-const pickedAt = { station: localStorage.getItem(SELL_AT) ?? JITA_STATION, materials: localStorage.getItem(MATERIALS_FROM) ?? JITA_STATION };
-/** Goes back to Jita for a station the app doesn't have. */
-const checkPlaces = () => { for (const key of ['station', 'materials']) if (!stationNamed(pickedAt[key])) pickedAt[key] = JITA_STATION; };
+const PICKED_STATIONS = 'picked-stations';
+const pickedAt = { station: JITA_STATION, materials: JITA_STATION, instead: null }; // instead: the defaults it was picked over
+const defaultsKey = () => `${me.defaultStations.station}/${me.defaultStations.materials}`;
+const atDefaults = () => `${pickedAt.station}/${pickedAt.materials}` === defaultsKey();
+const checkPlaces = () => {
+  if (pickedAt.instead === defaultsKey()) return;
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(PICKED_STATIONS)); } catch { /* not something this app wrote */ }
+  if (saved?.instead === defaultsKey() && stationNamed(saved.station) && stationNamed(saved.materials)) return Object.assign(pickedAt, saved);
+  localStorage.removeItem(PICKED_STATIONS);
+  Object.assign(pickedAt, me.defaultStations, { instead: defaultsKey() });
+};
 const pickPlaces = (picked) => {
   Object.assign(pickedAt, picked);
-  localStorage.setItem(SELL_AT, pickedAt.station);
-  localStorage.setItem(MATERIALS_FROM, pickedAt.materials);
+  if (atDefaults()) localStorage.removeItem(PICKED_STATIONS); else localStorage.setItem(PICKED_STATIONS, JSON.stringify(pickedAt));
 };
 const placesAsked = () => `station=${pickedAt.station}&materials=${pickedAt.materials}`;
 /** Materials come along until someone picks another place for those. */
 const sellAt = (v) => pickPlaces({ station: v, ...(pickedAt.materials === pickedAt.station && { materials: v }) });
 const placeSelects = () => h('div', { class: 'stations' },
   stationSelect('Sell at', pickedAt.station, sellAt),
-  stationSelect('Materials from', pickedAt.materials, (v) => pickPlaces({ materials: v })));
+  stationSelect('Materials from', pickedAt.materials, (v) => pickPlaces({ materials: v })),
+  !atDefaults() && h('button', { type: 'button', class: 'small', title: 'The stations from your settings', onclick: () => { pickPlaces(me.defaultStations); show(); } }, 'Use my defaults'));
 /** Those two stations, what to call the first in a price, and which one has no prices yet */
 function pickedPlaces() {
   const station = stationNamed(pickedAt.station), from = stationNamed(pickedAt.materials);
@@ -2435,6 +2444,7 @@ async function showSettings() {
       : `standing ${standing(f.faction)} with the Caldari State and ${standing(f.owner)} with the Caldari Navy`}. Only the standings themselves count, without what skills such as Connections add.`));
   };
   drawFees();
+  const stations = me.stations.map((x) => [String(x.id), x.name]);
   const rigs = [['none', 'No material rig'], ['t1', 'Tech I (2%)'], ['t2', 'Tech II (2.4%)']];
 
   const form = h('form', { onsubmit: async (e) => {
@@ -2453,9 +2463,11 @@ async function showSettings() {
       api('/me').then((m) => { setClock(m); drawTimers(); }).catch(() => {});
     } catch (err) { status.className = 'small bad'; status.textContent = err.message; }
   } },
-  h('section', { class: 'panel' }, h('h2', {}, 'Jita prices'), h('div', { class: 'fields' },
-    choice('materialPrice', 'Buy materials from', [['sell', 'Sell orders (buy now)'], ['buy', 'Your own buy orders (wait)']], 'Materials you already own count at this price too. With your own buy orders, the broker fee is added.'),
-    choice('productPrice', 'Sell what you build to', [['sell', 'Your own sell orders (wait)'], ['buy', 'Buy orders (sell now)']]))),
+  h('section', { class: 'panel' }, h('h2', {}, 'Prices'), h('div', { class: 'fields' },
+    choice('sellStation', 'Default station to sell at', stations, 'What To Build, the Build Queue and item pages start with these two stations. You can still pick others there.'),
+    choice('materialsStation', 'Default station for materials', [['same', 'Same as where you sell'], ...stations]),
+    choice('materialPrice', 'Buy materials with', [['sell', 'Sell orders (buy now)'], ['buy', 'Your own buy orders (wait)']], 'Materials you already own count at this price too. With your own buy orders, the broker fee is added.'),
+    choice('productPrice', 'Sell what you build with', [['sell', 'Your own sell orders (wait)'], ['buy', 'Buy orders (sell now)']]))),
   h('section', { class: 'panel' }, h('h2', {}, 'Trading fees'), traderSelect(drawFees), feesOf, h('div', { class: 'fields' },
     check('characterFees', 'Use this character’s skills and standings', 'Turn this off to use the two fees here instead. They also count while the app doesn’t know the character’s skills.'),
     number('salesTax', 'Sales tax (%)', '3.375 with Accounting V'),

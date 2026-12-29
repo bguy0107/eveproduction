@@ -36,7 +36,7 @@ each item costs to build, and compares that with current Jita 4-4 prices.
   [PushX](https://www.pushx.net): volume, collateral (what the items sell for in Jita, from [Janice](https://janice.e-351.com)), reward and
   days, for their normal and rush service. **It only works with a Janice API key**, which you get on [Janice's Discord](https://discord.gg/7McHR3r).
   See [how to add it](#turn-on-the-shipping-calculator).
-- **Settings**: each person picks their own price basis, build system, structure, rigs, taxes and the hangar to sell from.
+- **Settings**: each person picks their own price basis, default stations to sell at and buy materials at, build system, structure, rigs, taxes and the hangar to sell from.
   Sales tax and broker fee come from the skills and standings of the character they trade with, unless they fill those in.
 - **Characters**: add alts, connect corporation assets, and choose which corpmates can see them.
 
@@ -202,11 +202,12 @@ What To Build lists every item the market trades that has a real recipe and sell
 period you pick, whether or not you own the blueprint. Items whose sales history hasn't loaded yet stay in the list. When the cheapest sell order where you sell asks more
 than 10 times the item's usual price that month, its profit counts with the usual price.
 
-**Sell at** and **Materials from** pick two of the trade hubs, both Jita 4-4 at first. Materials follow the station you sell at until you pick another
+**Sell at** and **Materials from** pick two of the trade hubs. They start on the default stations from Settings, which are Jita 4-4 for both until you change them. Materials follow the station you sell at until you pick another
 one for them. The price, broker fee, sales and price change of the finished item are those where you sell, and materials, datacores included, count at the
 prices where you buy them. A material nobody trades there counts at its Jita price, and the build cost says how many do. Only the best price counts, not how many units are for sale at it, which matters more at the smaller hubs. Moving
 things between stations isn't included. Outside The Forge, sales and price changes go back 90 days. An item's page
 and the Build Queue have the same two lists. The browser remembers what you pick for all three, so an item you open or queue from this list costs and sells for the same there.
+**Use my defaults** goes back to the stations from Settings, and so does changing those.
 
 Items nobody is selling in Jita, such as capital ships, use the average price across EVE and are marked with `~`.
 
