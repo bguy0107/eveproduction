@@ -18,6 +18,8 @@ import { createContractSync } from '../src/contracts.js';
 import { compareOrder, createOrderSync, leaveOutCovered, orderCounts, orderLimit, orderOpened, quietWait } from '../src/orders.js';
 import { balancesAt, createWalletSync } from '../src/wallets.js';
 import { addPoints, overTime, recordTotals } from '../src/totals.js';
+import { tradingProfits } from '../src/trading.js';
+import { saveTransactions } from '../src/wallets.js';
 import { createCourier } from '../src/courier.js';
 import { createNames } from '../src/names.js';
 import { createBlueprintOffers } from '../src/blueprint-sales.js';
@@ -1516,4 +1518,54 @@ test('dashboard graphs cover the time frame asked for, or what is on record of i
   assert.equal(own.points.length, 366); // daily
   assert.ok(Math.abs(own.points[0].value - 365 * 24) < 3);
   assert.deepEqual((await pilot.get('/dashboard?whose=personal&days=5')).wallet.points.length, 169); // unknown, so a week
+});
+
+test('a sale is set against the oldest unit, bought or built, and units that are neither are left out', () => {
+  const e = (typeId, at, kind, quantity, price) => ({ typeId, at, kind, quantity, price });
+  const events = [e(1, 1, 'buy', 10, 100), e(1, 2, 'sell', 4, 150), e(1, 3, 'build', 5, 50), e(1, 3, 'buy', 10, 120), e(1, 5, 'sell', 12, 200), e(2, 5, 'sell', 3, 1e6),
+    e(3, 5, 'sell', 1, 50), e(3, 6, 'buy', 1, 10), e(4, 1, 'buy', 1, 10), e(4, 6, 'sell', 5, 5), e(5, 1, 'build', 1, null), e(5, 6, 'sell', 1, 90)];
+  const { bought, built } = tradingProfits(events, { since: 4, salesTax: 4, brokerFee: 1 });
+  // Item 1: 6 of the first purchase were left, then the 5 built ones, then 1 of the second purchase.
+  assert.deepEqual(bought.map((i) => [i.typeId, i.units, i.paid, i.received]), [[1, 7, 720, 1400], [4, 1, 10, 5]]);
+  assert.deepEqual(built.map((i) => [i.typeId, i.units, i.paid, i.received]), [[1, 5, 250, 1000]]);
+  assert.ok(Math.abs(bought[0].profit - (1400 * 0.95 - 720 * 1.01)) < 1e-9);
+  assert.ok(Math.abs(built[0].profit - (1000 * 0.95 - 250)) < 1e-9 && Math.abs(built[0].margin - 280) < 1e-9);
+});
+
+test('the dashboard lists what was traded and what was built, apart for the corporation and the person', async (t) => {
+  const { db, jobs, browser } = await startApp(t, {}, (path, init) => {
+    const { pathname, search } = new URL(path);
+    if (!pathname.endsWith('/industry/jobs')) return fakeEve(path, init);
+    assert.match(search, /include_completed=true/);
+    const at = (days) => new Date(JOBS_FROM + days * 86_400_000).toISOString();
+    const job = { job_id: 71, activity_id: 1, blueprint_type_id: 17322, product_type_id: 11545, runs: 4, status: 'delivered', facility_id: STATION, installer_id: 1, start_date: at(-3), end_date: at(-2), completed_date: at(-1) };
+    return new Response(JSON.stringify(pathname.startsWith('/corporations/') ? [job] : pathname.includes('/characters/1/') ? [job, { ...job, job_id: 72, runs: 1 }, { ...job, job_id: 73, activity_id: 5 , product_type_id: 17322 }] : []));
+  });
+  const pilot = browser(), member = browser();
+  await pilot.signIn('1-corp');
+  await member.signIn('2-basic');
+  db.exec('DELETE FROM wallet_transactions');
+  const trade = (transaction_id, is_buy, unit_price, more = {}) => ({ transaction_id, date: new Date(Date.now() - (100 - transaction_id) * 60_000).toISOString(), type_id: 587, quantity: 2,
+    unit_price, is_buy, client_id: 3, location_id: STATION, journal_ref_id: -1, ...more });
+  saveTransactions(db, `corp:${HOME}`, 1, [trade(1, true, 100)]);
+  saveTransactions(db, `corp:${HOME}`, 2, [trade(2, false, 300), trade(5, false, 1e6, { type_id: 11545, quantity: 10 })]); // from another wallet
+  // Done for the corporation, so already in its list, and then a loss
+  saveTransactions(db, 'char:1', 1, [trade(1, true, 100, { is_personal: false }), trade(2, false, 300, { is_personal: false }), trade(3, true, 100, { type_id: 34, is_personal: true }), trade(4, false, 90, { type_id: 34, is_personal: true })]);
+  const sold = async (who, whose) => (await who.get(`/dashboard?whose=${whose}`)).sold;
+  const names = (list) => list.map((r) => [r.name, r.units]);
+  const corporation = await sold(pilot, 'corporation');
+  assert.deepEqual(names(corporation.bought), [['Rifter', 2]]);
+  assert.ok(Math.abs(corporation.bought[0].profit - (600 * (1 - 0.03375 - 0.015) - 200 * 1.015)) < 1e-6);
+  // 4 were built, though 10 were sold, at the build cost on the item's own page
+  assert.deepEqual(names(corporation.built), [['Sample Armor Plate', 4]]);
+  assert.ok(Math.abs(corporation.built[0].paid / 4 - (await pilot.get('/items/11545')).buildCost) < 1e-6);
+  const personal = await sold(pilot, 'personal'), all = await sold(pilot, 'all');
+  assert.deepEqual([names(personal.bought), names(personal.built)], [[], []]);
+  assert.deepEqual([names(all.bought), names(all.built)], [[['Rifter', 2]], [['Sample Armor Plate', 5]]]); // job 71 counts once
+  assert.deepEqual(await sold(member, 'corporation'), { days: 30, since: null, salesTax: 3.375, brokerFee: 1.5, bought: [], built: [] }); // no owners at all
+  assert.deepEqual((await pilot.get('/jobs')).rows, []);
+  await jobs.sync();
+  await pilot.signIn('2-basic');
+  await pilot.send('/api/characters/1', { method: 'DELETE' });
+  assert.deepEqual(db.prepare('SELECT DISTINCT owner FROM finished_jobs').all().map((r) => r.owner), [`corp:${HOME}`]);
 });

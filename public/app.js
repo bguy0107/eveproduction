@@ -704,6 +704,32 @@ function dashboardCard({ title, note }, d) {
     d.joined.map((j) => h('p', { class: 'quiet small' }, `${owners.get(j.owner)?.replace(' (corporation)', '') ?? 'One of them'} is known since ${shortTime(j.at)}, and counts with that first total before then.`)));
 }
 
+const SOLD_CARDS = [
+  { key: 'bought', title: 'Top 10 items by trading profit', from: 'after being bought on the market', cost: 'Bought for',
+    none: 'Nothing that was bought on the market has been sold again at a profit in this time.',
+    note: (d) => `Fees are worked out from your settings: a ${d.brokerFee}% broker fee on both the purchase and the sale, and ${d.salesTax}% sales tax. ` },
+  { key: 'built', title: 'Top 10 items by building profit', from: 'after being built', cost: 'Build cost',
+    none: 'Nothing that was built has been sold at a profit in this time.',
+    note: (d) => `Built units come from your delivered industry jobs. Their build cost is what building one costs today, with current Jita prices and your settings, and not what you paid back then. Fees are worked out from your settings: a ${d.brokerFee}% broker fee and ${d.salesTax}% sales tax on the sale. ` },
+];
+
+function soldCard({ key, title, from, cost, none, note }, d) {
+  const short = d.since !== null && d.since > Date.now() + clock.ahead - (d.days - 1) * 86_400_000;
+  return h('section', { class: 'panel card traded' }, h('h2', {}, title),
+    h('p', { class: 'quiet small' }, `Sold in the past ${d.days} days, ${from}.${short ? ` Sales are on record since ${shortTime(d.since)}.` : ''}`),
+    d[key].length ? h('div', { class: 'scroll' }, h('table', {},
+      h('thead', {}, h('tr', {}, ['Item', 'Units sold', cost, 'Sold for', 'Fees', 'Margin', 'Profit'].map((label) => h('th', {}, label)))),
+      h('tbody', {}, d[key].map((r, i) => h('tr', {},
+        h('td', {}, h('div', { class: 'ranked' }, h('span', { class: 'quiet' }, i + 1), r.hasPage ? itemCell(r) : h('div', { class: 'item' }, itemPicture(r), h('div', {}, r.name)))),
+        h('td', {}, whole.format(r.units)),
+        h('td', {}, isk(r.paid), h('small', {}, `${isk(r.paid / r.units)} each`)),
+        h('td', {}, isk(r.received), h('small', {}, `${isk(r.received / r.units)} each`)),
+        h('td', {}, isk(r.fees)), h('td', {}, percent(r.margin)),
+        h('td', {}, h('strong', { class: 'good' }, signed(r.profit))))))))
+      : h('p', {}, d.since === null ? 'No market sales or purchases on record yet. The app reads them every hour.' : none),
+    h('p', { class: 'quiet small' }, note(d), h('a', { href: '#settings' }, 'Change fees')));
+}
+
 async function showDashboard() {
   if (!dashboardView.whose || (dashboardView.whose !== 'personal' && !me.corporations.length)) dashboardView.whose = me.corporations.length ? 'corporation' : 'personal';
   const data = await forThisPage(api(`/dashboard?whose=${dashboardView.whose}&days=${dashboardView.days}`));
@@ -719,6 +745,8 @@ async function showDashboard() {
       me.corporations.length > 0 && select('Whose totals', Object.entries(WHOSE), dashboardView.whose, (v) => { dashboardView.whose = v; show(); }),
       select('Graphs show', GRAPH_SPANS.map(([days, name]) => [String(days), `Graphs: ${name}`]), String(dashboardView.days), (v) => { dashboardView.days = Number(v); show(); })),
     h('div', { class: 'cards' }, DASHBOARD_CARDS.map((c) => dashboardCard(c, data[c.key]))),
+    SOLD_CARDS.map((c) => soldCard(c, data.sold)),
+    h('p', { class: 'quiet small' }, 'Each sale is set against the oldest unit of that item you hadn’t sold yet, bought or built. Units on record as neither are left out, such as loot or things you had before the app kept track. Under Corporation, only what the corporation itself bought or built counts, and under Personal only what your characters did for themselves. Pick Both together when characters build and the corporation sells.'),
     h('p', { class: 'quiet small' }, 'The app notes these totals every hour, and graphs grow as it does. EVE keeps a month of wallet history, so liquid ISK goes back further than the app does. Assets and market orders start when the app first read them. Changes count everything: prices that moved, and what you bought, sold, built or used. Items on the market count as orders, not as assets. An order you placed for the corporation counts as the corporation’s.'),
     !me.corporations.length && h('p', { class: 'quiet small' }, 'Corporation totals show here once a Director or the CEO connects the corporation, or a director approves you. ', h('a', { href: '#characters' }, 'Go to Characters')));
 }
@@ -1806,7 +1834,7 @@ async function showSettings() {
     choice('materialPrice', 'Buy materials from', [['sell', 'Sell orders (buy now)'], ['buy', 'Your own buy orders (wait)']], 'Materials you already own count at this price too.'),
     choice('productPrice', 'Sell what you build to', [['sell', 'Your own sell orders (wait)'], ['buy', 'Buy orders (sell now)']]),
     number('salesTax', 'Sales tax (%)', '3.375 with Accounting V'),
-    number('brokerFee', 'Broker fee (%)', 'Charged on your own sell orders, and on buy orders in the Margin Finder'))),
+    number('brokerFee', 'Broker fee (%)', 'Charged on your own sell orders, and on buy orders in the Margin Finder and on the Dashboard'))),
   h('section', { class: 'panel' }, h('h2', {}, 'Manufacturing'), h('div', { class: 'fields' },
     system('buildSystem', 'System'),
     choice('structure', 'Structure', [['station', 'NPC station'], ['raitaru', 'Raitaru'], ['azbel', 'Azbel'], ['sotiyo', 'Sotiyo']]),

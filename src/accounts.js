@@ -59,6 +59,7 @@ export function createAccounts({ db, vault, sso, esi, allowedCorporations = [],
     db.prepare('DELETE FROM assets WHERE owner = ?').run(`char:${id}`);
     db.prepare('DELETE FROM blueprints WHERE owner = ?').run(`char:${id}`);
     db.prepare('DELETE FROM jobs WHERE owner = ?').run(`char:${id}`);
+    db.prepare('DELETE FROM finished_jobs WHERE owner = ?').run(`char:${id}`);
     db.prepare('DELETE FROM job_reads WHERE owner = ?').run(`char:${id}`);
     dropContracts(db, `char:${id}`);
     dropOrders(db, `char:${id}`);

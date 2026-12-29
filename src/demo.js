@@ -3,9 +3,10 @@ import { JITA_4_4, loadMarket, saveIndustryData, savePrices } from './market.js'
 import { saveHistory } from './history.js';
 import { loadStaticData, storeStaticData } from './sde.js';
 import { saveAssets } from './sync.js';
-import { saveJobs } from './jobs.js';
+import { createCalculator, readSettings } from './costs.js';
+import { saveFinishedJobs, saveJobs } from './jobs.js';
 import { saveBook, saveOrders } from './orders.js';
-import { saveWallets } from './wallets.js';
+import { saveTransactions, saveWallets } from './wallets.js';
 import { addPoints, assetValue, dropPoints, HOUR, orderValue, walletValue } from './totals.js';
 import { saveContractBids, saveContractItems, saveContracts } from './contracts.js';
 
@@ -255,6 +256,33 @@ export function seedDemoAccount(db) {
         points.push({ at: now - h * HOUR, value: value * Math.exp(-x / 9000 * (k + 1)) * (1 + 0.012 * (k + 1) * (Math.sin(x / 11 + n + k) - Math.sin(n + k)) + 0.05 * Math.sin(x / 260)) });
       }
       addPoints(db, owner, kind, points);
+    });
+  });
+  // Bought at the top buy price and sold near the lowest sell price, over the last weeks
+  const mostTraded = db.prepare(`SELECT type_id AS id, sell, buy FROM prices JOIN types ON types.id = type_id WHERE sell > buy AND type_id IN
+    (34, 35, 36, 37, 38, 39, 40, 587, 2048, 3841, 11371, 11545, 16670, 20172, 20410, 24698, 21025)`).all();
+  [[`char:${PILOT}`, 40e6], [`corp:${CORPORATION}`, 900e6]].forEach(([owner, spent], n) => {
+    db.prepare('DELETE FROM wallet_transactions WHERE owner = ?').run(owner);
+    saveTransactions(db, owner, 1, mostTraded.flatMap(({ id, sell, buy }, i) => {
+      const quantity = Math.max(1, Math.round(spent / (1 + (i * 7 + n) % 5) / buy));
+      const line = { type_id: id, client_id: TRADER, location_id: JITA_4_4, journal_ref_id: -1 };
+      return [{ ...line, transaction_id: i * 2 + 1, date: at(-20 + i / 2), quantity, unit_price: buy, is_buy: true },
+        { ...line, transaction_id: i * 2 + 2, date: at(-9 + i / 2), quantity: Math.ceil(quantity * 0.8), unit_price: sell * 0.99, is_buy: false }];
+    }));
+  });
+  // Built three weeks ago and sold since: whatever pays off at the prices of today
+  const calculator = createCalculator(data, market, readSettings({ shipHangar: '3' }), new Map());
+  const pays = [2456, 2488, 2185, 12005, 12015, 24690, 24694, 638, 643, 23757, 1952, 519, 11545, 587].map((id) => data.recipeByProduct.get(id))
+    .filter(Boolean).map((recipe) => ({ recipe, ...calculator.evaluate(recipe) })).filter((r) => r.profit > 0 && r.sell);
+  [[`char:${PILOT}`, 30e6], [`corp:${CORPORATION}`, 700e6]].forEach(([owner, spent], n) => {
+    db.prepare('DELETE FROM finished_jobs WHERE owner = ?').run(owner);
+    pays.forEach(({ recipe, sell, buildCost }, i) => {
+      const runs = Math.ceil(spent / (1 + (i * 3 + n) % 4) / buildCost / recipe.productQuantity);
+      const done = at(-21 + i / 2);
+      saveFinishedJobs(db, owner, [{ job_id: 1000 * (n + 1) + i, activity_id: 1, blueprint_type_id: recipe.blueprintId, product_type_id: recipe.productId, runs, status: 'delivered',
+        installer_id: PILOT, facility_id: FACTORY, start_date: at(-24), end_date: done, completed_date: done }]);
+      saveTransactions(db, owner, 1, [{ transaction_id: 1000 + i, type_id: recipe.productId, client_id: TRADER, location_id: JITA_4_4, journal_ref_id: -1,
+        date: at(-6 + i / 4), quantity: runs * recipe.productQuantity, unit_price: sell, is_buy: false }]);
     });
   });
 }

@@ -101,6 +101,11 @@ CREATE TABLE IF NOT EXISTS jobs (
   product_type_id INTEGER, runs INTEGER NOT NULL, licensed_runs INTEGER, probability REAL, status TEXT NOT NULL,
   starts_at INTEGER NOT NULL, ends_at INTEGER NOT NULL, location_id INTEGER NOT NULL, installer_id INTEGER NOT NULL,
   PRIMARY KEY (owner, job_id));
+-- The ones that are delivered. EVE only lists those for a while, so they are kept. cost is the fee for installing the job.
+CREATE TABLE IF NOT EXISTS finished_jobs (
+  owner TEXT NOT NULL, job_id INTEGER NOT NULL, activity_id INTEGER NOT NULL, blueprint_id INTEGER, blueprint_type_id INTEGER NOT NULL,
+  product_type_id INTEGER, runs INTEGER NOT NULL, successful_runs INTEGER, cost REAL, installer_id INTEGER, location_id INTEGER,
+  started_at INTEGER NOT NULL, finished_at INTEGER NOT NULL, PRIMARY KEY (owner, job_id));
 -- When each owner's jobs were last read, and last differed from the time before
 CREATE TABLE IF NOT EXISTS job_reads (owner TEXT PRIMARY KEY, read_at INTEGER, changed_at INTEGER, error TEXT);
 

@@ -21,6 +21,7 @@ import { JOBS, jobRows, jobWaits } from './jobs.js';
 import { contractDetails, contractRows, CONTRACTS, openContracts } from './contracts.js';
 import { comparedOrders, itemsBuying, orderCounts, orderOpened, orderRows, ORDERS } from './orders.js';
 import { WALLETS } from './wallets.js';
+import { topSold } from './trading.js';
 import { dashboard, GRAPH_DAYS, HOUR } from './totals.js';
 import { readProblems, readsVersion } from './reads.js';
 import { atMost } from './patience.js';
@@ -239,7 +240,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
       walletsIn: schedule.msUntil(WALLET_JOB),
       // The graphs move on every hour, also when nothing else changed.
       dashboardVersion: [getMeta(db, 'prices_at'), ...accounts.userCharacters(req.user.id).map((c) => c.synced_at), ...corporations.map((c) => c.synced_at),
-        ordersVersion, readsVersion(db, WALLETS, visible), Math.floor(Date.now() / HOUR)].join('/'),
+        ordersVersion, readsVersion(db, WALLETS, visible), readsVersion(db, JOBS, visible), db.prepare('SELECT max(rowid) AS n FROM wallet_transactions').get().n, Math.floor(Date.now() / HOUR)].join('/'),
       structuresToShip: hangarCounts(db, corporationOwners(req.user.id)).get(settingsOf(req.user, null).shipHangar) ?? 0,
       loads: progress.current(),
       ready: Boolean(getStaticData()?.types.size && getMeta(db, 'prices_at') && getMeta(db, 'industry_at')),
@@ -345,7 +346,19 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     const owners = visibleOwners(req.user.id).filter((o) => whose === 'all' || o.startsWith('corp:') === (whose === 'corporation'));
     const days = GRAPH_DAYS.find((d) => d === Number(req.query.days)) ?? 7;
     const problems = (kind) => config.demo ? null : readProblems(db, kind, accounts, req.user.id, whose);
-    res.json({ ...dashboard(db, staticData(), market(), owners, Date.now(), days), problems: { wallets: problems(WALLETS), orders: problems(ORDERS) } });
+    const data = staticData();
+    const settings = settingsOf(req.user, data.systems);
+    const { salesTax, brokerFee } = settings;
+    // Build costs count every blueprint this person can use, like on the pages that show everything.
+    const calculator = createCalculator(data, market(), settings, bestBlueprints(readOwned(db, visibleOwners(req.user.id)).blueprints));
+    const sold = topSold(db, data, owners, Date.now(), calculator, { salesTax, brokerFee });
+    for (const list of ['bought', 'built']) {
+      sold[list] = sold[list].map((r) => {
+        const type = data.types.get(r.typeId);
+        return { ...r, name: type?.name ?? `Type ${r.typeId}`, hasPage: isListed(type), blueprint: type?.categoryId === 9 };
+      });
+    }
+    res.json({ ...dashboard(db, data, market(), owners, Date.now(), days), sold, problems: { wallets: problems(WALLETS), orders: problems(ORDERS) } });
   });
 
   // Everything older than EVE's own 5 minutes, and the list of own orders. Asking for more would get the same answers.

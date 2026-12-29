@@ -261,6 +261,10 @@ td button.small { padding: .15rem .6rem; }
 .changes dt { flex: 0 0 5rem; color: var(--quiet); }
 .changes dd { margin: 0; }
 .changes strong { font-weight: 600; }
+.traded { margin: 1.25rem 0; }
+.traded .scroll { margin: .75rem 0; }
+.ranked { display: flex; align-items: center; gap: .75rem; }
+.ranked > span { flex: 0 0 1.25rem; text-align: right; }
 .value-chart { min-height: 200px; }
 .value-chart .tip { top: 0; }
 

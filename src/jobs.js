@@ -12,7 +12,16 @@ const ACTIVITIES = {
 };
 const OPEN = ['active', 'paused', 'ready'];
 
-/** Replaces an owner's jobs, and notes when that changed anything. */
+/** Adds the delivered jobs in a list to those kept. */
+export function saveFinishedJobs(db, owner, jobs) {
+  const add = db.prepare(`INSERT INTO finished_jobs VALUES (${Array(13).fill('?').join()}) ON CONFLICT DO NOTHING`);
+  for (const j of jobs.filter((job) => job.status === 'delivered')) {
+    add.run(owner, j.job_id, j.activity_id, j.blueprint_id ?? null, j.blueprint_type_id, j.product_type_id ?? null, j.runs, j.successful_runs ?? null,
+      j.cost ?? null, j.installer_id ?? null, j.facility_id ?? null, Date.parse(j.start_date), Date.parse(j.completed_date ?? j.end_date));
+  }
+}
+
+/** Replaces an owner's open jobs, notes when that changed anything, and adds the delivered ones to those kept. */
 export function saveJobs(db, owner, jobs) {
   const rows = jobs.filter((j) => OPEN.includes(j.status)).sort((a, b) => a.job_id - b.job_id).map((j) => [
     owner, j.job_id, j.activity_id, j.blueprint_type_id, j.product_type_id ?? null, j.runs, j.licensed_runs ?? null,
@@ -25,6 +34,7 @@ export function saveJobs(db, owner, jobs) {
       const add = db.prepare('INSERT INTO jobs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
       for (const row of rows) add.run(...row);
     }
+    saveFinishedJobs(db, owner, jobs);
     noteRead(db, JOBS, owner, !same);
   });
 }
@@ -34,10 +44,11 @@ export function createJobSync({ db, esi, accounts, names, log = console.log }) {
   const sync = createReader({ db, accounts, log, kind: JOBS, async read(owner, path, token) {
     // Only the list for a corporation comes in pages.
     const { data: jobs } = path.startsWith('/corporations/')
-      ? await esi.all(`${path}/industry/jobs`, { token, concurrency: 5 }) : await esi.request(`${path}/industry/jobs`, { token });
+      ? await esi.all(`${path}/industry/jobs?include_completed=true`, { token, concurrency: 5 }) : await esi.request(`${path}/industry/jobs?include_completed=true`, { token });
+    const open = jobs.filter((j) => OPEN.includes(j.status));
     try {
-      await names.locations(jobs.map((j) => j.facility_id), token);
-      await names.characters(jobs.map((j) => j.installer_id));
+      await names.locations(open.map((j) => j.facility_id), token);
+      await names.characters(open.map((j) => j.installer_id));
     } catch (err) {
       log(`Could not look up names for the jobs of ${owner}: ${err.message}`); // the jobs matter more
     }

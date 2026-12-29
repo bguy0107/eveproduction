@@ -4,7 +4,7 @@ A web app for you and your corpmates. It reads your EVE Online assets and bluepr
 each item costs to build, and compares that with current Jita 4-4 prices.
 
 - **Dashboard**: the total value of assets, of open market orders and of wallets, how much each changed over the past day and week,
-  and a graph over a day, 3 days, a week, a month, 3 months, 6 months or a year. Switch between corporation totals, personal totals, or both together.
+  and a graph over a day, 3 days, a week, a month, 3 months, 6 months or a year. Below them are the 10 items that earned the most from trading, and the 10 that did from building. Switch between corporation totals, personal totals, or both together.
 - **Assets**: every item you own and where it is (point at one kept in several places to see them all), how its value moved over a period you pick, and whether it's cheaper
   to build or buy right now. Blueprints are under What To Build.
 - **What To Build**: profit on every item in the game that can be built, how many runs your materials already cover for the
@@ -225,8 +225,16 @@ The app notes every character's and corporation's totals once an hour, and compa
   first reading fills in the past month.
 - **History:** EVE doesn't tell what assets and orders were worth earlier. Their first daily change shows a day after the update, and the weekly one
   after a week. Hours when the app was off are missing, except for wallets. A graph shows as much of the time frame as is on record. The totals only exist in the app's database, so [back it up](#update-and-back-up).
+- **Top 10 items by trading profit and by building profit** cover sales of the past 30 days. Each sale is set against the oldest unit of that
+  item that wasn't sold yet, up to a year back, and the unit decides which list the sale counts for. Units on record as neither bought nor built are left out.
+  Materials you buy to build with aren't told apart from ones you trade.
+  - Bought units cost what you paid. The broker fee counts for both the purchase and the sale.
+  - Built units come from delivered industry jobs, as far back as EVE still lists them on the first reading. They count at what building one costs today, from
+    current Jita prices and each person's Settings, because EVE doesn't tell what the materials cost. Items without a known build cost are left out.
+  - Broker fees and sales tax are those from each person's Settings, not what EVE charged.
+  - Corporation counts what the corporation bought, built and sold itself. When characters build and the corporation sells, pick Both together.
 - **Transactions:** the app also saves every line of each wallet's journal and every market sale and purchase, once an hour. EVE only keeps
-  about a month of those. No page shows them yet. They stay in the database for good, except that removing a character deletes its own.
+  about a month of those. They stay in the database for good, except that removing a character deletes its own.
 - **Characters added later** count with their first known total for the time before, so adding one doesn't look like a profit.
 
 The same people can see the corporation's totals who can see its assets.
