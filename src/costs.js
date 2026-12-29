@@ -35,6 +35,7 @@ export const DEFAULT_SETTINGS = {
   reactionTax: 0.25,
   includeInvention: true,
   inventionSkill: 4,          // level of the three skills an invention uses
+  characterFees: true,        // work out both fees below from a character's skills and standings, once those are known
   salesTax: 3.375,            // percent, Accounting V
   brokerFee: 1.5,             // percent, Broker Relations V
   shipHangar: 'none',         // the corporation hangar whose contents go to market, '1' to '7'

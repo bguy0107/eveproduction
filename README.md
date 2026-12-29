@@ -29,6 +29,7 @@ each item costs to build, and compares that with current Jita 4-4 prices.
   days, for their normal and rush service. **It only works with a Janice API key**, which you get on [Janice's Discord](https://discord.gg/7McHR3r).
   See [how to add it](#turn-on-the-shipping-calculator).
 - **Settings**: each person picks their own price basis, build system, structure, rigs, taxes and the hangar to sell from.
+  Sales tax and broker fee come from the skills and standings of the character they trade with, unless they fill those in.
 - **Characters**: add alts, connect corporation assets, and choose which corpmates can see them.
 
 While assets or prices load, a warning at the top says the app may be slow and about how long it will take. While older
@@ -63,6 +64,7 @@ reached; the bar at the top says which. Nothing is kept after you stop it.
   - `esi-markets.structure_markets.v1`
   - `esi-ui.open_window.v1`
   - `esi-skills.read_skills.v1`
+  - `esi-characters.read_standings.v1`
   - `esi-wallet.read_character_wallet.v1`
   - `esi-assets.read_corporation_assets.v1`
   - `esi-corporations.read_blueprints.v1`
@@ -138,7 +140,7 @@ To avoid typing both files each time, add `COMPOSE_FILE=docker-compose.yml:docke
 
 ## Update and back up
 
-**From a version without the Dashboard, Jobs, Contracts or Market Orders page, or without the Open market in game button:** add the scopes that part needs to your application at
+**From a version without the Dashboard, Jobs, Contracts or Market Orders page, or without the Open market in game button or fees by character:** add the scopes that part needs to your application at
 https://developers.eveonline.com *before* you update:
 
 - Dashboard: `esi-wallet.read_character_wallet.v1` and `esi-wallet.read_corporation_wallets.v1`
@@ -147,6 +149,7 @@ https://developers.eveonline.com *before* you update:
 - Market Orders: `esi-markets.read_character_orders.v1`, `esi-markets.read_corporation_orders.v1` and `esi-markets.structure_markets.v1`
 - Open market in game: `esi-ui.open_window.v1`
 - How many market orders a character can have: `esi-skills.read_skills.v1`
+- Fees by character: `esi-skills.read_skills.v1` and `esi-characters.read_standings.v1`
 
 The app asks for them at every sign-in, and EVE refuses a sign-in that asks for scopes the application doesn't have. After
 the update, each character has to sign in once more, just once for all of them. The new pages say which, and so does the button. Until then everything else keeps working.
@@ -190,11 +193,23 @@ than 10 times the item's usual price that month, its profit counts with the usua
 
 Items nobody is selling in Jita, such as capital ships, use the average price across EVE and are marked with `~`.
 
+## Trading fees
+
+Profits and margins count with the fees the character picked under **Trading as** pays in Jita 4-4. With one character there is nothing to pick. The browser remembers it.
+
+- Sales tax: `7.5% × (1 − 11% × Accounting)`
+- Broker fee: `3% − 0.3% × Broker Relations − 0.03% × standing with the Caldari State − 0.02% × standing with the Caldari Navy`
+
+Standings count without what Connections or Diplomacy add, and bad ones raise the fee. Skills count at the level that is active, which can be lower without a
+subscription. Both are read once an hour. Until a character has signed in again for standings, they count as 0, and until its skills are known, the fees in
+Settings count. To always use those, turn off "Use this character's skills and standings" there.
+
+The fees are for Jita, also for sales on the Dashboard that happened elsewhere. Changing the price of an order costs a fee too, which isn't counted.
+
 ## Margin Finder
 
 The margin is what is left when you buy with a buy order at the highest buy price in Jita 4-4, and sell with a sell order at the lowest sell price:
-`sell × (1 − sales tax − broker fee) − buy × (1 + broker fee)`, as a share of what buying costs, broker fee included. The fees are the ones in
-your settings.
+`sell × (1 − sales tax − broker fee) − buy × (1 + broker fee)`, as a share of what buying costs, broker fee included. The fees are [those of the character you trade with](#trading-fees).
 
 - **Sold per day** covers The Forge, over the period you pick. Items below 1 a day, and items whose sales history hasn't loaded yet, are left out.
 - **Very high margins** usually come from a 0.01 ISK buy order or a lone overpriced sell order. The maximum margin hides them.
@@ -232,7 +247,7 @@ The app notes every character's and corporation's totals once an hour, and compa
   - Bought units cost what you paid. The broker fee counts for both the purchase and the sale.
   - Built units come from delivered industry jobs, as far back as EVE still lists them on the first reading. They count at what building one costs today, from
     current Jita prices and each person's Settings, because EVE doesn't tell what the materials cost. Items without a known build cost are left out.
-  - Broker fees and sales tax are those from each person's Settings, not what EVE charged.
+  - Broker fees and sales tax are [those of the character you trade with](#trading-fees) today, not what EVE charged.
   - Corporation counts what the corporation bought, built and sold itself. When characters build and the corporation sells, pick Both together.
 - **Transactions:** the app also saves every line of each wallet's journal and every market sale and purchase, once an hour. EVE only keeps
   about a month of those. They stay in the database for good, except that removing a character deletes its own.
@@ -297,7 +312,7 @@ login. The same people can see them who can see the corporation's assets.
 ## Open the market in game
 
 **Open market in game** on an item's page, and **Open** on each row of Market Orders, show that item's market window with all its
-active orders in the running EVE client. With several characters, pick whose client next to the button. The browser remembers it.
+active orders in the running EVE client. With several characters, pick whose client under **Trading as**. The browser remembers it. Profits count with the fees of that same character.
 
 The character has to be logged in to the game. EVE doesn't tell the app whether the window opened. This uses
 `esi-ui.open_window.v1`, which can only open windows: the app can't place, change or cancel orders.
@@ -441,6 +456,7 @@ With [Node.js](https://nodejs.org) 22.13 or newer you can also run it without Do
 | `src/history.js`, `src/archive*.js` | Market history from EVE and EVE Ref |
 | `src/jita-history.js`, `src/jita-sales.js` | Daily Jita prices from EVE Ref, and the sales estimate |
 | `src/progress.js` | How long running loads will still take, for the warning at the top |
+| `src/fees.js` | Sales tax and broker fee from a character's skills and standings |
 | `src/margins.js` | What is left between Jita's buy and sell orders after fees |
 | `src/sync.js`, `src/jobs.js`, `src/contracts.js` | Reads assets and blueprints, industry jobs, and contracts |
 | `src/orders.js` | Reads market orders and compares them with the others at the same station |

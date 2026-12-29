@@ -1,8 +1,9 @@
 import { transaction } from './db.js';
-import { CHARACTER_ORDERS_SCOPE, CORPORATION_ORDERS_SCOPE, SKILLS_SCOPE, STRUCTURE_MARKETS_SCOPE } from './sso.js';
+import { CHARACTER_ORDERS_SCOPE, CORPORATION_ORDERS_SCOPE, SKILLS_SCOPE, STANDINGS_SCOPE, STRUCTURE_MARKETS_SCOPE } from './sso.js';
 import { isListed } from './inventory.js';
 import { FIRST_STRUCTURE_ID } from './names.js';
 import { createReader, noteRead } from './reads.js';
+import { saveStandings, saveTradeSkills } from './fees.js';
 
 export const ORDERS = { table: 'order_reads', noun: 'market orders', role: 'Accountant, Trader or Director',
   characterScope: CHARACTER_ORDERS_SCOPE, corporationScope: CORPORATION_ORDERS_SCOPE };
@@ -34,7 +35,7 @@ const TOP_ORDERS = 5;
 // Everyone can have 5 orders, and each level of these skills adds more: Trade, Retail, Wholesale and Tycoon.
 const BASE_ORDERS = 5;
 const ORDERS_PER_LEVEL = new Map([[3443, 4], [3444, 8], [16596, 16], [18580, 32]]);
-const SKILLS_WAIT_MS = 60 * MINUTE;
+const PROFILE_WAIT_MS = 60 * MINUTE;
 
 /** How many market orders someone with these skills can have. The active level is lower than the trained one without a subscription. */
 export const orderLimit = (skills) => skills.reduce((sum, s) => sum + (ORDERS_PER_LEVEL.get(s.skill_id) ?? 0) * s.active_skill_level, BASE_ORDERS);
@@ -127,20 +128,28 @@ export function createOrderSync({ db, esi, accounts, names, log = console.log })
   const asked = []; // when each item was asked for, for the last 15 minutes
   let pausedUntil = 0; // after a failure
 
-  const skillsDue = new Map(); // character -> when to read the skills again
+  const profileDue = new Map(); // `${character}/${what}` -> when to read that again
 
-  /** Reads how many orders each character can have. */
-  async function readLimits(userId) {
+  /** Reads how many orders each character can have, and what their trading fees come from. */
+  async function readProfiles(userId) {
     const rows = db.prepare('SELECT id, scopes FROM characters WHERE refresh_token IS NOT NULL AND (? IS NULL OR user_id = ?)').all(userId, userId);
-    for (const { id } of rows.filter((r) => r.scopes.split(' ').includes(SKILLS_SCOPE) && !(skillsDue.get(r.id) > Date.now()))) {
-      skillsDue.set(id, Date.now() + USUAL_WAIT_MS); // in case it fails
+    const read = async ({ id, scopes }, what, scope, save) => {
+      const key = `${id}/${what}`;
+      if (!scopes.split(' ').includes(scope) || profileDue.get(key) > Date.now()) return;
+      profileDue.set(key, Date.now() + USUAL_WAIT_MS); // in case it fails
       try {
-        const { data } = await esi.request(`/characters/${id}/skills`, { token: await accounts.accessToken(id) });
-        db.prepare('UPDATE characters SET order_limit = ? WHERE id = ?').run(orderLimit(data.skills), id);
-        skillsDue.set(id, Date.now() + SKILLS_WAIT_MS);
+        save((await esi.request(`/characters/${id}/${what}`, { token: await accounts.accessToken(id) })).data);
+        profileDue.set(key, Date.now() + PROFILE_WAIT_MS);
       } catch (err) {
-        log(`Reading the skills of character ${id} failed: ${err.message}`); // the last known limit stays
+        log(`Reading the ${what} of character ${id} failed: ${err.message}`); // what was known stays
       }
+    };
+    for (const row of rows) {
+      await read(row, 'skills', SKILLS_SCOPE, ({ skills }) => {
+        db.prepare('UPDATE characters SET order_limit = ? WHERE id = ?').run(orderLimit(skills), row.id);
+        saveTradeSkills(db, row.id, skills);
+      });
+      await read(row, 'standings', STANDINGS_SCOPE, (standings) => saveStandings(db, row.id, standings));
     }
   }
 
@@ -255,10 +264,10 @@ export function createOrderSync({ db, esi, accounts, names, log = console.log })
     // Someone who signs in again or asks for updates doesn't have to wait after an earlier refusal.
     if (userId !== null) for (const { id } of accounts.userCharacters(userId)) {
       for (const key of listDue.keys()) if (key.endsWith(`/${id}`)) listDue.delete(key);
-      skillsDue.delete(id);
+      for (const what of ['skills', 'standings']) profileDue.delete(`${id}/${what}`);
     }
     await readLists(userId);
-    await readLimits(userId);
+    await readProfiles(userId);
     if (userId !== null) wake(userId, { evenOpened: true });
     await compareAll(userId);
     return pausedUntil <= Date.now(); // whether EVE answered

@@ -67,7 +67,9 @@ CREATE TABLE IF NOT EXISTS characters (
   refresh_token TEXT, access_token TEXT, access_expires_at INTEGER DEFAULT 0,
   synced_at INTEGER, sync_after INTEGER DEFAULT 0, sync_error TEXT,
   -- How many market orders their skills allow. Empty until EVE has been asked.
-  order_limit INTEGER);
+  order_limit INTEGER,
+  -- What their trading fees come from: two skill levels, and standings with the Caldari State and the Caldari Navy
+  accounting INTEGER, broker_relations INTEGER, state_standing REAL, navy_standing REAL);
 CREATE TABLE IF NOT EXISTS corporations (
   id INTEGER PRIMARY KEY, name TEXT NOT NULL,
   synced_at INTEGER, sync_after INTEGER DEFAULT 0, sync_error TEXT);
@@ -181,7 +183,9 @@ export function openDb(file) {
     ['blueprints', 'container_id', 'INTEGER'], ['blueprints', 'container_type_id', 'INTEGER'], ['blueprints', 'container_name', 'TEXT'],
     ['assets', 'hangar', 'INTEGER'], ['assets', 'assembled', 'INTEGER'], ['market_books', 'due_at', 'INTEGER'],
     ['market_books', 'status', 'TEXT'], ['market_books', 'quiet', 'INTEGER'],
-    ['characters', 'order_limit', 'INTEGER']];
+    ['characters', 'order_limit', 'INTEGER'],
+    ['characters', 'accounting', 'INTEGER'], ['characters', 'broker_relations', 'INTEGER'],
+    ['characters', 'state_standing', 'REAL'], ['characters', 'navy_standing', 'REAL']];
   for (const [table, column, type] of added) {
     const columns = db.prepare('SELECT name FROM pragma_table_info(?)').all(table).map((c) => c.name);
     if (columns.includes(column)) continue;

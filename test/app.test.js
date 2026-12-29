@@ -25,6 +25,7 @@ import { createNames } from '../src/names.js';
 import { createBlueprintOffers } from '../src/blueprint-sales.js';
 import { saveCopies } from '../src/blueprint-copies.js';
 import { loadMarket } from '../src/market.js';
+import { tradingFees } from '../src/fees.js';
 import { CORPORATION_SCOPES, LoginExpiredError, loginScopes, PERSONAL_SCOPES } from '../src/sso.js';
 
 const HOME = 98_000_001, OTHER = 98_000_002, STATION = 60003760, STRUCTURE = 1_030_000_000_001;
@@ -49,8 +50,9 @@ function fakeEve(path, init) {
   }
   let m;
   if ((m = /^\/corporations\/(\d+)$/.exec(route))) return json({ name: `Corp ${m[1]}`, ceo_id: CEO });
-  if ((m = /^\/characters\/(\d+)\/skills$/.exec(route))) return json({ skills: [[3443, 5, 5], [3444, 5, 3], [16596, 0, 0], [3300, 5, 5]]
+  if ((m = /^\/characters\/(\d+)\/skills$/.exec(route))) return json({ skills: [[3443, 5, 5], [3444, 5, 3], [16596, 0, 0], [3300, 5, 5], [16622, 5, 5], [3446, 5, 5]]
     .map(([skill_id, trained_skill_level, active_skill_level]) => ({ skill_id, trained_skill_level, active_skill_level })) });
+  if (/^\/characters\/\d+\/standings$/.test(route)) return json([]);
   if ((m = /^\/characters\/(\d+)\/roles$/.exec(route))) return json({ roles: PEOPLE[m[1]].roles });
   if ((m = /^\/characters\/(\d+)\/assets$/.exec(route))) {
     assert.equal(token, `Bearer access-${m[1]}`);
@@ -306,9 +308,64 @@ test('the Margin Finder lists what sells in Jita by what is left after fees', as
   sold(30);
   assert.ok((await listed()).includes(587));
 
-  await pilot.send('/api/settings', { method: 'PUT', body: JSON.stringify({ salesTax: 0, brokerFee: 0 }) });
+  await pilot.send('/api/settings', { method: 'PUT', body: JSON.stringify({ characterFees: false, salesTax: 0, brokerFee: 0 }) });
   const free = (await pilot.get('/margins')).rows.find((r) => r.typeId === 587);
   assert.ok(Math.abs(free.margin - 110_000 / 610_000 * 100) < 1e-9);
+});
+
+test('trading fees follow skills and unmodified standings', () => {
+  const fees = (accounting, brokerRelations, state, navy) => Object.values(tradingFees({ accounting, brokerRelations, state, navy }));
+  assert.deepEqual(fees(0, 0, 0, 0), [7.5, 3]);
+  assert.deepEqual(fees(5, 5, 0, 0), [3.375, 1.5]);
+  assert.deepEqual(fees(5, 5, 10, 10), [3.375, 1]);
+  assert.deepEqual(fees(4, 3, 2.5, -5), [4.2, 2.125]); // a bad standing raises it
+  assert.deepEqual(fees(4, 3, null, null), [4.2, 2.1]); // not read yet
+});
+
+test('profits count with the fees of the character someone trades with', async (t) => {
+  const { db, orders, browser } = await startApp(t, {}, (path, init) => {
+    const { pathname } = new URL(path);
+    const json = (data) => new Response(JSON.stringify(data));
+    // The second character trained higher than its clone state allows
+    if (pathname === '/characters/2/skills') return json({ skills: [{ skill_id: 16622, trained_skill_level: 5, active_skill_level: 3 }] });
+    if (pathname === '/characters/1/standings') return json([{ from_type: 'faction', from_id: 500001, standing: 5 }, { from_type: 'npc_corp', from_id: 1000035, standing: 2.5 },
+      { from_type: 'agent', from_id: 1000035, standing: -10 }, { from_type: 'npc_corp', from_id: 1000125, standing: 9 }]);
+    return fakeEve(path, init);
+  });
+  const pilot = browser();
+  await pilot.signIn('1-old');
+  const as = async (id, path = '/me') => (await pilot.send(`/api${path}`, { headers: { 'X-Character': String(id) } })).json();
+  const fees = async (...args) => { const { salesTax, brokerFee, characterId } = (await as(...args)).fees; return [characterId, salesTax, brokerFee]; };
+  await pilot.send('/api/settings', { method: 'PUT', body: JSON.stringify({ salesTax: 6, brokerFee: 2 }) });
+  // This login is from before the app could read either
+  assert.deepEqual((await as(1)).characters[0].fees, { known: false, needsLogin: true });
+  assert.deepEqual(await fees(1), [1, 6, 2]);
+
+  await pilot.signIn('1-basic');
+  await pilot.signIn('2-basic'); // to the same account
+  assert.deepEqual(await fees(1), [1, 3.375, 1.3]);
+  assert.deepEqual(await fees(2), [2, 5.025, 3]);
+  assert.deepEqual(await fees(''), [1, 3.375, 1.3]); // nobody picked
+  assert.deepEqual(await fees(3), [1, 3.375, 1.3]); // not theirs
+  const [first, second] = [await as(1, '/margins'), await as(2, '/margins')].map((m) => m.rows.find((r) => r.typeId === 587).profit);
+  assert.ok(Math.abs(first - (720_000 * (1 - 0.04675) - 610_000 * 1.013)) < 1e-6);
+  assert.ok(Math.abs(second - (720_000 * (1 - 0.08025) - 610_000 * 1.03)) < 1e-6);
+  const item = await as(2, '/items/587'), [row] = (await as(2, '/blueprints')).rows.filter((r) => r.productId === 587 || r.typeId === 587);
+  assert.ok(Math.abs(item.profit - (item.jita * (1 - 0.08025) - item.buildCost)) < 1e-6);
+  assert.ok(Math.abs(row.profit - item.profit) < 1e-6);
+  const { sold } = await as(2, '/dashboard');
+  assert.deepEqual([sold.salesTax, sold.brokerFee], [5.025, 3]);
+
+  // Skills known, standings not
+  db.exec('UPDATE characters SET state_standing = NULL, navy_standing = NULL WHERE id = 1');
+  assert.deepEqual(await fees(1), [1, 3.375, 1.5]);
+  await orders.sync(); // read once an hour
+  assert.deepEqual(await fees(1), [1, 3.375, 1.5]);
+
+  await pilot.send('/api/settings', { method: 'PUT', body: JSON.stringify({ characterFees: false, salesTax: 6, brokerFee: 2 }) });
+  assert.deepEqual(await fees(1), [1, 6, 2]);
+  const saved = await as(1, '/settings');
+  assert.deepEqual([saved.characterFees, saved.salesTax, saved.brokerFee], [false, 6, 2]);
 });
 
 test('the Margin Finder warns when building costs less than the highest buy order', async (t) => {

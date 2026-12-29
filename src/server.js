@@ -16,6 +16,7 @@ import {
 import { jitaChanges, JITA_DAYS, jitaItem } from './jita-history.js';
 import { NotAllowedError } from './accounts.js';
 import { LoginExpiredError, loginScopes } from './sso.js';
+import { characterFees } from './fees.js';
 import { marginRows } from './margins.js';
 import { JOBS, jobRows, jobWaits } from './jobs.js';
 import { contractDetails, contractRows, CONTRACTS, openContracts } from './contracts.js';
@@ -170,6 +171,24 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     try { return readSettings(JSON.parse(user.settings), systems); } catch { return readSettings(); }
   };
 
+  /**
+   * The character a person trades with: the one picked on the page, which it sends along, or else the first that can open windows
+   * in the game.
+   */
+  function tradingCharacter(req) {
+    const characters = accounts.userCharacters(req.user.id);
+    return characters.find((c) => c.id === Number(req.get('X-Character')))
+      ?? characters.find((c) => config.demo || accounts.canOpenWindows(c)) ?? characters[0];
+  }
+
+  /** Someone's settings with the fees of that character in them, unless they prefer to fill those in or its skills aren't known yet. */
+  function pricingOf(req, systems) {
+    const settings = settingsOf(req.user, systems);
+    const character = tradingCharacter(req);
+    const fees = character && settings.characterFees ? characterFees(character) : null;
+    return fees?.known ? { ...settings, salesTax: fees.salesTax, brokerFee: fees.brokerFee } : settings;
+  }
+
   const corporationOwners = (userId) => accounts.visibleCorporations(userId).map((c) => `corp:${c.id}`);
   const visibleOwners = (userId) => [
     ...accounts.userCharacters(userId).map((c) => `char:${c.id}`), ...corporationOwners(userId)];
@@ -198,7 +217,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     const prices = market();
     const holdings = readOwned(db, ownersFor(req));
     const owned = bestBlueprints(holdings.blueprints);
-    const settings = settingsOf(req.user, data.systems);
+    const settings = pricingOf(req, data.systems);
     return { data, prices, holdings, owned, settings, calculator: createCalculator(data, prices, settings, owned) };
   }
 
@@ -218,8 +237,11 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     const compared = comparedOrders(db, visible, visible, Date.now());
     // Not every change in a market matters, only those in how these orders compare.
     const ordersVersion = sha256(JSON.stringify(compared.map((o) => [o.id, o.state, o.price, o.left, o.rival, o.ahead, o.smallFront, o.also])));
+    const { characterFees: fromCharacter, salesTax, brokerFee } = pricingOf(req, null);
     res.json({
       now: Date.now(),
+      // What counts on every page. The characters below say what theirs come from.
+      fees: { characterId: tradingCharacter(req)?.id ?? null, fromCharacter, salesTax, brokerFee },
       pagesVersion,
       demo: config.demo,
       sampleMarket: getMeta(db, 'sample_market') === '1',
@@ -249,6 +271,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
         corporation: db.prepare('SELECT name FROM corporations WHERE id = ?').get(c.corporation_id)?.name ?? null,
         syncedAt: c.synced_at, error: c.sync_error,
         refreshIn: c.refresh_token ? schedule.msUntil(ASSET_JOB, c.sync_after) : null,
+        fees: characterFees(c),
         opensWindows: config.demo || accounts.canOpenWindows(c),
         // A plain login would not replace one that covers the corporation.
         corpLogin: Boolean(c.is_director) || accounts.wantsCorporation(c),
@@ -347,7 +370,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     const days = GRAPH_DAYS.find((d) => d === Number(req.query.days)) ?? 7;
     const problems = (kind) => config.demo ? null : readProblems(db, kind, accounts, req.user.id, whose);
     const data = staticData();
-    const settings = settingsOf(req.user, data.systems);
+    const settings = pricingOf(req, data.systems);
     const { salesTax, brokerFee } = settings;
     // Build costs count every blueprint this person can use, like on the pages that show everything.
     const calculator = createCalculator(data, market(), settings, bestBlueprints(readOwned(db, visibleOwners(req.user.id)).blueprints));

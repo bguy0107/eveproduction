@@ -131,7 +131,7 @@ td progress { display: block; width: 8rem; height: .35rem; margin-top: .3rem; ac
 .field { display: grid; gap: .3rem; }
 .field small { color: var(--quiet); }
 .field.check { display: flex; align-items: flex-start; }
-.field.check input { margin-top: .2rem; }
+.field.check input { margin-top: .2rem; flex: none; }
 .person { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; padding: .75rem 0; }
 .person + .person { border-top: 1px solid var(--line); }
 .person img { width: 40px; height: 40px; border-radius: 50%; background: var(--ground); }

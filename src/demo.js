@@ -121,7 +121,7 @@ export function seedDemoAccount(db) {
       VALUES (?, ?, ?, ?, ?)`);
     add.run(PILOT, 1, 'Sample Pilot', CORPORATION, 1);
     add.run(CORPMATE, 2, 'Sample Corpmate', CORPORATION, 0);
-    db.prepare('UPDATE characters SET synced_at = ?, order_limit = 45').run(Date.now());
+    db.prepare('UPDATE characters SET synced_at = ?, order_limit = 45, accounting = 4, broker_relations = 4, state_standing = 3.1, navy_standing = 5.4').run(Date.now());
     db.prepare('UPDATE corporations SET synced_at = ?').run(Date.now());
     const place = db.prepare('INSERT OR REPLACE INTO locations VALUES (?, ?, ?)');
     place.run(JITA_4_4, 'Jita IV - Moon 4 - Caldari Navy Assembly Plant', Date.now());

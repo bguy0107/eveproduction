@@ -15,7 +15,7 @@ export const CORPORATION_SCOPES = [
   'esi-characters.read_corporation_roles.v1',
 ];
 
-// Kept apart from the scopes above, because logins from before the app read jobs, contracts, market orders, wallets or skills, or opened windows, don't have them.
+// Kept apart from the scopes above, because logins from before the app read jobs, contracts, market orders, wallets, skills or standings, or opened windows, don't have them.
 export const CHARACTER_JOBS_SCOPE = 'esi-industry.read_character_jobs.v1';
 export const CORPORATION_JOBS_SCOPE = 'esi-industry.read_corporation_jobs.v1';
 export const CHARACTER_CONTRACTS_SCOPE = 'esi-contracts.read_character_contracts.v1';
@@ -29,12 +29,13 @@ export const STRUCTURE_MARKETS_SCOPE = 'esi-markets.structure_markets.v1';
 // Opens windows in the game client. The only thing the app can do in game.
 export const OPEN_WINDOW_SCOPE = 'esi-ui.open_window.v1';
 
-// Trade skills decide how many market orders someone can have.
+// Trade skills decide how many market orders someone can have, and with standings what trading costs them.
 export const SKILLS_SCOPE = 'esi-skills.read_skills.v1';
+export const STANDINGS_SCOPE = 'esi-characters.read_standings.v1';
 
 /** What to ask for when someone signs in. */
 export const loginScopes = (corporation) => [...PERSONAL_SCOPES, CHARACTER_JOBS_SCOPE, CHARACTER_CONTRACTS_SCOPE,
-  CHARACTER_ORDERS_SCOPE, CHARACTER_WALLET_SCOPE, STRUCTURE_MARKETS_SCOPE, OPEN_WINDOW_SCOPE, SKILLS_SCOPE,
+  CHARACTER_ORDERS_SCOPE, CHARACTER_WALLET_SCOPE, STRUCTURE_MARKETS_SCOPE, OPEN_WINDOW_SCOPE, SKILLS_SCOPE, STANDINGS_SCOPE,
   ...(corporation ? [...CORPORATION_SCOPES, CORPORATION_JOBS_SCOPE, CORPORATION_CONTRACTS_SCOPE, CORPORATION_ORDERS_SCOPE, CORPORATION_WALLETS_SCOPE] : [])];
 
 /** EVE no longer accepts this login, so the person has to sign in again. */

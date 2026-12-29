@@ -32,10 +32,13 @@ function h(tag, props = {}, ...children) {
 const visible = (children) => children.flat(Infinity).filter((c) => c !== null && c !== undefined && c !== false);
 const fill = (el, ...children) => el.replaceChildren(...visible(children));
 
+/** Where this browser remembers whose fees count and whose game the market window opens in. Every request tells the server. */
+const TRADER = 'game-character'; // from when it was only for the window
+
 async function api(path, options = {}) {
   const res = await fetch(`/api${path}`, {
     ...options,
-    headers: { 'X-Requested-With': 'eveproduction', ...(options.body && { 'Content-Type': 'application/json' }) },
+    headers: { 'X-Requested-With': 'eveproduction', 'X-Character': localStorage.getItem(TRADER) ?? '', ...(options.body && { 'Content-Type': 'application/json' }) },
   });
   const body = await res.json().catch(() => ({}));
   if (res.status === 401) { me = null; showSignIn(); throw new Error('signed out'); }
@@ -70,7 +73,7 @@ function showSignIn() {
     h('p', {}, 'See what your assets cost to build, what they sell for in Jita, and what you could build from the materials you already have.'),
     error && h('p', { class: 'bad', role: 'alert' }, error),
     h('a', { class: 'button primary', href: '/auth/login' }, 'Sign in with EVE Online'),
-    h('p', { class: 'quiet small' }, 'You sign in on EVE’s own site. The app can read your assets, blueprints, industry jobs, contracts, market orders, wallets and skills. It can also open the market window in your game when you ask it to. It can’t change anything else in game.')));
+    h('p', { class: 'quiet small' }, 'You sign in on EVE’s own site. The app can read your assets, blueprints, industry jobs, contracts, market orders, wallets, skills and standings. It can also open the market window in your game when you ask it to. It can’t change anything else in game.')));
 }
 
 /** How many jobs are ready to deliver, contracts are open, orders are beaten and structures have items to ship, in the menu on every page. */
@@ -308,7 +311,7 @@ let clock = null; // { page, shown, latest, ahead, prices, assets, loads, askedA
 /** Tells whether the server has read anything since that the page shows. */
 /** Pages whose data has a timer of its own */
 const READ_FOR = { jobs: 'jobs', contracts: 'contracts', contract: 'contracts', orders: 'orders', dashboard: 'dashboard', margins: 'margins' };
-const dataVersion = (m, page) => READ_FOR[page] ? m[`${READ_FOR[page]}Version`] : JSON.stringify([m.pricesAt, [...m.characters, ...m.corporations].map((x) => [x.id, x.syncedAt])]);
+const dataVersion = (m, page) => JSON.stringify([m.fees, READ_FOR[page] ? m[`${READ_FOR[page]}Version`] : [m.pricesAt, [...m.characters, ...m.corporations].map((x) => [x.id, x.syncedAt])]]);
 
 /** Turns the waiting times from the server into moments on this computer's clock, which may run ahead or behind. */
 function setClock(m) {
@@ -479,7 +482,7 @@ const suggestSystems = (list) => async (e) => {
   fill(list, ...names.map((n) => h('option', { value: n })));
 };
 
-// ---- Opening the market window in the game ----
+// ---- The character someone trades with, and opening the market window in its game ----
 
 const notice = h('div', { class: 'toast', role: 'status', popover: 'manual' });
 document.body.append(notice);
@@ -493,24 +496,36 @@ function notify(...content) {
 }
 window.addEventListener('hashchange', () => notice.hidePopover());
 
-const GAME_CHARACTER = 'game-character';
-/** Whose game the market window opens in. Remembered in this browser, also for items opened in a new tab. */
-const gameCharacter = () => me.characters.find((c) => String(c.id) === localStorage.getItem(GAME_CHARACTER))
-  ?? me.characters.find((c) => c.opensWindows) ?? me.characters[0];
+/** The character someone trades with: its fees count, and the market window opens in its game. The server picks one until they do. */
+const trader = () => me.characters.find((c) => String(c.id) === localStorage.getItem(TRADER))
+  ?? me.characters.find((c) => c.id === me.fees.characterId) ?? me.characters[0];
 
-/** Lets someone with several characters choose. */
-const gameCharacterSelect = () => me.characters.length > 1 && select('Character whose game opens the market', me.characters.map((c) => [String(c.id), `In game: ${c.name}`]),
-  String(gameCharacter().id), (v) => localStorage.setItem(GAME_CHARACTER, v));
+/** Lets someone with several characters choose. Profits on the open page may be different for another one, so it is loaded again. */
+const traderSelect = (onchange = show) => me.characters.length > 1 && select('Character you trade with', me.characters.map((c) => [String(c.id), `Trading as: ${c.name}`]),
+  String(trader().id), (v) => { localStorage.setItem(TRADER, v); onchange(); });
+
+const feeText = (n) => `${Number(n.toFixed(3))}%`;
+const loginLink = (c, text = 'Sign in again') => h('a', { href: `/auth/login${c.corpLogin ? '?corp=1' : ''}` }, text);
+
+/** Whose fees the profits on this page count with, and what is still missing to get them right. */
+function feesFrom() {
+  const c = trader();
+  const change = h('a', { href: '#settings' }, 'Change fees');
+  if (!me.fees.fromCharacter) return ['These are the fees from your settings. ', change];
+  if (!c.fees.known) return [`These are the fees from your settings, because the app doesn’t know the skills of ${c.name} yet. `, c.fees.needsLogin && !me.demo ? loginLink(c) : change];
+  return [`These are the fees of ${c.name} in Jita 4-4, by skills${c.fees.state === null ? ' only' : ' and standings'}. `,
+    c.fees.state === null && c.fees.needsLogin && !me.demo ? [loginLink(c), ' to count standings too.'] : change];
+}
+const feesNote = () => h('p', { class: 'quiet small' }, `Profits count with ${feeText(me.fees.salesTax)} sales tax and, for your own orders, a ${feeText(me.fees.brokerFee)} broker fee. `, feesFrom());
 
 /**
  * say: shows how it went, at the bottom of the window unless the button has a better place for it
  * orderId: the order that someone may change there. Returns whether EVE was asked to open it.
  */
 async function openMarket(button, typeId, name, say = notify, orderId) {
-  const character = gameCharacter();
+  const character = trader();
   if (!character.opensWindows) {
-    return say(`${character.name} has to sign in once more before the app can open windows in the game. `,
-      h('a', { href: `/auth/login${character.corpLogin ? '?corp=1' : ''}` }, 'Sign in again'));
+    return say(`${character.name} has to sign in once more before the app can open windows in the game. `, loginLink(character));
   }
   button.disabled = true;
   try {
@@ -710,10 +725,10 @@ function dashboardCard({ title, note, wide }, d) {
 const SOLD_CARDS = [
   { key: 'bought', title: 'Top 10 items by trading profit', from: 'after being bought on the market', cost: 'Bought for',
     none: 'Nothing that was bought on the market has been sold again at a profit in this time.',
-    note: (d) => `Fees are worked out from your settings: a ${d.brokerFee}% broker fee on both the purchase and the sale, and ${d.salesTax}% sales tax. ` },
+    note: (d) => `Fees are a ${feeText(d.brokerFee)} broker fee on both the purchase and the sale, and ${feeText(d.salesTax)} sales tax. ` },
   { key: 'built', title: 'Top 10 items by building profit', from: 'after being built', cost: 'Build cost',
     none: 'Nothing that was built has been sold at a profit in this time.',
-    note: (d) => `Built units come from your delivered industry jobs. Their build cost is what building one costs today, with current Jita prices and your settings, and not what you paid back then. Fees are worked out from your settings: a ${d.brokerFee}% broker fee and ${d.salesTax}% sales tax on the sale. ` },
+    note: (d) => `Built units come from your delivered industry jobs. Their build cost is what building one costs today, with current Jita prices and your settings, and not what you paid back then. Fees are a ${feeText(d.brokerFee)} broker fee and ${feeText(d.salesTax)} sales tax on the sale. ` },
 ];
 
 function soldCard({ key, title, from, cost, none, note }, d) {
@@ -730,7 +745,7 @@ function soldCard({ key, title, from, cost, none, note }, d) {
         h('td', {}, isk(r.fees)), h('td', {}, percent(r.margin)),
         h('td', {}, h('strong', { class: 'good' }, signed(r.profit))))))))
       : h('p', {}, d.since === null ? 'No market sales or purchases on record yet. The app reads them every hour.' : none),
-    h('p', { class: 'quiet small' }, note(d), h('a', { href: '#settings' }, 'Change fees')));
+    h('p', { class: 'quiet small' }, note(d), feesFrom()));
 }
 
 async function showDashboard() {
@@ -746,7 +761,8 @@ async function showDashboard() {
     orders && readProblems({ ...orders, logins: orders.logins.filter((l) => !asked.has(l.name)) }, 'market orders'),
     h('div', { class: 'filters' },
       me.corporations.length > 0 && select('Whose totals', Object.entries(WHOSE), dashboardView.whose, (v) => { dashboardView.whose = v; show(); }),
-      select('Graphs show', GRAPH_SPANS.map(([days, name]) => [String(days), `Graphs: ${name}`]), String(dashboardView.days), (v) => { dashboardView.days = Number(v); show(); })),
+      select('Graphs show', GRAPH_SPANS.map(([days, name]) => [String(days), `Graphs: ${name}`]), String(dashboardView.days), (v) => { dashboardView.days = Number(v); show(); }),
+      traderSelect()),
     h('div', { class: 'cards' }, DASHBOARD_CARDS.map((c) => dashboardCard(c, data[c.key]))),
     SOLD_CARDS.map((c) => soldCard(c, data.sold)),
     h('p', { class: 'quiet small' }, 'Each sale is set against the oldest unit of that item you hadn’t sold yet, bought or built. Units on record as neither are left out, such as loot or things you had before the app kept track. Under Corporation, only what the corporation itself bought or built counts, and under Personal only what your characters did for themselves. Pick Both together when characters build and the corporation sells.'),
@@ -897,8 +913,9 @@ async function showBlueprints() {
       select('Sold per day', SALES_CHOICES,
         printFilter.sales, (v) => { printFilter.sales = v; refilter(); }),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: printFilter.ready,
-        onchange: (e) => { printFilter.ready = e.target.checked; refilter(); } }), 'Only what I can build now')),
-    total, grid.box, archiveNote(data.archive), assumptions(data.facilities));
+        onchange: (e) => { printFilter.ready = e.target.checked; refilter(); } }), 'Only what I can build now'),
+      traderSelect()),
+    total, grid.box, archiveNote(data.archive), feesNote(), assumptions(data.facilities));
 }
 
 /** Says so while older history is still being read, because longer periods are missing until then. */
@@ -980,9 +997,9 @@ async function showMargins() {
       h('div', { class: 'check' }, 'Profit per day from', limit('dayProfit', 'Minimum profit per day in millions of ISK'), 'million ISK'),
       select('Sold per day', SALES_CHOICES, marginFilter.sales, (v) => { marginFilter.sales = v; refilter(); }),
       periodSelect('Sales period', data, (v) => { marginFilter.period = v; show(); }),
-      gameCharacterSelect()),
+      traderSelect()),
     total, grid.box, archiveNote(data.archive),
-    h('p', { class: 'quiet small' }, `After a ${data.brokerFee}% broker fee on both orders and ${data.salesTax}% sales tax on the sale. Jita prices from ${time(me.pricesAt)}. `, h('a', { href: '#settings' }, 'Change fees')),
+    h('p', { class: 'quiet small' }, `After a ${feeText(data.brokerFee)} broker fee on both orders and ${feeText(data.salesTax)} sales tax on the sale. Jita prices from ${time(me.pricesAt)}. `, feesFrom()),
     h('p', { class: 'quiet small' }, h('span', { class: 'sign' }), ' Building this item costs less than the highest buy order, with your build settings. Point at the sign for the numbers.'),
     h('p', { class: 'quiet small' }, 'Very high margins usually come from a buy order far below what the item is worth, such as 0.01 ISK, or from a lone sell order far above it. The maximum margin hides them. Items with an open buy order on the Market Orders page, at any station, aren’t listed. To see everything, empty the margin and profit fields and pick Sells 1+ a day. Price and profit per day count everything sold across The Forge, so your own share will be smaller. Blueprints aren’t listed, because the app keeps no sales history for them.'));
 }
@@ -1360,7 +1377,7 @@ async function showOrders() {
       select('Type', [['', 'Buy and sell'], ['sell', 'Sell orders'], ['buy', 'Buy orders']], orderFilter.side, (v) => { orderFilter.side = v; refilter(); }),
       select('Status', [['', 'Any status'], ...Object.entries(ORDER_STATES).filter(([key]) => !RARE_ORDER_STATES.includes(key) || key === orderFilter.state || rows.some((o) => o.state === key))],
         orderFilter.state, (v) => { orderFilter.state = v; refilter(); }),
-      gameCharacterSelect()),
+      traderSelect(() => {})),
     total, grid.box,
     h('p', { class: 'quiet small' }, 'Only orders placed at the same station count, so a buy order from a nearby system that also reaches it doesn’t. Your own orders don’t compete with each other. Of several for the same item, only the one with your best price is listed, and none once that is the lowest sell or highest buy. Pick the status Best price to see those too. The ISK totals count them all. Buy orders with a higher minimum amount than yours are left out.'),
     h('p', { class: 'quiet small' }, 'Each item is checked on its own, every 5 minutes at first. After its status has stayed the same for more than 2 checks, the wait doubles each time, up to 1 hour. It goes back to 5 minutes when the status changes, or when you place an order for the item or change your price. Opening this page, or pressing Refresh all orders, checks everything older than 5 minutes right away. EVE has nothing newer before that. After you press Open, an item says Pending Refresh until it is checked again about 5 minutes later. EVE updates the list of your own orders every 20 minutes, so a new order can take that long to show.'),
@@ -1689,7 +1706,7 @@ function buildBreakdown(d, whose) {
       ['Build cost for one', isk(d.buildCost)],
       [d.estimate ? 'Average price across EVE (none for sale in Jita)' : 'Jita price for one', isk(d.jita)],
       ['Profit for one, after fees', signed(d.profit)],
-    ]));
+    ]), feesNote());
 }
 
 /** The way EVE shows security: one decimal, and never 0.0 for low security. */
@@ -1789,7 +1806,7 @@ async function showItem(typeId, asked) {
     h('div', { class: 'heading' }, icon(typeId),
       h('div', {}, h('div', { class: 'name' }, h('h1', {}, d.name),
         h('div', { class: 'moves' }, h('span', {}, 'Jita'), priceMoves(d.changes))), h('p', { class: 'quiet small' }, job ?? 'Can’t be built')),
-      d.onMarket && h('div', { class: 'in-game' }, gameCharacterSelect(), marketButton(typeId, d.name, 'Open market in game'))),
+      d.onMarket && h('div', { class: 'in-game' }, traderSelect(), marketButton(typeId, d.name, 'Open market in game'))),
     d.kind ? buildBreakdown(d, whose) : sumList([
       d.estimate ? ['Average price across EVE (none for sale in Jita)', isk(d.jita)] : ['Jita sell price', isk(d.sell)],
       ['Jita buy price', isk(d.buy)],
@@ -1815,6 +1832,17 @@ async function showSettings() {
     h('input', { type: 'checkbox', name: key, checked: s[key] }), h('span', {}, label, note && h('small', { class: 'quiet' }, h('br'), note)));
   const system = (key, label) => h('label', { class: 'field' }, label,
     h('input', { name: key, value: s[key] ?? '', list: 'systems', autocomplete: 'off', required: true, oninput: suggestSystems(systems) }));
+  const feesOf = h('div', { role: 'status' });
+  const drawFees = () => {
+    const c = trader(), f = c.fees;
+    const standing = (n) => Number(n.toFixed(2));
+    fill(feesOf, h('p', {}, !f.known ? `The app doesn’t know the skills of ${c.name} yet. `
+      : [h('strong', {}, `${feeText(f.salesTax)} sales tax and ${feeText(f.brokerFee)} broker fee`), ` for ${c.name} in Jita 4-4. `],
+    f.needsLogin && !me.demo && [loginLink(c), f.known && f.state === null ? ' to count standings too.' : ' to keep this up to date.']),
+    f.known && h('p', { class: 'quiet small' }, `Accounting ${f.accounting}, Broker Relations ${f.brokerRelations}, ${f.state === null ? 'standings not known yet and counted as 0'
+      : `standing ${standing(f.state)} with the Caldari State and ${standing(f.navy)} with the Caldari Navy`}. Only the standings themselves count, without what skills such as Connections add.`));
+  };
+  drawFees();
   const rigs = [['none', 'No material rig'], ['t1', 'Tech I (2%)'], ['t2', 'Tech II (2.4%)']];
 
   const form = h('form', { onsubmit: async (e) => {
@@ -1835,9 +1863,11 @@ async function showSettings() {
   } },
   h('section', { class: 'panel' }, h('h2', {}, 'Jita prices'), h('div', { class: 'fields' },
     choice('materialPrice', 'Buy materials from', [['sell', 'Sell orders (buy now)'], ['buy', 'Your own buy orders (wait)']], 'Materials you already own count at this price too.'),
-    choice('productPrice', 'Sell what you build to', [['sell', 'Your own sell orders (wait)'], ['buy', 'Buy orders (sell now)']]),
+    choice('productPrice', 'Sell what you build to', [['sell', 'Your own sell orders (wait)'], ['buy', 'Buy orders (sell now)']]))),
+  h('section', { class: 'panel' }, h('h2', {}, 'Trading fees'), traderSelect(drawFees), feesOf, h('div', { class: 'fields' },
+    check('characterFees', 'Use this character’s skills and standings', 'Turn this off to use the two fees here instead. They also count while the app doesn’t know the character’s skills.'),
     number('salesTax', 'Sales tax (%)', '3.375 with Accounting V'),
-    number('brokerFee', 'Broker fee (%)', 'Charged on your own sell orders, and on buy orders in the Margin Finder and on the Dashboard'))),
+    number('brokerFee', 'Broker fee (%)', 'Charged on your own sell orders, and on buy orders in the Margin Finder and on the Dashboard. 1.5 with Broker Relations V, before standings.'))),
   h('section', { class: 'panel' }, h('h2', {}, 'Manufacturing'), h('div', { class: 'fields' },
     system('buildSystem', 'System'),
     choice('structure', 'Structure', [['station', 'NPC station'], ['raitaru', 'Raitaru'], ['azbel', 'Azbel'], ['sotiyo', 'Sotiyo']]),
