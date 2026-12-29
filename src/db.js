@@ -112,12 +112,12 @@ CREATE TABLE IF NOT EXISTS finished_jobs (
 CREATE TABLE IF NOT EXISTS job_reads (owner TEXT PRIMARY KEY, read_at INTEGER, changed_at INTEGER, error TEXT);
 
 -- What people plan to build, one line per job. item_id is the blueprint they picked, and empty when they still have to get one.
--- location is the name of the place to build at, as typed, and empty for anywhere. copy_runs is empty for originals. choices says which parts to 'build' or 'buy' instead of what is cheapest, done which steps are ticked.
+-- location is the name of the place to build at, as typed, and empty for anywhere. shipping is what moving everything costs, in ISK. copy_runs is empty for originals. choices says which parts to 'build' or 'buy' instead of what is cheapest, done which steps are ticked.
 CREATE TABLE IF NOT EXISTS build_queue (
   id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   blueprint_id INTEGER NOT NULL, item_id INTEGER, me INTEGER, te INTEGER, copy_runs INTEGER, runs INTEGER NOT NULL,
   choices TEXT NOT NULL DEFAULT '{}', done TEXT NOT NULL DEFAULT '[]', added_at INTEGER NOT NULL,
-  location TEXT);
+  location TEXT, shipping REAL NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS build_queue_user ON build_queue (user_id);
 
 -- Their contracts, as EVE describes them. The items and bids belong to the contract, whoever it was read for.
@@ -194,7 +194,7 @@ export function openDb(file) {
     ['market_books', 'status', 'TEXT'], ['market_books', 'quiet', 'INTEGER'],
     ['characters', 'order_limit', 'INTEGER'],
     ['characters', 'accounting', 'INTEGER'], ['characters', 'broker_relations', 'INTEGER'],
-    ['build_queue', 'location', 'TEXT'],
+    ['build_queue', 'location', 'TEXT'], ['build_queue', 'shipping', 'REAL NOT NULL DEFAULT 0'],
     ['characters', 'state_standing', 'REAL'], ['characters', 'navy_standing', 'REAL']];
   for (const [table, column, type] of added) {
     const columns = db.prepare('SELECT name FROM pragma_table_info(?)').all(table).map((c) => c.name);

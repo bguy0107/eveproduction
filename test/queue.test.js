@@ -16,7 +16,7 @@ const near = (a, b) => assert.ok(Math.abs(a - b) < Math.max(1e-6 * Math.abs(b), 
 let item = 1;
 const print = (type_id, runs = -1, me = 0) => ({ item_id: item++, type_id, runs, me, te: 0, quantity: 1, location: HERE });
 const job = (blueprint, more = {}) => ({ id: item++, blueprint_id: blueprint.type_id ?? blueprint, item_id: blueprint.item_id ?? null, me: blueprint.me ?? null, te: 0,
-  copy_runs: blueprint.runs > 0 ? blueprint.runs : null, runs: 1, choices: {}, done: [], location: null, ...more });
+  copy_runs: blueprint.runs > 0 ? blueprint.runs : null, runs: 1, choices: {}, done: [], location: null, shipping: 0, ...more });
 const HERE = 60000001, THERE = 60000002;
 /** Puts units at HERE, or at the places given as { place: units } */
 const stocked = (stock) => { const s = createStock(); for (const [id, n] of stock) for (const [place, units] of typeof n === 'number' ? [[HERE, n]] : Object.entries(n)) s.add(id, Number(place), units); return s; };
@@ -169,4 +169,12 @@ test('a job only counts what is at the place it is built', () => {
   const wolf = print(WOLF_BP, 1, 2), plate = print(PLATE_BP, -1, 10);
   const made = (location) => plan([job(wolf, { location })], [wolf, plate])[0].makes.find((m) => m.typeId === PLATE).printAt;
   assert.deepEqual([made('Here Station'), made('There Station'), made(null)], [null, HERE, null]);
+});
+
+test('shipping is part of what a job costs, but not of what making parts saves', () => {
+  const wolf = print(WOLF_BP, 4, 2), plate = print(PLATE_BP, -1, 10);
+  const [free] = plan([job(wolf)], [wolf, plate]), [shipped] = plan([job(wolf, { shipping: 5e6 })], [wolf, plate]);
+  assert.equal(shipped.costs.shipping, 5e6);
+  near(shipped.total, free.total + 5e6);
+  near(shipped.saved, free.saved);
 });

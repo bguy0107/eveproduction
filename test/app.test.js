@@ -1691,6 +1691,15 @@ test('blueprints go into the build queue of whoever adds them, and each copy onl
   assert.deepEqual(await buildAt('o'), [200, [`Unknown location ${STRUCTURE}`, true, 500]]);
   assert.deepEqual((await buildAt(5))[0], 400);
   assert.deepEqual((await buildAt(''))[1].slice(0, 2), [null, true]);
+  const ship = async (shipping) => { const [status] = await send(director, 'PUT', `/queue/${job.id}`, { shipping }); return [status, (await director.get('/queue')).jobs[0]]; };
+  const free = (await ship(''))[1];
+  for (const [typed, amount] of [['25,000,000', 25e6], ['25m', 25e6], ['1.5 B', 1.5e9], ['750k ISK', 750e3], ['12', 12], [' ', 0]]) {
+    const [status, shipped] = await ship(typed);
+    assert.deepEqual([status, shipped.costs.shipping], [200, amount], typed);
+    assert.ok(Math.abs(shipped.total - free.total - amount) < 0.01);
+    assert.ok(Math.abs((free.profit - shipped.profit) * shipped.units - amount) < 0.01);
+  }
+  for (const wrong of ['1,5m', '-5', 'lots', '9999b', 'm', 5, null]) assert.equal((await ship(wrong))[0], 400, String(wrong));
   assert.equal((await send(member, 'PUT', `/queue/${job.id}`, { runs: 2 }))[0], 400);
   assert.equal((await send(director, 'PUT', `/queue/${job.id}`, { runs: 2, step: 'build', isDone: true }))[0], 200);
   [job] = (await director.get('/queue')).jobs;

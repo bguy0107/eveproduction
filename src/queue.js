@@ -61,8 +61,21 @@ function placeNamed(typed, places) {
   return partly[0] ?? typed.trim();
 }
 
-/** location: the place to build at, as typed, or empty for anywhere. runs: how many to build. part and choice: whether to 'build' or 'buy' a part, or null for what is best. step and isDone: ticks a step. */
-export function changeJob(db, userId, id, places, { location, runs, part, choice, step, isDone }) {
+const MOST_SHIPPING = 1e12;
+
+/** An amount of ISK as people type it: 25000000, 25,000,000, 25m or 1.5b. Empty is nothing. */
+function iskTyped(typed) {
+  const text = typeof typed === 'string' ? typed.toLowerCase().replace(/isk|\s/g, '') : null;
+  if (text === '') return 0;
+  const [, digits, unit] = /^((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+)([kmb]?)$/.exec(text ?? '') ?? [];
+  if (!digits) throw new QueueError('Fill in the shipping cost as an amount of ISK, like 25,000,000 or 25m.');
+  const amount = Math.round(Number(digits.replaceAll(',', '')) * { '': 1, k: 1e3, m: 1e6, b: 1e9 }[unit]);
+  if (amount > MOST_SHIPPING) throw new QueueError('The shipping cost can’t be more than 1,000b ISK.');
+  return amount;
+}
+
+/** shipping: what shipping for the whole job costs, as typed. location: the place to build at, as typed, or empty for anywhere. runs: how many to build. part and choice: whether to 'build' or 'buy' a part, or null for what is best. step and isDone: ticks a step. */
+export function changeJob(db, userId, id, places, { shipping, location, runs, part, choice, step, isDone }) {
   const job = queuedJobs(db, userId).find((j) => j.id === id);
   if (!job) throw new QueueError('This job is no longer in the queue.');
   if (runs !== undefined) {
@@ -70,6 +83,7 @@ export function changeJob(db, userId, id, places, { location, runs, part, choice
     if (!Number.isInteger(runs) || runs < 1 || runs > most) throw new QueueError(`Runs must be a whole number from 1 to ${most}.`);
     job.runs = runs;
   }
+  if (shipping !== undefined) job.shipping = iskTyped(shipping);
   if (location !== undefined) job.location = placeNamed(location, places);
   if (part !== undefined) {
     if (!Number.isInteger(part) || ![null, 'build', 'buy'].includes(choice)) throw new QueueError('That choice isn’t possible.');
@@ -80,7 +94,7 @@ export function changeJob(db, userId, id, places, { location, runs, part, choice
     job.done = job.done.filter((s) => s !== step);
     if (isDone) job.done.push(step);
   }
-  db.prepare('UPDATE build_queue SET location = ?, runs = ?, choices = ?, done = ? WHERE id = ?').run(job.location, job.runs, JSON.stringify(job.choices), JSON.stringify(job.done), id);
+  db.prepare('UPDATE build_queue SET shipping = ?, location = ?, runs = ?, choices = ?, done = ? WHERE id = ?').run(job.shipping, job.location, job.runs, JSON.stringify(job.choices), JSON.stringify(job.done), id);
 }
 
 export const removeJob = (db, userId, id) => db.prepare('DELETE FROM build_queue WHERE user_id = ? AND id = ?').run(userId, id);
@@ -169,7 +183,7 @@ function bestInvention(data, calculator, recipe, runs) {
  * what is left over from the last one counts as a cost, because it isn't sure to be used or sold. Parts whose blueprint
  * someone doesn't have are bought, unless they choose otherwise.
  *
- * @param job    { print: { me, te } or null when they still have to get it, blueprintId, runs, choices, at }. at is the place
+ * @param job    { print: { me, te } or null when they still have to get it, blueprintId, runs, choices, shipping, at }. at is the place
  *               that has to have the materials, or undefined for anywhere.
  * @param stock  from createStock(). What the job uses is taken out, so the next one can't count it again.
  * @param prints from usablePrints(). The runs of copies are taken out too.
@@ -232,7 +246,7 @@ function planJob(data, calculator, job, stock, prints, { buyReactions, makeAll }
   const demand = new Map();
   const want = (typeId, quantity) => demand.set(typeId, (demand.get(typeId) ?? 0) + quantity);
   const buying = [], makes = [], parts = [];
-  const costs = { materials: 0, fees: 0, blueprint: 0 };
+  const costs = { materials: 0, fees: 0, blueprint: 0, shipping: job.shipping };
   const missing = [];
 
   function obtain(typeId, canMake = true) {
@@ -313,7 +327,7 @@ function planJob(data, calculator, job, stock, prints, { buyReactions, makeAll }
   }
   makes.sort((a, b) => a.level - b.level || b.kind.localeCompare(a.kind) || a.name.localeCompare(b.name));
 
-  const total = missing.length ? null : costs.materials + costs.fees + costs.blueprint;
+  const total = missing.length ? null : costs.materials + costs.fees + costs.blueprint + costs.shipping;
   // Bought only because the blueprint isn't there. What making them would save shows whether it is worth getting.
   for (const p of parts) p.worthPrint = p.does === 'buy' && !p.mustBuy && !p.chosen && !p.blueprint && p.make !== null && p.buy !== null && p.make < p.buy;
   const better = parts.filter((p) => p.worthPrint);
@@ -321,7 +335,7 @@ function planJob(data, calculator, job, stock, prints, { buyReactions, makeAll }
   return {
     result, blueprint, buying: buying.sort((a, b) => (b.total ?? Infinity) - (a.total ?? Infinity) || a.name.localeCompare(b.name)), parts, makes, costs, total, missing,
     withBlueprints: { count: better.length, saves: better.reduce((sum, p) => sum + p.buy - p.make, 0) },
-    saved: total === null || allBought === null ? null : allBought - total,
+    saved: total === null || allBought === null ? null : allBought + costs.shipping - total,
     build: { typeId: recipe.productId, kind: recipe.kind, runs, units: result.units, me: result.me, fee: result.jobFee, seconds: time(recipe, runs, job.print?.te),
       materials: result.materials.map((m) => ({ typeId: m.typeId, name: name(m.typeId), quantity: m.quantity })) },
   };
@@ -346,7 +360,7 @@ export function planQueue(data, calculator, queue, { stock, places, everything, 
     const live = items.get(j.item_id);
     const print = j.item_id === null ? null : { me: live?.me ?? j.me, te: live?.te ?? j.te };
     const finished = isFinished(j);
-    const job = { blueprintId: j.blueprint_id, runs: j.runs, choices: j.choices, print,
+    const job = { blueprintId: j.blueprint_id, runs: j.runs, choices: j.choices, shipping: j.shipping, print,
       // A place where they have nothing doesn't count as anywhere.
       at: j.location === null ? undefined : named.get(plain(j.location)) ?? NOWHERE };
     // A finished job takes nothing away from the others.
