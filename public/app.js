@@ -1249,15 +1249,21 @@ const refreshMenu = () => api('/me').then((m) => { setClock(m); drawTimers(); })
 
 /** The switches for the whole queue, and where this browser remembers each. */
 const QUEUE_SWITCHES = {
-  buyReactions: { saved: 'queue-buy-reactions', label: 'Buy all reactions', help: 'Buys everything that comes from a reaction, even where running it would be cheaper' },
-  makeAll: { saved: 'queue-make-all', label: 'Force Make All Parts', help: 'Makes every part that is cheaper to make, whether or not you have its blueprint. With “Buy all reactions” on too, reactions are still bought.' },
+  buyReactions: { saved: 'queue-buy-reactions', label: 'Buy all reactions', help: 'Buys everything that comes from a reaction, even where running it would be cheaper', not: 'reactAll' },
+  reactAll: { saved: 'queue-react-all', label: 'React All Materials', help: 'Runs the reactions for everything a job needs that comes from one, even where buying it would be cheaper or you don’t have the formula', not: 'buyReactions' },
+  makeAll: { saved: 'queue-make-all', label: 'Force Make All Parts', help: 'Makes every part that is cheaper to make, whether or not you have its blueprint. The two boxes for reactions still decide those.' },
 };
 const queueView = { stock: true, ...Object.fromEntries(Object.entries(QUEUE_SWITCHES).map(([key, { saved }]) => [key, localStorage.getItem(saved) === '1'])) };
+const setQueueSwitch = (key, on) => {
+  queueView[key] = on;
+  if (on) localStorage.setItem(QUEUE_SWITCHES[key].saved, '1'); else localStorage.removeItem(QUEUE_SWITCHES[key].saved);
+};
+/** not: the switch that can't be on at the same time, which this one turns off */
 const queueSwitch = (key) => {
-  const { saved, label, help } = QUEUE_SWITCHES[key];
+  const { label, help, not } = QUEUE_SWITCHES[key];
   return h('label', { class: 'check', title: help }, h('input', { type: 'checkbox', checked: queueView[key], onchange: (e) => {
-    queueView[key] = e.target.checked;
-    if (e.target.checked) localStorage.setItem(saved, '1'); else localStorage.removeItem(saved);
+    setQueueSwitch(key, e.target.checked);
+    if (not && e.target.checked) setQueueSwitch(not, false);
     show();
   } }), label);
 };
@@ -1371,11 +1377,15 @@ function queuePanel(job, change, places, place, atJita) {
       h('tbody', {}, job.parts.map((p) => h('tr', {},
         h('td', {}, itemCell(p, [p.kind === 'reaction' ? 'Reaction' : 'Component', !p.blueprint && h('div', { class: p.worthPrint && 'caution-text', title: p.worthPrint && 'Making this would cost less than buying it, but you don’t have the blueprint' }, noPrint(p.blueprintSource), p.worthPrint && '. Forced to buy item'), atJita.has(p.typeId) && h('div', {}, 'Buying at Jita price')], { print: !p.blueprint && p.blueprintId })),
         h('td', {}, whole.format(p.needed)), partCost(p.buy, p.make), partCost(p.make, p.buy),
-        h('td', {}, p.mustBuy ? h('span', { class: 'quiet', title: 'Because “Buy all reactions” is on' }, 'Buy') : select(`Make or buy ${p.name}`, [['', `Best: ${p.best === 'build' ? 'make' : 'buy'}`], ['build', 'Make it'], ['buy', 'Buy it']], p.chosen ?? '',
+        h('td', {}, p.must ? h('span', { class: 'quiet', title: `Because “${QUEUE_SWITCHES[p.must === 'buy' ? 'buyReactions' : 'reactAll'].label}” is on` }, p.must === 'buy' ? 'Buy' : 'Make') : select(`Make or buy ${p.name}`, [['', `Best: ${p.best === 'build' ? 'make' : 'buy'}`], ['build', 'Make it'], ['buy', 'Buy it']], p.chosen ?? '',
           (v) => change(job.id, { part: p.typeId, choice: v || null }))))))))); 
 
   const { count: worthIt, saves } = job.withBlueprints;
-  const hint = worthIt > 0 && !job.finished && h('p', { class: 'advice small' }, `With the blueprints for ${worthIt === 1 ? '1 part' : `${worthIt} parts`} you don’t have, making ${worthIt === 1 ? 'it' : 'them'} would cost about ${isk(saves)} less on this job, before paying for the blueprints.`);
+  // With all reactions run, what is left over from whole runs can cost more than this saves, so it would promise too much.
+  const hint = worthIt > 0 && !job.finished && !queueView.reactAll && h('p', { class: 'advice small' }, `With the blueprints for ${worthIt === 1 ? '1 part' : `${worthIt} parts`} you don’t have, making ${worthIt === 1 ? 'it' : 'them'} would cost about ${isk(saves)} less on this job, before paying for the blueprints.`);
+
+  const skips = job.skipsReactions;
+  const skipped = skips > 0 && !job.finished && h('p', { class: 'advice small' }, `The reactions inside ${skips === 1 ? '1 part' : `${skips} parts`} aren’t run, because this job buys ${skips === 1 ? 'it' : 'them'} finished. To react for ${skips === 1 ? 'it' : 'them'} too, pick “Make it” above.`);
 
   if (!queueSeen.has(job.id)) { queueSeen.add(job.id); if (!job.finished) unfolded.add(`queue/${job.id}`); }
   const runs = h('input', { type: 'number', class: 'limit', min: 1, max: job.mostRuns, step: 1, value: job.build.runs, 'data-saved': job.build.runs, 'aria-label': `Runs of ${job.name}`,
@@ -1402,7 +1412,7 @@ function queuePanel(job, change, places, place, atJita) {
     h('dl', { class: 'queue-sums' }, [['Total cost', isk(job.total)], ['Cost each', isk(job.buildCost)], [job.estimate ? 'EVE average each' : `${place} price each`, job.usualPrice === null ? isk(job.jita) : `${isk(job.jita)}, usually ${isk(job.usualPrice)}`],
       ['Profit on the job', money(job.profit === null ? null : job.profit * job.units)], ['Margin', percent(job.margin)], ['Sold per day', perDay(job.dailyVolume)],
       ['End product volume', b.volume === null ? '–' : cubic(b.volume)]].map(([label, value]) => h('div', {}, h('dt', {}, label), h('dd', {}, value)))),
-    h('div', { class: 'breakdown' }, parts, hint,
+    h('div', { class: 'breakdown' }, parts, hint, skipped,
       fold(`queue-cost/${job.id}`, h('span', {}, 'What the cost is made of'), isk(job.total), sumList([['Materials, including those you have', isk(job.costs.materials)], ['Job fees', isk(job.costs.fees)],
         ...[['Copying blueprints to invent from, on average', job.costs.copying], ['Invention, on average', job.costs.invention], ['Blueprint copies from public contracts', job.costs.contracts], ['Shipping', job.costs.shipping]]
           .filter(([, cost]) => cost).map(([label, cost]) => [label, isk(cost)])])),
@@ -1410,7 +1420,7 @@ function queuePanel(job, change, places, place, atJita) {
 }
 
 async function showQueue(place) {
-  const data = await forThisPage(api(`/queue?owner=${owner}&${placesAsked()}&stock=${queueView.stock ? 1 : 0}${queueView.buyReactions ? '&reactions=buy' : ''}${queueView.makeAll ? '&parts=make' : ''}`));
+  const data = await forThisPage(api(`/queue?owner=${owner}&${placesAsked()}&stock=${queueView.stock ? 1 : 0}${queueView.buyReactions ? '&reactions=buy' : queueView.reactAll ? '&reactions=make' : ''}${queueView.makeAll ? '&parts=make' : ''}`));
   const { jobs, shopping, facilities, places: built } = data, atJita = new Set(data.borrowed);
   const { station, from, place: market, unread } = pickedPlaces();
   /** Saves a change and draws the page again where it was. what: null removes the job */

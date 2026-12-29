@@ -20,8 +20,8 @@ const job = (blueprint, more = {}) => ({ id: item++, blueprint_id: blueprint.typ
 const HERE = 60000001, THERE = 60000002;
 /** Puts units at HERE, or at the places given as { place: units } */
 const stocked = (stock) => { const s = createStock(); for (const [id, n] of stock) for (const [place, units] of typeof n === 'number' ? [[HERE, n]] : Object.entries(n)) s.add(id, Number(place), units); return s; };
-const plan = (queue, blueprints, { stock = new Map(), prices = market.prices, indices = market.indices, reactionSystemId = 30002813, buyReactions, makeAll } = {}) => planQueue(data,
-  (systems) => createCalculator(data, { ...market, prices, indices }, readSettings({ buildComponents: false, reactionSystemId, ...systems }), new Map()), queue, { stock: stocked(stock), places: new Map([[HERE, 'Here Station'], [THERE, 'There Station']]), everything: blueprints, usable: blueprints, buyReactions, makeAll });
+const plan = (queue, blueprints, { stock = new Map(), prices = market.prices, indices = market.indices, reactionSystemId = 30002813, buyReactions, reactAll, makeAll } = {}) => planQueue(data,
+  (systems) => createCalculator(data, { ...market, prices, indices }, readSettings({ buildComponents: false, reactionSystemId, ...systems }), new Map()), queue, { stock: stocked(stock), places: new Map([[HERE, 'Here Station'], [THERE, 'There Station']]), everything: blueprints, usable: blueprints, buyReactions, reactAll, makeAll });
 const names = (list) => list.map((x) => x.typeId);
 
 test('parts are made when that is cheaper and the blueprint is there', () => {
@@ -232,4 +232,30 @@ test('the volume of what a job makes counts all its runs, with ships packaged', 
   const { units, volume: made } = volume(formula, 2);
   assert.ok(units > 2);
   near(made, units * data.types.get(COMPOSITE).volume);
+});
+
+test('all reactions can be run, whatever is cheaper or was chosen', () => {
+  const wolf = print(WOLF_BP, 4, 2), plate = print(PLATE_BP, -1, 10), formula = print(FORMULA);
+  const small = (choices, options, blueprints = [plate, formula]) => plan([job(plate, { choices })], blueprints, options)[0];
+  // One run makes far more than this job needs, so buying is cheaper
+  assert.deepEqual(names(small({}).makes), []);
+  const reacted = small({ [COMPOSITE]: 'buy' }, { reactAll: true });
+  assert.deepEqual(reacted.makes.map((m) => [m.typeId, m.runs]), [[COMPOSITE, 1]]);
+  assert.equal(reacted.parts.find((p) => p.typeId === COMPOSITE).must, 'build');
+  // The total has all that goes into the whole run, and its fee
+  assert.ok(!names(reacted.buying).includes(COMPOSITE));
+  near(reacted.costs.fees, reacted.build.fee + reacted.makes[0].fee);
+  near(reacted.total, reacted.buying.reduce((sum, b) => sum + b.each * b.needed, 0) + reacted.costs.fees);
+  assert.ok(reacted.total > small({}).total);
+  // Without the formula too, with a caution
+  assert.deepEqual(small({}, { reactAll: true }, [plate]).lacking.map((l) => l.step), [`make/${COMPOSITE}`]);
+  // Units they have are used first
+  assert.deepEqual(names(small({}, { reactAll: true, stock: new Map([[COMPOSITE, 1000]]) }).makes), []);
+  // Components still go by what is cheaper and which blueprints are there
+  const component = (blueprints, options) => plan([job(wolf)], blueprints, { reactAll: true, ...options })[0];
+  assert.deepEqual(names(component([wolf, formula]).makes), []);
+  assert.equal(component([wolf, formula]).skipsReactions, 1);
+  assert.deepEqual(names(component([wolf, formula, plate]).makes).sort(), [PLATE, COMPOSITE].sort());
+  assert.equal(component([wolf, formula, plate]).skipsReactions, 0);
+  assert.ok(names(component([wolf], { makeAll: true }).makes).includes(PLATE));
 });
