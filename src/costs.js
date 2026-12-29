@@ -121,9 +121,8 @@ export function createCalculator(data, market, settings, owned = new Map()) {
   const itemValue = (recipe) =>
     recipe.materials.reduce((sum, m) => sum + m.quantity * (market.adjusted.get(m.typeID) ?? 0), 0);
 
-  const efficiency = (recipe) => {
+  const efficiency = (recipe, own = owned.get(recipe.blueprintId)) => {
     if (recipe.kind === 'reaction') return 0;
-    const own = owned.get(recipe.blueprintId);
     if (own) return own.me;
     // Copies that nobody sells as an original, such as faction ones, mostly come unresearched and can't be improved.
     const print = blueprintCost(recipe);
@@ -132,13 +131,14 @@ export function createCalculator(data, market, settings, owned = new Map()) {
     return isSold(recipe.blueprintId) ? settings.defaultMe : 0;
   };
 
-  /** Cost of one invented blueprint copy, on average, counting failed attempts. */
-  function invention(blueprintId) {
+  /** Cost of one invented blueprint copy, on average, counting failed attempts. from: only looks at inventing from this blueprint */
+  function invention(blueprintId, from = null) {
     const recipe = data.recipes.get(blueprintId);
     const facility = facilities.manufacturing;
     const skill = 1 + settings.inventionSkill / 40 + (2 * settings.inventionSkill) / 30;
     let best = null;
     for (const option of data.inventions.get(blueprintId) ?? []) {
+      if (from && option.sourceId !== from) continue;
       const chance = Math.min(1, option.probability * skill);
       if (!chance) continue;
       let attempt = itemValue(recipe) * SCIENCE_JOB_SHARE * feeRate(facility, 'invention');
@@ -181,11 +181,15 @@ export function createCalculator(data, market, settings, owned = new Map()) {
     return copy ? { ...copy, source: 'contract' } : { perRun: 0, source: 'unknown', unknown: true };
   };
 
+  const inventionCost = (result) => result
+    ? { perRun: result.perCopy / result.runs, source: 'invention', ...result }
+    : { perRun: 0, source: 'invention', unknown: true };
+
   /** What still has to be paid for the blueprint itself, and where it comes from. unknown: its price is. */
-  function blueprintCost(recipe) {
-    const own = owned.get(recipe.blueprintId);
+  function blueprintCost(recipe, own = owned.get(recipe.blueprintId)) {
     const invented = data.inventions.has(recipe.blueprintId);
-    if (own?.original) return { perRun: 0, source: 'owned' };
+    if (own?.original || own?.ready) return { perRun: 0, source: 'owned' };
+    if (own?.inventFrom) return inventionCost(invention(recipe.blueprintId, own.inventFrom));
     if (invented && settings.includeInvention) {
       const result = invention(recipe.blueprintId);
       // Triglavian blueprints, for example, are invented from copies that are only found in space.
@@ -193,9 +197,7 @@ export function createCalculator(data, market, settings, owned = new Map()) {
       if (isPrint && !owned.has(result.sourceId) && !isSold(result.sourceId)) {
         return copyCost(recipe.blueprintId);
       }
-      return result
-        ? { perRun: result.perCopy / result.runs, source: 'invention', ...result }
-        : { perRun: 0, source: 'invention', unknown: true };
+      return inventionCost(result);
     }
     if (own) return { perRun: 0, source: 'owned' };
     if (invented) return { perRun: 0, source: 'invention-ignored' };
@@ -277,10 +279,9 @@ export function createCalculator(data, market, settings, owned = new Map()) {
   };
 
   /** Full cost breakdown for a recipe, compared with Jita. */
-  function evaluate(recipe) {
+  function evaluate(recipe, own = owned.get(recipe.blueprintId), runs = runsFor(recipe)) {
     const facility = facilities[recipe.kind];
-    const runs = runsFor(recipe);
-    const me = efficiency(recipe);
+    const me = efficiency(recipe, own);
     const units = runs * recipe.productQuantity;
     const missing = [];
     const materials = recipe.materials.map((m) => {
@@ -291,7 +292,7 @@ export function createCalculator(data, market, settings, owned = new Map()) {
     });
     const materialTotal = materials.reduce((sum, m) => sum + (m.total ?? 0), 0);
     const jobFee = itemValue(recipe) * runs * feeRate(facility, recipe.kind);
-    const print = blueprintCost(recipe);
+    const print = blueprintCost(recipe, own);
     const total = materialTotal + jobFee + print.perRun * runs;
     const buildCost = missing.length ? null : total / units;
 
@@ -315,6 +316,11 @@ export function createCalculator(data, market, settings, owned = new Map()) {
       if (!memo.has(recipe.blueprintId)) memo.set(recipe.blueprintId, evaluate(recipe));
       return memo.get(recipe.blueprintId);
     },
+    /**
+     * The same for a job with one particular blueprint, whatever else this person has. print: { me } with ready when they have
+     * it, so it costs nothing, or inventFrom with the blueprint it is to be invented from, which always counts.
+     */
+    evaluateWith: evaluate,
     facilities: {
       manufacturing: { system: buildSystem?.name ?? 'Unknown', index: index(facilities.manufacturing, 'manufacturing') },
       reaction: { system: reactionSystem?.name ?? 'Unknown', index: index(facilities.reaction, 'reaction') },

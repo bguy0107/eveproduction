@@ -18,6 +18,7 @@ import { NotAllowedError } from './accounts.js';
 import { LoginExpiredError, loginScopes } from './sso.js';
 import { characterFees } from './fees.js';
 import { marginRows } from './margins.js';
+import { inventionJobs } from './invention.js';
 import { JOBS, jobRows, jobWaits } from './jobs.js';
 import { contractDetails, contractRows, CONTRACTS, openContracts } from './contracts.js';
 import { comparedOrders, itemsBuying, orderCounts, orderOpened, orderRows, ORDERS } from './orders.js';
@@ -310,19 +311,35 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     });
   });
 
-  api.get('/blueprints', async (req, res) => {
-    const { data, prices, holdings, owned, calculator } = context(req);
-    const span = periodsFor(req, data, 30);
+  /** How the items that can be built have sold and at what price, for the pages about blueprints. */
+  async function salesFor({ data, prices, owned }, period) {
     const now = Date.now();
-    const traded = await sharedTrades.compare(data, span.period, now);
+    const traded = await sharedTrades.compare(data, period, now);
     // A blueprint someone owns may be for something the market doesn't trade.
     const others = [...owned.keys()].map((id) => data.recipes.get(id)?.productId).filter((id) => id && !traded.has(id));
-    for (const [id, t] of compare(db, others, span.period, now)) traded.set(id, t);
+    for (const [id, t] of compare(db, others, period, now)) traded.set(id, t);
+    return { traded, usualPrices: await sharedTrades.overpriced(data, prices.prices, now) };
+  }
+
+  api.get('/blueprints', async (req, res) => {
+    const asked = context(req);
+    const { data, holdings, owned, calculator } = asked;
+    const span = periodsFor(req, data, 30);
     await sendPacked(req, res, {
       facilities: calculator.facilities,
       ...span,
-      rows: blueprintRows(data, calculator, owned, holdings.assets, holdings.blueprints,
-        { traded, usualPrices: await sharedTrades.overpriced(data, prices.prices, now) }),
+      rows: blueprintRows(data, calculator, owned, holdings.assets, holdings.blueprints, await salesFor(asked, span.period)),
+    });
+  });
+
+  api.get('/invention', async (req, res) => {
+    const asked = context(req);
+    const { data, holdings, settings, calculator } = asked;
+    const span = periodsFor(req, data, 30);
+    await sendPacked(req, res, {
+      facilities: calculator.facilities, inventionSkill: settings.inventionSkill,
+      ...span,
+      rows: inventionJobs(data, calculator, settings, holdings.blueprints, await salesFor(asked, span.period)),
     });
   });
 

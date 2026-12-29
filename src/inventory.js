@@ -65,6 +65,23 @@ export const buildableTypes = (data) => [...data.recipeByProduct.keys()].filter(
 const MIN_DAILY_SALES = 1;
 
 /**
+ * What an evaluated recipe makes, costs and earns, and how it sells. usualPrices: for items whose Jita price is far
+ * above what people pay, what they do pay.
+ */
+export function saleFigures(data, result, calculator, { traded, usualPrices }) {
+  const { productId: typeId, kind, buildCost, jita, estimate, sell, profit, margin } = result;
+  const { name, group } = data.types.get(typeId);
+  const history = traded.get(typeId);
+  // Buy orders and EVE-wide averages aren't asking prices, so a stray order can't have set them.
+  const usualPrice = jita !== null && jita === sell ? usualPrices.get(typeId) ?? null : null;
+  return {
+    typeId, name, group, kind, buildCost, jita, estimate, usualPrice,
+    ...(usualPrice === null ? { profit, margin } : calculator.profitAt(usualPrice, buildCost)),
+    dailyVolume: history?.dailyVolume ?? null, periodAverage: history?.average ?? null, changePct: history?.changePct ?? null,
+  };
+}
+
+/**
  * One row per blueprint type held, with how many runs the held materials cover, and one for every other item that can
  * be built. Items known to sell less than MIN_DAILY_SALES are left out. usualPrices: for items whose Jita price is far above what people pay, what they do pay.
  */
@@ -79,16 +96,10 @@ export function blueprintRows(data, calculator, owned, assets, blueprints, { tra
     counts.set(b.type_id, count);
   }
   const row = (recipe, more) => {
-    const { typeId, name, group } = { typeId: recipe.productId, ...data.types.get(recipe.productId) };
-    const { kind, me, buildCost, jita, estimate, sell, profit, margin, blueprint } = calculator.evaluate(recipe);
-    const history = traded.get(typeId);
-    // Buy orders and EVE-wide averages aren't asking prices, so a stray order can't have set them.
-    const usualPrice = jita !== null && jita === sell ? usualPrices.get(typeId) ?? null : null;
+    const result = calculator.evaluate(recipe);
     return {
-      typeId, name, group, kind, me, buildCost, jita, estimate, usualPrice,
-      ...(usualPrice === null ? { profit, margin } : calculator.profitAt(usualPrice, buildCost)),
-      blueprintSource: blueprint.source, blueprintUnknown: Boolean(blueprint.unknown),
-      dailyVolume: history?.dailyVolume ?? null, periodAverage: history?.average ?? null, changePct: history?.changePct ?? null,
+      ...saleFigures(data, result, calculator, { traded, usualPrices }), me: result.me,
+      blueprintSource: result.blueprint.source, blueprintUnknown: Boolean(result.blueprint.unknown),
       ...more,
     };
   };

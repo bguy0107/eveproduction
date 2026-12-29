@@ -155,13 +155,14 @@ export function seedDemoAccount(db) {
   saveAssets(db, `char:${PILOT}`, only([
     [34, 2_400_000], [35, 410_000], [36, 96_000], [37, 21_000], [38, 5200], [39, 1900], [40, 800],
     [587, 14], [587, 5, AMARR], [11371, 3, AMARR], [2048, 40], [3841, 25], [16670, 24_000], [11545, 350], [20172, 60], [20410, 60],
-  ]).map(asset).concat(box ? { item_id: box, type_id: 17366, quantity: 1, location_id: AMARR } : []), only([[691, -1, 10, 20], [691, 50, 10, 20, box ?? AMARR], [691, 30, 10, 20, AMARR], [11372, 4, 2, 4]]).map(print), new Map([[box, 'Frigate copies']]));
+  ]).map(asset).concat(box ? { item_id: box, type_id: 17366, quantity: 1, location_id: AMARR } : []), only([[691, -1, 10, 20], [691, 50, 10, 20, box ?? AMARR], [691, 30, 10, 20, AMARR], [11372, 4, 2, 4],
+    [2455, -1, 10, 20], [2186, 10, 2, 4], [2186, 7, 2, 4], [12000, 1, 2, 4]]).map(print), new Map([[box, 'Frigate copies']]));
   saveAssets(db, `corp:${CORPORATION}`, only([
     [34, 88_000_000], [35, 21_000_000], [36, 4_100_000], [37, 700_000], [24698, 6, AMARR], [23757, 1], [21025, 12],
     [11545, 4200], [16670, 310_000], [587, 60],
   ]).map(asset).concat(
     office(FACTORY, only([[587, 45, 3], [11371, 8, 3], [11545, 900, 3], [34, 6_000_000, 1], [35, 900_000, 1]])),
-    office(REFINERY, only([[16670, 120_000, 3], [36, 250_000, 2]]))), only([[691, -1, 8, 16, AMARR], [24699, -1, 10, 20], [23758, -1, 8, 16], [17322, -1, 10, 20], [46166, -1, 0, 0]]).map(print));
+    office(REFINERY, only([[16670, 120_000, 3], [36, 250_000, 2]]))), only([[691, -1, 8, 16, AMARR], [24699, -1, 10, 20], [24703, -1, 10, 20], [23758, -1, 8, 16], [17322, -1, 10, 20], [46166, -1, 0, 0]]).map(print));
 
   let jobId = 1;
   // The sample's own blueprint ids aren't all the real ones.
