@@ -161,13 +161,27 @@ function consumersFirst(data, productId) {
   return order.reverse();
 }
 
+/** How many attempts it takes on average to invent enough for a job, and whether they have copies with enough runs for them. */
+function inventing(data, { chance, runs: runsEach, sourceId }, runs, prints) {
+  const copies = Math.ceil(runs / runsEach), attempts = Math.ceil(copies / chance);
+  const fromCopy = data.types.get(sourceId)?.categoryId === BLUEPRINT_CATEGORY;
+  return { copies, attempts, fromCopy, readyCopies: fromCopy && prints.get(sourceId)?.copyRuns >= attempts };
+}
+
+/** The same job without the cost of copying the Tech I blueprint, if they have enough copies of it. */
+function withOwnCopies(data, calculator, recipe, runs, print, result, prints) {
+  return !result.blueprint.unknown && inventing(data, result.blueprint, runs, prints).readyCopies
+    ? calculator.evaluateWith(recipe, { ...print, copied: true }, runs) : result;
+}
+
 /** The cheapest way to invent a blueprint for a job of this size, over every source and decryptor. */
-function bestInvention(data, calculator, recipe, runs) {
+function bestInvention(data, calculator, recipe, runs, prints) {
   let best = null;
   for (const option of data.inventions.get(recipe.blueprintId)) {
     for (const decryptor of [null, ...DECRYPTORS]) {
       const me = INVENTED_ME + (decryptor?.me ?? 0);
-      const result = calculator.evaluateWith(recipe, { me, inventFrom: option.sourceId, decryptor }, runs);
+      const print = { me, inventFrom: option.sourceId, decryptor };
+      const result = withOwnCopies(data, calculator, recipe, runs, print, calculator.evaluateWith(recipe, print, runs), prints);
       if (result.blueprint.unknown) continue;
       const cost = result.materialTotal + result.blueprint.perRun * runs;
       if (!best || cost < best.cost) best = { cost, result, option, decryptor };
@@ -213,7 +227,10 @@ function planJob(data, calculator, job, stock, prints, { buyReactions, makeAll }
     if (!part) return null;
     const partRuns = Math.ceil(need / part.productQuantity);
     const print = printFor(part.blueprintId, partRuns);
-    const result = calculator.evaluateWith(part, print, partRuns);
+    let result = calculator.evaluateWith(part, print, partRuns);
+    if (result.blueprint.source === 'invention' && !result.blueprint.unknown) {
+      result = withOwnCopies(data, calculator, part, partRuns, { me: result.me, inventFrom: result.blueprint.sourceId }, result, prints);
+    }
     return result.blueprint.source === 'none' ? null : { recipe: part, runs: partRuns, print, result };
   }
 
@@ -246,7 +263,12 @@ function planJob(data, calculator, job, stock, prints, { buyReactions, makeAll }
   const demand = new Map();
   const want = (typeId, quantity) => demand.set(typeId, (demand.get(typeId) ?? 0) + quantity);
   const buying = [], makes = [], parts = [];
-  const costs = { materials: 0, fees: 0, blueprint: 0, shipping: job.shipping };
+  // copying, invention and contracts are for the blueprints, on average. contracts: copies bought there
+  const costs = { materials: 0, fees: 0, copying: 0, invention: 0, contracts: 0, shipping: job.shipping };
+  const payPrint = ({ source, perRun, copyingPerRun = 0 }, n) => {
+    costs.copying += copyingPerRun * n;
+    costs[source === 'contract' ? 'contracts' : 'invention'] += (perRun - copyingPerRun) * n;
+  };
   const missing = [];
   // The blueprints it takes that they don't have. step: the one that is done once they do. copyRuns: too few for this
   const lacking = [];
@@ -276,7 +298,11 @@ function planJob(data, calculator, job, stock, prints, { buyReactions, makeAll }
     if (made.print && !own.original) own.copyRuns -= made.runs;
     if (!made.print) lacking.push({ step: `make/${typeId}`, use: 'part', name: name(made.recipe.blueprintId), source: made.result.blueprint.source, runs: made.runs, copyRuns: own?.copyRuns ?? 0 });
     costs.fees += made.result.jobFee;
-    costs.blueprint += made.result.blueprint.perRun * made.runs;
+    payPrint(made.result.blueprint, made.runs);
+    if (made.result.blueprint.source === 'invention' && !made.result.blueprint.unknown) {
+      const { attempts, readyCopies } = inventing(data, made.result.blueprint, made.runs, prints);
+      if (readyCopies) prints.get(made.result.blueprint.sourceId).copyRuns -= attempts;
+    }
     if (made.result.blueprint.unknown) missing.push(`a blueprint for ${name(typeId)}`);
     for (const m of made.result.materials) want(m.typeId, m.quantity);
     const units = made.runs * made.recipe.productQuantity;
@@ -292,16 +318,14 @@ function planJob(data, calculator, job, stock, prints, { buyReactions, makeAll }
   let blueprint = null;
   if (!job.print) {
     const { source } = result.blueprint;
-    const invention = source === 'invention' ? bestInvention(data, calculator, recipe, runs) : null;
+    const invention = source === 'invention' ? bestInvention(data, calculator, recipe, runs, prints) : null;
     blueprint = { source, typeId: recipe.blueprintId, name: name(recipe.blueprintId) };
     lacking.push({ step: 'blueprint', use: 'build', name: blueprint.name, source, runs, copyRuns: 0 });
     if (invention) {
       ({ result } = invention);
       const { option, decryptor } = invention, { chance, perCopy, runs: runsEach } = result.blueprint;
-      const copies = Math.ceil(runs / runsEach), attempts = Math.ceil(copies / chance);
-      const fromCopy = data.types.get(option.sourceId)?.categoryId === BLUEPRINT_CATEGORY;
+      const { copies, attempts, fromCopy, readyCopies } = inventing(data, result.blueprint, runs, prints);
       const own = prints.get(option.sourceId);
-      const readyCopies = fromCopy && own?.copyRuns >= attempts;
       if (fromCopy && !readyCopies && !own?.original) lacking.push({ step: 'blueprint', use: 'invent', name: name(option.sourceId), source: calculator.blueprintSource(option.sourceId), runs: attempts, copyRuns: own?.copyRuns ?? 0 });
       if (readyCopies) own.copyRuns -= attempts;
       Object.assign(blueprint, { chance, perCopy, copies, attempts, runsEach, me: result.me, decryptor: decryptor?.name ?? null,
@@ -314,7 +338,7 @@ function planJob(data, calculator, job, stock, prints, { buyReactions, makeAll }
       }
     }
     if (result.blueprint.unknown) missing.push('the blueprint copy');
-    costs.blueprint += result.blueprint.perRun * runs;
+    payPrint(result.blueprint, runs);
   }
 
   costs.fees += result.jobFee;
@@ -332,7 +356,7 @@ function planJob(data, calculator, job, stock, prints, { buyReactions, makeAll }
   }
   makes.sort((a, b) => a.level - b.level || b.kind.localeCompare(a.kind) || a.name.localeCompare(b.name));
 
-  const total = missing.length ? null : costs.materials + costs.fees + costs.blueprint + costs.shipping;
+  const total = missing.length ? null : Object.values(costs).reduce((sum, n) => sum + n, 0);
   // Bought only because the blueprint isn't there. What making them would save shows whether it is worth getting.
   for (const p of parts) p.worthPrint = p.does === 'buy' && !p.mustBuy && !p.chosen && !p.blueprint && p.make !== null && p.buy !== null && p.make < p.buy;
   const better = parts.filter((p) => p.worthPrint);

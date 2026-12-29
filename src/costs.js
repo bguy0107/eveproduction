@@ -137,8 +137,8 @@ export function createCalculator(data, market, settings, owned = new Map()) {
     return isSold(recipe.blueprintId) ? settings.defaultMe : 0;
   };
 
-  /** Cost of one invented blueprint copy, on average, counting failed attempts. from: only looks at inventing from this blueprint. decryptor: { id, chance, runs }, used up by each attempt */
-  function invention(blueprintId, from = null, decryptor = null) {
+  /** Cost of one invented blueprint copy, on average, counting failed attempts. from: only looks at inventing from this blueprint. decryptor: { id, chance, runs }, used up by each attempt. copied: the copies to invent from are there already, so copying costs nothing */
+  function invention(blueprintId, from = null, decryptor = null, copied = false) {
     const recipe = data.recipes.get(blueprintId);
     const facility = facilities.manufacturing;
     let best = null;
@@ -151,7 +151,7 @@ export function createCalculator(data, market, settings, owned = new Map()) {
       const runs = option.runs + (decryptor?.runs ?? 0);
       if (!chance) continue;
       let attempt = itemValue(recipe) * SCIENCE_JOB_SHARE * feeRate(facility, 'invention');
-      let known = true;
+      let known = true, copyFee = 0;
       const buy = (typeId, quantity) => {
         const each = materialPrice(typeId);
         if (each === null) known = false;
@@ -161,14 +161,15 @@ export function createCalculator(data, market, settings, owned = new Map()) {
       if (decryptor) buy(decryptor.id, 1);
       if (data.types.get(option.sourceId)?.categoryId === BLUEPRINT_CATEGORY) {
         const source = data.recipes.get(option.sourceId);
-        if (source) attempt += itemValue(source) * SCIENCE_JOB_SHARE * feeRate(facility, 'copying');
+        if (source && !copied) copyFee = itemValue(source) * SCIENCE_JOB_SHARE * feeRate(facility, 'copying');
+        attempt += copyFee;
       } else {
         buy(option.sourceId, 1); // Tech III: an ancient relic is used up instead of a copy
       }
       if (!known) continue;
       const perCopy = attempt / chance;
       if (!best || perCopy / runs < best.perCopy / best.runs) {
-        best = { perCopy, runs, chance, sourceId: option.sourceId,
+        best = { perCopy, copying: copyFee / chance, runs, chance, sourceId: option.sourceId,
           // Only known for a real character
           skills: levels && skills ? skills.map(({ name, level, has }) => ({ name, has, missing: has < level })) : null };
       }
@@ -193,15 +194,16 @@ export function createCalculator(data, market, settings, owned = new Map()) {
     return copy ? { ...copy, source: 'contract' } : { perRun: 0, source: 'unknown', unknown: true };
   };
 
+  /** copyingPerRun: the part of perRun that is for copying the Tech I blueprint */
   const inventionCost = (result) => result
-    ? { perRun: result.perCopy / result.runs, source: 'invention', ...result }
+    ? { perRun: result.perCopy / result.runs, copyingPerRun: result.copying / result.runs, source: 'invention', ...result }
     : { perRun: 0, source: 'invention', unknown: true };
 
   /** What still has to be paid for the blueprint itself, and where it comes from. unknown: its price is. */
   function blueprintCost(recipe, own = owned.get(recipe.blueprintId)) {
     const invented = data.inventions.has(recipe.blueprintId);
     if (own?.original || own?.ready) return { perRun: 0, source: 'owned' };
-    if (own?.inventFrom) return inventionCost(invention(recipe.blueprintId, own.inventFrom, own.decryptor));
+    if (own?.inventFrom) return inventionCost(invention(recipe.blueprintId, own.inventFrom, own.decryptor, own.copied));
     if (invented && settings.includeInvention) {
       const result = invention(recipe.blueprintId);
       // Triglavian blueprints, for example, are invented from copies that are only found in space.
@@ -333,7 +335,7 @@ export function createCalculator(data, market, settings, owned = new Map()) {
     /**
      * The same for a job with one particular blueprint, whatever else this person has. print: { me } with ready when they have
      * it, so it costs nothing, or inventFrom with the blueprint it is to be invented from, which always counts, and
-     * maybe the decryptor to use.
+     * maybe the decryptor to use and whether the copies for it are there (copied).
      */
     evaluateWith: evaluate,
     /** Where a blueprint they don't have comes from: 'market', 'contract', 'invention' or 'unknown'. */

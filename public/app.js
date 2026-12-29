@@ -1340,7 +1340,8 @@ function queuePanel(job, change, places) {
       ['Profit on the job', money(job.profit === null ? null : job.profit * job.units)], ['Margin', percent(job.margin)], ['Sold per day', perDay(job.dailyVolume)]].map(([label, value]) => h('div', {}, h('dt', {}, label), h('dd', {}, value)))),
     h('div', { class: 'breakdown' }, parts, hint,
       fold(`queue-cost/${job.id}`, h('span', {}, 'What the cost is made of'), isk(job.total), sumList([['Materials, including those you have', isk(job.costs.materials)], ['Job fees', isk(job.costs.fees)],
-        ...(job.costs.blueprint ? [['Blueprint copies and invention, on average', isk(job.costs.blueprint)]] : []), ...(job.costs.shipping ? [['Shipping', isk(job.costs.shipping)]] : [])])),
+        ...[['Copying blueprints to invent from, on average', job.costs.copying], ['Invention, on average', job.costs.invention], ['Blueprint copies from public contracts', job.costs.contracts], ['Shipping', job.costs.shipping]]
+          .filter(([, cost]) => cost).map(([label, cost]) => [label, isk(cost)])])),
       fold(`queue/${job.id}`, h('span', {}, 'Steps'), job.finished ? 'Finished' : `${count} of ${steps.length} done`, h('ol', { class: 'steps' }, steps))));
 }
 

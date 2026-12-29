@@ -34,7 +34,7 @@ test('parts are made when that is cheaper and the blueprint is there', () => {
   assert.equal(reaction.needed, 236 * 36);
   assert.equal(reaction.best, reaction.make < reaction.buy ? 'build' : 'buy');
   assert.equal(all.blueprint, null);
-  assert.equal(all.costs.blueprint, 0);
+  assert.deepEqual([all.costs.copying, all.costs.invention, all.costs.contracts], [0, 0, 0]);
   assert.ok(all.saved > 0);
   // Without their blueprints everything is bought, even though making it would cost less
   const [none] = plan([job(wolf, { runs: 4 })], [wolf]);
@@ -109,9 +109,15 @@ test('a Tech II blueprint that still has to be invented comes first, with what i
   assert.equal(p.blueprint.copies, 3);
   assert.equal(p.blueprint.attempts, Math.ceil(3 / p.blueprint.chance));
   assert.equal(p.buying.find((b) => b.typeId === 20172).needed, 2 * p.blueprint.attempts);
-  assert.ok(p.costs.blueprint > 0);
-  near(p.total, p.costs.materials + p.costs.fees + p.costs.blueprint);
-  assert.equal(plan([job(WOLF_BP)], [print(RIFTER_BP, 50)])[0].blueprint.readyCopies, true);
+  assert.ok(p.costs.copying > 0 && p.costs.invention > 0);
+  near(p.total, p.costs.materials + p.costs.fees + p.costs.copying + p.costs.invention);
+  // Copies that are there don't have to be made, as long as they are enough
+  const [ready, second] = plan([job(WOLF_BP, { runs: 3 }), job(WOLF_BP, { runs: 3 })], [print(RIFTER_BP, p.blueprint.attempts)]);
+  assert.deepEqual([ready.blueprint.readyCopies, ready.blueprint.attempts, ready.costs.copying], [true, p.blueprint.attempts, 0]);
+  near(ready.costs.invention, p.costs.invention);
+  assert.equal(second.blueprint.readyCopies, false); // the first job uses them
+  near(second.costs.copying, p.costs.copying);
+  near(ready.total, second.total - second.costs.copying);
 });
 
 test('a material without a price leaves the total unknown', () => {
