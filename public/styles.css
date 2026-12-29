@@ -26,6 +26,7 @@ a { color: var(--accent); }
 .quiet { color: var(--quiet); }
 .bad { color: var(--bad); }
 .good { color: var(--good); }
+.caution-text { color: var(--warn); }
 .small { font-size: .87rem; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 

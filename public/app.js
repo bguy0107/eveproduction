@@ -1233,7 +1233,7 @@ function queuePanel(job, change) {
     job.saved > 0.5 ? `Making parts saves ${isk(job.saved)}` : job.saved < -0.5 ? `Your choices cost ${isk(-job.saved)} more` : 'Buying them all is cheapest',
     h('div', { class: 'scroll' }, h('table', {}, headRow('Part', 'To get', 'Buying costs', 'Making costs', 'This job will'),
       h('tbody', {}, job.parts.map((p) => h('tr', {},
-        h('td', {}, itemCell(p, [p.kind === 'reaction' ? 'Reaction' : 'Component', !p.blueprint && `, ${PRINT_SOURCES[p.blueprintSource] ?? 'needs a blueprint'}`])),
+        h('td', {}, itemCell(p, [p.kind === 'reaction' ? 'Reaction' : 'Component', !p.blueprint && [', ', h('span', { class: p.worthPrint && 'caution-text', title: p.worthPrint && 'Making this would cost less than buying it, but you don’t have the blueprint' }, PRINT_SOURCES[p.blueprintSource] ?? 'needs a blueprint')]])),
         h('td', {}, whole.format(p.needed)), partCost(p.buy, p.make), partCost(p.make, p.buy),
         h('td', {}, p.mustBuy ? h('span', { class: 'quiet', title: 'Because “Buy all reactions” is on' }, 'Buy') : select(`Make or buy ${p.name}`, [['', `Best: ${p.best === 'build' ? 'make' : 'buy'}`], ['build', 'Make it'], ['buy', 'Buy it']], p.chosen ?? '',
           (v) => change(job.id, { part: p.typeId, choice: v || null }))))))))); 

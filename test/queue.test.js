@@ -38,6 +38,8 @@ test('parts are made when that is cheaper and the blueprint is there', () => {
   assert.deepEqual(none.makes, []);
   assert.ok(none.parts.find((p) => p.typeId === PLATE).make < none.parts.find((p) => p.typeId === PLATE).buy);
   near(none.saved, 0);
+  assert.equal(none.parts.find((p) => p.typeId === PLATE).worthPrint, true);
+  assert.ok(all.parts.every((p) => !p.worthPrint));
   assert.ok(none.withBlueprints.count > 0 && none.withBlueprints.saves > 0);
   assert.equal(all.parts.find((p) => p.typeId === PLATE).does, 'build');
 });

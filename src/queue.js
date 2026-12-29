@@ -259,7 +259,8 @@ function planJob(data, calculator, job, stock, prints, buyReactions) {
 
   const total = missing.length ? null : costs.materials + costs.fees + costs.blueprint;
   // Bought only because the blueprint isn't there. What making them would save shows whether it is worth getting.
-  const better = parts.filter((p) => p.does === 'buy' && !p.mustBuy && !p.blueprint && p.make !== null && p.buy !== null && p.make < p.buy);
+  for (const p of parts) p.worthPrint = p.does === 'buy' && !p.mustBuy && !p.blueprint && p.make !== null && p.buy !== null && p.make < p.buy;
+  const better = parts.filter((p) => p.worthPrint);
   const allBought = result.missing.length || result.blueprint.unknown ? null : result.total;
   return {
     result, blueprint, buying: buying.sort((a, b) => (b.total ?? Infinity) - (a.total ?? Infinity) || a.name.localeCompare(b.name)), parts, makes, costs, total, missing,
