@@ -98,7 +98,7 @@ export function blueprintRows(data, calculator, owned, assets, blueprints, { tra
   const row = (recipe, more) => {
     const result = calculator.evaluate(recipe);
     return {
-      ...saleFigures(data, result, calculator, { traded, usualPrices }), me: result.me,
+      ...saleFigures(data, result, calculator, { traded, usualPrices }), me: result.me, blueprintId: recipe.blueprintId,
       blueprintSource: result.blueprint.source, blueprintUnknown: Boolean(result.blueprint.unknown),
       ...more,
     };

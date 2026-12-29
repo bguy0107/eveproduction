@@ -259,7 +259,7 @@ function planJob(data, calculator, job, stock, prints, { buyReactions, makeAll }
     const choice = rest && canMake ? weigh(typeId, rest) : null;
     if (choice?.made) {
       const { made, mustBuy, buy, make, best, chosen } = choice;
-      parts.push({ typeId, name: name(typeId), kind: made.recipe.kind, needed: rest, buy, make, best, chosen: choices[typeId] ?? null, does: chosen, mustBuy,
+      parts.push({ typeId, name: name(typeId), kind: made.recipe.kind, needed: rest, buy, make, best, chosen: choices[typeId] ?? null, does: chosen, mustBuy, blueprintId: made.recipe.blueprintId,
         blueprint: Boolean(made.print), blueprintSource: made.result.blueprint.source });
     }
     const make = choice?.chosen === 'build';
@@ -278,7 +278,7 @@ function planJob(data, calculator, job, stock, prints, { buyReactions, makeAll }
     for (const m of made.result.materials) want(m.typeId, m.quantity);
     const units = made.runs * made.recipe.productQuantity;
     makes.push({ step: `make/${typeId}`, typeId, name: name(typeId), kind: made.recipe.kind, runs: made.runs, units, needed: rest, held, elsewhere, spare: units - rest,
-      me: made.result.me, fee: made.result.jobFee, seconds: time(made.recipe, made.runs, made.print?.te), blueprint: Boolean(made.print), blueprintSource: made.result.blueprint.source,
+      me: made.result.me, fee: made.result.jobFee, seconds: time(made.recipe, made.runs, made.print?.te), blueprint: Boolean(made.print), blueprintSource: made.result.blueprint.source, blueprintId: made.recipe.blueprintId,
       // Where its blueprint is, when that isn't where this job is built
       printAt: made.print && at !== undefined && !own.places.has(at) ? [...own.places][0] ?? null : null,
       blueprintName: name(made.recipe.blueprintId), materials: made.result.materials.map((m) => ({ typeId: m.typeId, name: name(m.typeId), quantity: m.quantity })) });
@@ -290,7 +290,7 @@ function planJob(data, calculator, job, stock, prints, { buyReactions, makeAll }
   if (!job.print) {
     const { source } = result.blueprint;
     const invention = source === 'invention' ? bestInvention(data, calculator, recipe, runs) : null;
-    blueprint = { source, name: name(recipe.blueprintId) };
+    blueprint = { source, typeId: recipe.blueprintId, name: name(recipe.blueprintId) };
     if (invention) {
       ({ result } = invention);
       const { option, decryptor } = invention, { chance, perCopy, runs: runsEach } = result.blueprint;
@@ -300,7 +300,7 @@ function planJob(data, calculator, job, stock, prints, { buyReactions, makeAll }
       const readyCopies = fromCopy && own?.copyRuns >= attempts;
       if (readyCopies) own.copyRuns -= attempts;
       Object.assign(blueprint, { chance, perCopy, copies, attempts, runsEach, me: result.me, decryptor: decryptor?.name ?? null,
-        from: name(option.sourceId), relic: !fromCopy, readyCopies, original: Boolean(own?.original) });
+        from: name(option.sourceId), fromId: option.sourceId, relic: !fromCopy, readyCopies, original: Boolean(own?.original) });
       const extra = [...option.materials.map((m) => [m.typeID, m.quantity]), ...(decryptor ? [[decryptor.id, 1]] : []), ...(fromCopy ? [] : [[option.sourceId, 1]])];
       // Their cost is part of the average cost of a copy, so they don't count as materials.
       for (const [typeId, quantity] of extra) {

@@ -556,7 +556,7 @@ test('someone without a blueprint is shown where it is sold, closest to Jita fir
   });
   const pilot = browser();
   await pilot.signIn('1-basic');
-  assert.deepEqual((await pilot.get('/items/11545')).buyBlueprint, { name: 'Sample Armor Plate Blueprint', invent: false });
+  assert.deepEqual((await pilot.get('/items/11545')).buyBlueprint, { typeId: 17322, name: 'Sample Armor Plate Blueprint', invent: false });
   const offers = await pilot.get('/items/11545/blueprint-offers');
   assert.deepEqual(offers.map((o) => [o.place, o.structure, o.system, o.region, o.price, o.quantity, o.jumps, o.safeJumps]),
     [['Jita 4-4', false, 'Jita', 'The Forge', 700, 3, 0, 0], [null, true, 'Perimeter', 'Domain', 500, 4, 1, 1]]);
@@ -570,7 +570,7 @@ test('someone without a blueprint is shown where it is sold, closest to Jita fir
     assert.equal((await pilot.send(`/api/items/${id}/blueprint-offers`)).status, 404);
   }
   db.exec('DELETE FROM blueprints');
-  assert.deepEqual((await pilot.get('/items/11371')).buyBlueprint, { name: 'Rifter Blueprint', invent: true });
+  assert.deepEqual((await pilot.get('/items/11371')).buyBlueprint, { typeId: 691, name: 'Rifter Blueprint', invent: true });
   t.mock.method(console, 'error', () => {});
   down = true;
   assert.equal((await pilot.send('/api/items/11371/blueprint-offers')).status, 503);
@@ -596,7 +596,7 @@ test('someone without a blueprint is shown the copies in public contracts', asyn
   assert.equal((await pilot.get('/items/11371')).copies, null); // and can invent this one from it
   db.exec('UPDATE blueprints SET runs = 5 WHERE type_id = 691'); // a copy runs out, so it isn't enough
   assert.deepEqual((await pilot.get('/items/11371')).copies.offers, []);
-  assert.deepEqual((await pilot.get('/items/11371')).buyBlueprint, { name: 'Rifter Blueprint', invent: true });
+  assert.deepEqual((await pilot.get('/items/11371')).buyBlueprint, { typeId: 691, name: 'Rifter Blueprint', invent: true });
 });
 
 test('an item shows where its blueprints are, only to people who can see them', async (t) => {
@@ -1713,4 +1713,39 @@ test('blueprints go into the build queue of whoever adds them, and each copy onl
   assert.equal((await director.get('/queue')).jobs.length, 1);
   await send(director, 'DELETE', `/queue/${job.id}`);
   assert.equal((await director.get('/queue')).jobs.length, 0);
+});
+
+test('everyone has a Wish List of their own, for items and blueprints', async (t) => {
+  const { browser } = await startApp(t);
+  const director = browser(), member = browser();
+  await director.signIn('1-corp');
+  await member.signIn('2-basic');
+  const send = async (who, method, path, body) => { const res = await who.send(`/api${path}`, { method, body: body && JSON.stringify(body) }); return [res.status, await res.json()]; };
+  const list = async (who) => (await who.get('/wishlist')).rows;
+  const before = (await director.get('/me')).wishlistVersion;
+
+  assert.deepEqual(await send(director, 'POST', '/wishlist', { typeId: 34 }), [200, { name: 'Tritanium', quantity: 1 }]);
+  assert.deepEqual(await send(director, 'POST', '/wishlist', { typeId: 34 }), [200, { name: 'Tritanium', quantity: 2 }]);
+  assert.deepEqual(await send(director, 'POST', '/wishlist', { typeId: 691 }), [200, { name: 'Rifter Blueprint', quantity: 1 }]);
+  for (const typeId of [999_999, '34', null, undefined]) assert.equal((await send(director, 'POST', '/wishlist', { typeId }))[0], 400);
+
+  const me = await director.get('/me');
+  assert.equal(me.wishes, 2);
+  assert.notEqual(me.wishlistVersion, before);
+  assert.deepEqual([await list(member), (await member.get('/me')).wishes], [[], 0]);
+  const rows = new Map((await list(director)).map((r) => [r.typeId, r]));
+  // The blueprint leads to what it makes. They have an original and a copy of it.
+  assert.deepEqual([rows.get(691).blueprint, rows.get(691).pageId, rows.get(691).held], [true, 587, 2]);
+  const { each, total, quantity, blueprint, pageId } = rows.get(34);
+  assert.ok(each > 0);
+  assert.deepEqual([quantity, total, blueprint, pageId], [2, each * 2, false, 34]);
+
+  assert.equal((await send(director, 'PUT', '/wishlist/34', { quantity: 5000 }))[0], 200);
+  assert.equal((await list(director)).find((r) => r.typeId === 34).quantity, 5000);
+  for (const wrong of [0, -1, 1.5, '5', null, 2e9]) assert.equal((await send(director, 'PUT', '/wishlist/34', { quantity: wrong }))[0], 400, String(wrong));
+  assert.equal((await send(member, 'PUT', '/wishlist/34', { quantity: 1 }))[0], 400);
+  await send(member, 'DELETE', '/wishlist/34');
+  assert.equal((await list(director)).length, 2);
+  await send(director, 'DELETE', '/wishlist/34');
+  assert.deepEqual((await list(director)).map((r) => r.typeId), [691]);
 });

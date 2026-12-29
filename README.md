@@ -17,6 +17,8 @@ each item costs to build, and compares that with current Jita 4-4 prices.
   blueprints you have with inventing from your Tech I originals, most profitable job first.
 - **Build Queue**: the jobs you plan to run. Add a blueprint from an item's page, or from **Blueprints** on the Assets page, and get every step it
   takes, whether to make or buy each component and reaction, and a shopping list to paste into the game's Multibuy.
+- **Wish List**: things you want to buy. Right-click an item or blueprint on any page to add it, then copy the whole list into the game's Multibuy.
+  The menu shows how many are on it.
 - **Jobs**: the industry jobs of your characters and corporation that are running, paused or ready to deliver. The menu shows
   how many are ready, and tiles at the top count the running ones by activity.
 - **Contracts**: item exchanges, couriers and auctions your characters and corporation issued, accepted or were offered, in every
@@ -273,6 +275,18 @@ Everyone has a queue of their own. A blueprint you add is a job.
 - **Volume to ship** is the m³ of what is still to buy, for each job and for the whole queue, with ships packaged.
 - **Times** are for the runs and the blueprint's TE. Skills, structures and rigs make jobs faster, and aren't counted.
 - **Not included:** the price of blueprint originals, and shipping you haven't filled in.
+
+## Wish List
+
+Everyone has a list of their own. Right-click an item or blueprint, or anywhere in its table row, and pick **Add to Wish List**.
+
+- **Blueprints:** where you don't have the blueprint of an item, on What To Build, in the Build Queue and on the item's own page, the same menu can add that too.
+- **Adding something again** raises its number by one. You can change the number on the Wish List page.
+- **Prices** are for one unit in Jita 4-4, from sell or buy orders as you picked for materials in Settings. Without one, the average across EVE is shown with a ~. Many blueprint originals
+  are only sold by NPCs elsewhere. The item's page lists where.
+- **Copy for Multibuy** leaves out things the market doesn't trade, such as faction blueprint copies.
+- Things stay on the list until you remove them, also after you bought them.
+- **The browser's own menu** still opens when you right-click anything else, a field or selected text.
 
 ## Times
 

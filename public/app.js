@@ -5,7 +5,7 @@ const header = document.querySelector('#header');
 const menu = document.querySelector('#menu');
 
 // A list of pages is a part of the menu that folds.
-const MENU = { dashboard: 'Dashboard', assets: 'Assets', blueprints: 'What To Build', margins: 'Margin Finder', Invention: { 'invention-jobs': 'Recommended Jobs' }, queue: 'Build Queue', jobs: 'Jobs', contracts: 'Contracts', orders: 'Market Orders', shipping: 'Ready To Sell', courier: 'Shipping Calculator' };
+const MENU = { dashboard: 'Dashboard', assets: 'Assets', blueprints: 'What To Build', margins: 'Margin Finder', Invention: { 'invention-jobs': 'Recommended Jobs' }, queue: 'Build Queue', wishlist: 'Wish List', jobs: 'Jobs', contracts: 'Contracts', orders: 'Market Orders', shipping: 'Ready To Sell', courier: 'Shipping Calculator' };
 const BANNER_PAGES = { settings: 'Settings', characters: 'Characters' };
 const PAGES = { ...Object.fromEntries(Object.entries(MENU).flatMap(([key, entry]) => typeof entry === 'string' ? [[key, entry]] : Object.entries(entry))), ...BANNER_PAGES };
 const ITEM_TAB = 'Item Details';
@@ -77,8 +77,8 @@ function showSignIn() {
     h('p', { class: 'quiet small' }, 'You sign in on EVE’s own site. The app can read your assets, blueprints, industry jobs, contracts, market orders, wallets, skills and standings. It can also open the market window in your game when you ask it to. It can’t change anything else in game.')));
 }
 
-/** How many builds are queued, jobs are ready to deliver, contracts are open, orders are beaten and structures have items to ship, in the menu on every page. */
-const bubbles = Object.fromEntries(['queue', 'jobs', 'contracts', 'orders', 'shipping'].map((key) => [key, h('span', { class: 'bubble', hidden: true })]));
+/** How many builds are queued, things are on the Wish List, jobs are ready to deliver, contracts are open, orders are beaten and structures have items to ship, in the menu on every page. */
+const bubbles = Object.fromEntries(['queue', 'wishlist', 'jobs', 'contracts', 'orders', 'shipping'].map((key) => [key, h('span', { class: 'bubble', hidden: true })]));
 
 /** Where this browser remembers which parts of the menu someone folded. */
 const foldedKey = (name) => `menu-folded-${name}`;
@@ -169,7 +169,7 @@ function route() {
   return { page: Object.hasOwn(PAGES, page) ? page : 'assets' };
 }
 
-const drawPage = ({ page, id, whose }) => ({ dashboard: showDashboard, assets: showAssets, blueprints: showBlueprints, margins: showMargins, 'invention-jobs': showInventionJobs, queue: () => showQueue(), settings: showSettings, characters: showCharacters, jobs: showJobs, contracts: showContracts, orders: showOrders, shipping: showShipping, courier: showCourier, contract: () => showContract(id), item: () => showItem(id, whose) }[page]());
+const drawPage = ({ page, id, whose }) => ({ dashboard: showDashboard, assets: showAssets, blueprints: showBlueprints, margins: showMargins, 'invention-jobs': showInventionJobs, queue: () => showQueue(), wishlist: showWishlist, settings: showSettings, characters: showCharacters, jobs: showJobs, contracts: showContracts, orders: showOrders, shipping: showShipping, courier: showCourier, contract: () => showContract(id), item: () => showItem(id, whose) }[page]());
 
 async function show() {
   const asked = route();
@@ -330,7 +330,7 @@ let clock = null; // { page, shown, latest, ahead, prices, assets, loads, askedA
 
 /** Tells whether the server has read anything since that the page shows. */
 /** Pages whose data has a timer of its own */
-const READ_FOR = { queue: 'queue', jobs: 'jobs', contracts: 'contracts', contract: 'contracts', orders: 'orders', dashboard: 'dashboard', margins: 'margins' };
+const READ_FOR = { queue: 'queue', wishlist: 'wishlist', jobs: 'jobs', contracts: 'contracts', contract: 'contracts', orders: 'orders', dashboard: 'dashboard', margins: 'margins' };
 const dataVersion = (m, page) => JSON.stringify([m.fees, READ_FOR[page] ? m[`${READ_FOR[page]}Version`] : [m.pricesAt, [...m.characters, ...m.corporations].map((x) => [x.id, x.syncedAt])]]);
 
 /** Turns the waiting times from the server into moments on this computer's clock, which may run ahead or behind. */
@@ -346,6 +346,7 @@ function setClock(m) {
   clock.jobsReady = m.jobWaits.map(at);
   clock.contractsEnd = m.openContracts.map(at);
   clock.queued = m.queuedJobs;
+  clock.wishes = m.wishes;
   clock.beaten = m.beatenOrders;
   clock.toShip = m.structuresToShip;
   clock.latest = dataVersion(m, clock.page);
@@ -435,6 +436,7 @@ function drawBubble(bubble, count, meaning) {
 function drawBubbles() {
   const now = Date.now();
   drawBubble(bubbles.queue, clock.queued, 'to build');
+  drawBubble(bubbles.wishlist, clock.wishes, 'to buy');
   drawBubble(bubbles.jobs, clock.jobsReady.filter((t) => t <= now).length, 'ready to deliver');
   drawBubble(bubbles.contracts, clock.contractsEnd.filter((t) => t > now).length, 'open');
   drawBubble(bubbles.orders, clock.beaten, 'undercut or outbid, without those with a caution sign');
@@ -621,10 +623,19 @@ function table(columns, rows, sort, emptyText) {
   return { box, filter(rowsNow) { current = rowsNow; sort.limit = PAGE_SIZE; draw(); } };
 }
 
+/** What a right-click on a part of a page can add to the Wish List: element -> [{ typeId, name }] */
+const wishing = new WeakMap();
+/** Lets people right-click an element, or anywhere in its table row, to add these to the Wish List. Leaves out what isn't there. */
+function wishable(el, ...things) {
+  const known = things.filter((t) => t?.typeId);
+  if (known.length) { wishing.set(el, known); el.dataset.wish = ''; }
+  return el;
+}
+
 /** Tables open items in a new tab. Materials on an item's page stay in that tab, so tabs don't pile up. */
-const itemCell = (row, note, { whose = owner, newTab = true } = {}) => h('div', { class: 'item' }, icon(row.typeId),
+const itemCell = (row, note, { whose = owner, newTab = true, print } = {}) => wishable(h('div', { class: 'item' }, icon(row.typeId),
   h('div', {}, h('a', { href: `#item/${row.typeId}${whose === 'all' ? '' : `/${whose}`}`, target: newTab && '_blank' }, row.name),
-    note && h('small', {}, note)));
+    note && h('small', {}, note))), row, print && { typeId: print, name: 'its blueprint' });
 
 /** A Jita price, marked when it is only the EVE-wide average. */
 const priceCell = (row) => row.estimate
@@ -757,7 +768,7 @@ function soldCard({ key, title, from, cost, none, note }, d) {
     d[key].length ? h('div', { class: 'scroll' }, h('table', {},
       h('thead', {}, h('tr', {}, ['Item', 'Units sold', cost, 'Sold for', 'Fees', 'Margin', 'Profit'].map((label) => h('th', {}, label)))),
       h('tbody', {}, d[key].map((r, i) => h('tr', {},
-        h('td', {}, h('div', { class: 'ranked' }, h('span', { class: 'quiet' }, i + 1), r.hasPage ? itemCell(r) : h('div', { class: 'item' }, itemPicture(r), h('div', {}, r.name)))),
+        h('td', {}, h('div', { class: 'ranked' }, h('span', { class: 'quiet' }, i + 1), r.hasPage ? itemCell(r) : wishable(h('div', { class: 'item' }, itemPicture(r), h('div', {}, r.name)), r))),
         h('td', {}, whole.format(r.units)),
         h('td', {}, isk(r.paid), h('small', {}, `${isk(r.paid / r.units)} each`)),
         h('td', {}, isk(r.received), h('small', {}, `${isk(r.received / r.units)} each`)),
@@ -803,8 +814,8 @@ async function showOwnedBlueprints() {
   const { rows } = await pageData(`/blueprint-places?owner=${owner}`);
   const owners = new Map(ownerOptions());
   const columns = [
-    { key: 'name', label: 'Blueprint', value: (r) => r.name, cell: (r) => h('div', { class: 'item' }, icon(r.typeId, r.original ? 'bp' : 'bpc'),
-      h('div', {}, r.hasPage ? h('a', { href: `#item/${r.productId}${owner === 'all' ? '' : `/${owner}`}`, target: '_blank' }, r.name) : r.name)) },
+    { key: 'name', label: 'Blueprint', value: (r) => r.name, cell: (r) => wishable(h('div', { class: 'item' }, icon(r.typeId, r.original ? 'bp' : 'bpc'),
+      h('div', {}, r.hasPage ? h('a', { href: `#item/${r.productId}${owner === 'all' ? '' : `/${owner}`}`, target: '_blank' }, r.name) : r.name)), r) },
     { key: 'kind', label: 'Kind', text: true, value: (r) => r.original ? 'Original' : 'Copy', cell: (r) => r.original ? (r.count > 1 ? `${whole.format(r.count)} originals` : 'Original') : plural(r.count, 'copy', 'copies') },
     { key: 'runs', label: 'Runs', help: 'Of all copies in the row together', value: (r) => r.original ? null : r.runs, cell: (r) => r.original ? h('span', { class: 'quiet', title: 'An original never runs out' }, '–') : whole.format(r.runs) },
     { key: 'me', label: 'ME', value: (r) => r.me, cell: (r) => r.me },
@@ -930,7 +941,7 @@ async function showBlueprints() {
   const needsCopy = (r) => source(r) === 'unknown';
   const usual = 'The Jita price is more than 10 times what people have paid this month, so the profit counts with the usual price.';
   const columns = [
-    { key: 'name', label: 'Item', value: (r) => r.name, cell: (r) => itemCell(r, r.owned ? prints(r) : SOURCES[source(r)]) },
+    { key: 'name', label: 'Item', value: (r) => r.name, cell: (r) => itemCell(r, r.owned ? prints(r) : SOURCES[source(r)], { print: !r.owned && r.blueprintId }) },
     { key: 'ready', label: 'Can build now', help: 'Runs covered by the materials you hold', value: (r) => r.buildableRuns,
       cell: (r) => !r.owned ? h('span', { class: 'quiet' }, 'No blueprint') : r.buildableRuns ? `${whole.format(r.buildableRuns)} run${r.buildableRuns > 1 ? 's' : ''}` : h('span', { class: 'quiet' }, 'Short of materials') },
     { key: 'cost', label: 'Build cost', help: 'For one unit', value: (r) => r.buildCost, cell: costCell },
@@ -1243,7 +1254,8 @@ function queuePanel(job, change, places) {
   const step = (title, ticks, box, ...content) => steps.push(h('li', { class: ticks.every(has) && 'done' },
     h('div', { class: 'step-title' }, box, h('strong', {}, title)), content));
 
-  if (job.blueprint) step('Get the blueprint', ['blueprint'], tick('blueprint', 'Get the blueprint'), getBlueprint(job.blueprint).map((line) => h('p', {}, line)));
+  if (job.blueprint) step('Get the blueprint', ['blueprint'], tick('blueprint', 'Get the blueprint'), wishable(h('div', {}, getBlueprint(job.blueprint).map((line) => h('p', {}, line))),
+    { typeId: job.blueprint.typeId, name: job.blueprint.name }, { typeId: job.blueprint.fromId, name: job.blueprint.from }));
   const toBuy = job.buying.filter((b) => b.buy > 0);
   step(toBuy.length ? 'Buy what you’re missing' : 'Gather the materials', ['buy'], tick('buy', 'Buy what you’re missing'),
     h('div', { class: 'step-line' }, h('p', {}, toBuy.length ? [`${plural(toBuy.length, 'material')} for ${isk(toBuy.reduce((sum, b) => sum + (b.total ?? 0), 0))} ISK, `, volumeToBuy(toBuy), ' to ship.'] : at ? `Everything this takes is at ${at}.` : 'You have everything this takes.'),
@@ -1255,7 +1267,7 @@ function queuePanel(job, change, places) {
     step(reaction ? 'Run the reactions' : 'Build the components', makes.map((m) => m.step), null, h('div', { class: 'scroll' }, h('table', {},
       headRow(reaction ? 'Reaction' : 'Component', 'Runs', 'Makes', 'Needed', 'Left over', 'Uses'),
       h('tbody', {}, makes.map((m) => h('tr', { class: has(m.step) && 'done' },
-        h('td', {}, h('div', { class: 'with-tick' }, tick(m.step, m.name), itemCell(m, [facts(m), !m.blueprint && h('div', { class: 'buy' }, noPrint(m.blueprintSource)), m.printAt && h('div', { class: 'caution-text' }, `Blueprint is at ${places[m.printAt] ?? 'an unknown place'}`)]))),
+        h('td', {}, h('div', { class: 'with-tick' }, tick(m.step, m.name), itemCell(m, [facts(m), !m.blueprint && h('div', { class: 'buy' }, noPrint(m.blueprintSource)), m.printAt && h('div', { class: 'caution-text' }, `Blueprint is at ${places[m.printAt] ?? 'an unknown place'}`)], { print: !m.blueprint && m.blueprintId }))),
         h('td', {}, whole.format(m.runs)), h('td', {}, whole.format(m.units)), h('td', {}, whole.format(m.needed)), h('td', { class: 'quiet' }, whole.format(m.spare)), h('td', {}, uses(m))))))));
   }
   const b = job.build;
@@ -1267,7 +1279,7 @@ function queuePanel(job, change, places) {
     job.saved > 0.5 ? `Making parts saves ${isk(job.saved)}` : job.saved < -0.5 ? `Costs ${isk(-job.saved)} more than buying them all` : 'Buying them all is cheapest',
     h('div', { class: 'scroll' }, h('table', {}, headRow('Part', 'To get', 'Buying costs', 'Making costs', 'This job will'),
       h('tbody', {}, job.parts.map((p) => h('tr', {},
-        h('td', {}, itemCell(p, [p.kind === 'reaction' ? 'Reaction' : 'Component', !p.blueprint && h('div', { class: p.worthPrint && 'caution-text', title: p.worthPrint && 'Making this would cost less than buying it, but you don’t have the blueprint' }, noPrint(p.blueprintSource), p.worthPrint && '. Forced to buy item')])),
+        h('td', {}, itemCell(p, [p.kind === 'reaction' ? 'Reaction' : 'Component', !p.blueprint && h('div', { class: p.worthPrint && 'caution-text', title: p.worthPrint && 'Making this would cost less than buying it, but you don’t have the blueprint' }, noPrint(p.blueprintSource), p.worthPrint && '. Forced to buy item')], { print: !p.blueprint && p.blueprintId })),
         h('td', {}, whole.format(p.needed)), partCost(p.buy, p.make), partCost(p.make, p.buy),
         h('td', {}, p.mustBuy ? h('span', { class: 'quiet', title: 'Because “Buy all reactions” is on' }, 'Buy') : select(`Make or buy ${p.name}`, [['', `Best: ${p.best === 'build' ? 'make' : 'buy'}`], ['build', 'Make it'], ['buy', 'Buy it']], p.chosen ?? '',
           (v) => change(job.id, { part: p.typeId, choice: v || null }))))))))); 
@@ -1285,10 +1297,10 @@ function queuePanel(job, change, places) {
   const count = steps.filter((s) => s.classList.contains('done')).length;
   const money = (n) => h('span', { class: n < 0 ? 'bad' : n > 0 ? 'good' : '' }, signed(n));
   return h('section', { class: 'panel queued', 'aria-label': job.name },
-    h('div', { class: 'heading' }, icon(job.typeId),
+    wishable(h('div', { class: 'heading' }, icon(job.typeId),
       h('div', {}, h('h2', {}, h('a', { href: `#item/${job.typeId}`, target: '_blank' }, job.name)), h('p', { class: 'quiet small' }, print)),
       h('div', { class: 'in-game' }, h('label', { class: 'check' }, 'Runs', runs),
-        h('button', { type: 'button', 'aria-label': `Remove ${job.name} from the build queue`, onclick: () => change(job.id, null) }, 'Remove'))),
+        h('button', { type: 'button', 'aria-label': `Remove ${job.name} from the build queue`, onclick: () => change(job.id, null) }, 'Remove'))), job, !job.print && { typeId: job.blueprintId, name: 'its blueprint' }),
     h('div', { class: 'job-fields' }, h('label', { class: 'check build-at' }, 'Build at', h('input', { type: 'text', list: 'build-places', value: at ?? '', 'data-saved': at ?? '', placeholder: 'Anywhere', maxLength: 200, autocomplete: 'off', 'aria-label': `Where to build ${job.name}`,
       onchange: (e) => change(job.id, { location: e.target.value }) })),
       h('label', { class: 'check', title: 'For the whole job, however many runs. You can type 25,000,000 or 25m' }, 'Shipping cost', h('input', { type: 'text', class: 'shipping-cost', value: shipping, 'data-saved': shipping, placeholder: '0', maxLength: 30, autocomplete: 'off', 'aria-label': `Shipping cost of ${job.name} in ISK`,
@@ -1340,6 +1352,107 @@ async function showQueue(place) {
       h('p', { class: 'quiet small' }, 'Materials only count when they are at the place a job is built, or anywhere if you leave that empty, together with what your running jobs there will make. Job fees are for the system of that place. The structure, rigs and facility tax come from your settings, and so does the system for reactions that make parts, or for jobs without a place. Jobs higher in the queue get them first. The volume to ship is only for what is still to buy, with ships packaged. The shipping cost you fill in is for the whole job, and is part of its cost, profit and margin. What you have still counts as a cost, at its Jita price. Times leave out skills, structures and rigs, which make jobs faster.'),
       feesNote(), assumptions(facilities, 'In your settings: building in')]);
   if (before) restorePlace(before);
+}
+
+// ---- Wish List ----
+
+/** The menu that a right-click on an item or blueprint opens. It is closed by hand, because browsers would close it as soon as the button is let go. */
+const itemMenu = h('div', { class: 'item-menu', role: 'menu', 'aria-label': 'Item', popover: 'manual' });
+document.body.append(itemMenu);
+const closeMenu = () => { if (itemMenu.matches(':popover-open')) itemMenu.hidePopover(); };
+for (const event of ['hashchange', 'resize', 'blur']) window.addEventListener(event, (e) => { if (event !== 'blur' || e.target === window) closeMenu(); }, true);
+let menuFor = null; // { el, top, left }: what was right-clicked, and where it was
+// The last bit of scrolling can be reported after the click, so this looks at whether anything moved.
+window.addEventListener('scroll', () => {
+  if (!menuFor?.el.isConnected) return;
+  const { top, left } = menuFor.el.getBoundingClientRect();
+  if (Math.abs(top - menuFor.top) > 1 || Math.abs(left - menuFor.left) > 1) closeMenu();
+}, true);
+window.addEventListener('pointerdown', (e) => { if (!itemMenu.contains(e.target)) closeMenu(); }, true);
+
+async function addWish(typeId) {
+  try {
+    const { name, quantity } = await api('/wishlist', { method: 'POST', body: JSON.stringify({ typeId }) });
+    notify(quantity > 1 ? `Your Wish List now has ${whole.format(quantity)} × ${name}. ` : `Added ${name} to your Wish List. `, h('a', { href: '#wishlist' }, 'Open Wish List'));
+    if (route().page === 'wishlist') await showWishlist();
+  } catch (err) { if (me && !(err instanceof LeftPage)) notify(err.message); }
+  refreshMenu();
+}
+
+document.addEventListener('contextmenu', (e) => {
+  closeMenu();
+  const { target } = e;
+  if (!me || !main.contains(target) || target.closest('input, select, textarea')) return;
+  // Selected text keeps the browser's own menu, to copy it.
+  const selection = getSelection();
+  if (!selection.isCollapsed && selection.containsNode(target, true)) return;
+  const el = target.closest('[data-wish]') ?? target.closest('tr')?.querySelector('[data-wish]');
+  if (!el) return;
+  e.preventDefault();
+  hideCard();
+  const before = document.activeElement, link = target.closest('a[href]');
+  fill(itemMenu, wishing.get(el).map(({ typeId, name }) => h('button', { type: 'button', role: 'menuitem', onclick: () => { closeMenu(); addWish(typeId); } }, `Add ${name} to Wish List`)),
+    // The browser's own menu had this.
+    link && h('a', { href: link.getAttribute('href'), target: '_blank', role: 'menuitem', onclick: closeMenu }, 'Open in new tab'));
+  itemMenu.onkeydown = (key) => {
+    const entries = [...itemMenu.children], at = entries.indexOf(document.activeElement);
+    const to = { ArrowDown: at + 1, ArrowUp: at - 1 + entries.length, Home: 0, End: entries.length - 1 }[key.key];
+    if (to !== undefined) { key.preventDefault(); entries[to % entries.length].focus(); }
+    if (key.key === 'Escape' || key.key === 'Tab') { key.preventDefault(); closeMenu(); before?.focus({ preventScroll: true }); }
+  };
+  const { top, left } = el.getBoundingClientRect();
+  menuFor = { el, top, left };
+  itemMenu.showPopover();
+  const { width, height } = itemMenu.getBoundingClientRect();
+  itemMenu.style.left = `${Math.max(8, Math.min(e.clientX, innerWidth - width - 8))}px`;
+  itemMenu.style.top = `${Math.max(8, Math.min(e.clientY, innerHeight - height - 8))}px`;
+  itemMenu.firstChild.focus({ preventScroll: true });
+});
+
+const wishSort = { key: 'added', down: true };
+
+async function showWishlist() {
+  const { rows } = await forThisPage(api('/wishlist'));
+  /** Saves a change and draws the page again where it was. quantity: null takes it off the list */
+  const change = async (typeId, quantity) => {
+    try {
+      await api(`/wishlist/${typeId}`, quantity === null ? { method: 'DELETE' } : { method: 'PUT', body: JSON.stringify({ quantity }) });
+      notice.hidePopover(); // what it said about the last try
+    } catch (err) { if (me) notify(err.message); }
+    const place = notePlace();
+    try { await showWishlist(); restorePlace(place); } catch (err) { if (me && !(err instanceof LeftPage)) notify(err.message); }
+    refreshMenu();
+  };
+  const nameCell = (r) => !r.blueprint ? itemCell(r, r.group, { whose: 'all' }) : wishable(h('div', { class: 'item' }, icon(r.typeId, 'bp'),
+    h('div', {}, r.pageId ? h('a', { href: `#item/${r.pageId}`, target: '_blank' }, r.name) : r.name, h('small', {}, 'Blueprint'))), r);
+  const columns = [
+    { key: 'name', label: 'Item', value: (r) => r.name, cell: nameCell },
+    { key: 'game', label: 'In game', text: true, cell: (r) => r.onMarket ? marketButton(r.typeId, r.name, 'Open', { class: 'small', 'aria-label': `Open ${r.name} in the in-game market` })
+      : h('span', { class: 'quiet', title: 'The market doesn’t trade this. Look for it on contracts.' }, 'Not on the market') },
+    { key: 'quantity', label: 'To buy', value: (r) => r.quantity, cell: (r) => h('input', { type: 'number', class: 'units', min: 1, max: 1e9, step: 1, value: r.quantity, 'data-saved': r.quantity,
+      'aria-label': `How many ${r.name} to buy`, onchange: (e) => change(r.typeId, Number(e.target.value)) }) },
+    { key: 'held', label: 'You have', help: 'Everywhere, yours and your corporation’s', value: (r) => r.held, cell: (r) => r.held ? whole.format(r.held) : h('span', { class: 'quiet' }, '–') },
+    { key: 'each', label: 'Jita price', help: 'For one unit, the way you buy materials in Settings', value: (r) => r.each,
+      cell: (r) => r.each === null ? h('span', { class: 'quiet', title: 'There is no price for this in Jita right now' }, 'No Jita price')
+        : r.estimate ? h('span', { title: 'There is no price for this in Jita right now. This is the average price across EVE.' }, `~${isk(r.each)}`) : isk(r.each) },
+    { key: 'total', label: 'Total', value: (r) => r.total, cell: (r) => isk(r.total) },
+    { key: 'volume', label: 'Volume', help: 'With ships packaged', value: (r) => r.volume, cell: (r) => r.volume === null ? '–' : cubic(r.volume) },
+    { key: 'added', label: 'Added', help: 'EVE time', value: (r) => r.addedAt, cell: (r) => h('span', { title: time(r.addedAt) }, new Date(r.addedAt).toISOString().slice(0, 10)) },
+    { key: 'remove', label: '', cell: (r) => h('button', { type: 'button', class: 'small', 'aria-label': `Remove ${r.name} from the Wish List`, onclick: () => change(r.typeId, null) }, 'Remove') },
+  ];
+  const grid = table(columns, rows, wishSort, '');
+  const unpriced = rows.filter((r) => r.total === null).length;
+  const forGame = rows.filter((r) => r.onMarket).map((r) => ({ name: r.name, buy: r.quantity }));
+  fill(main,
+    h('h1', {}, 'Wish List'),
+    h('p', { class: 'quiet' }, 'Things you want to buy. Right-click an item or blueprint on any page to add it. Only you see this list.'),
+    !rows.length ? h('div', { class: 'empty' }, 'Nothing here yet. Right-click an item or blueprint, for example under ', h('a', { href: '#blueprints' }, 'What To Build'), ', and pick “Add to Wish List”.') : [
+      h('div', { class: 'filters' }, traderSelect()),
+      h('div', { class: 'step-line wish-total' }, h('p', { class: 'total', role: 'status' }, h('strong', {}, plural(rows.length, 'item')), ' for ', h('strong', {}, `${isk(rows.reduce((sum, r) => sum + (r.total ?? 0), 0))} ISK`),
+        unpriced > 0 && `, leaving out ${whole.format(unpriced)} without a price`, ', ', volumeToBuy(rows), ' to ship'),
+      forGame.length > 0 && copyButton('Wish List', multibuy(forGame), 'Copy for Multibuy')),
+      grid.box,
+      h('p', { class: 'quiet small' }, `The copied list can be pasted into Multibuy in the game. Adding something again raises its number by one. Things stay here until you remove them, also after you bought them. Jita prices from ${time(me.pricesAt)}. A price with ~ is the average across EVE, for things without a price in Jita.`)]);
 }
 
 // ---- Jobs ----
@@ -1408,7 +1521,7 @@ async function showJobs() {
       : r.chance ? h('div', {}, 'Blueprint copies', h('small', {}, `${(r.chance * 100).toFixed(1)}% chance per run`)) : '–';
   const picture = (r) => r.hasPage ? 'icon' : ['copying', 'invention'].includes(r.activity) ? 'bpc' : 'bp';
   const nameCell = (r) => r.hasPage ? itemCell(r, ACTIVITIES[r.activity])
-    : h('div', { class: 'item' }, icon(r.typeId, picture(r)), h('div', {}, r.name, h('small', {}, ACTIVITIES[r.activity])));
+    : wishable(h('div', { class: 'item' }, icon(r.typeId, picture(r)), h('div', {}, r.name, h('small', {}, ACTIVITIES[r.activity]))), r);
   const columns = [
     { key: 'name', label: 'Item', value: (r) => r.name, cell: nameCell },
     { key: 'status', label: 'Status', text: true, rising: true, value: (r) => Object.keys(JOB_STATUSES).indexOf(status(r)), cell: statusCell },
@@ -1519,11 +1632,12 @@ const NO_ITEMS = { pending: 'Contents still loading', hidden: 'EVE doesn’t say
 
 async function showContracts() {
   const { rows, problems } = await pageData(`/contracts?owner=${owner}`);
-  const nameCell = (c) => h('div', { class: 'item' }, c.first ? itemPicture(c.first) : h('img', { alt: '', style: 'visibility: hidden' }),
+  // With more kinds of item in it, the contract's own page has them to right-click.
+  const nameCell = (c) => wishable(h('div', { class: 'item' }, c.first ? itemPicture(c.first) : h('img', { alt: '', style: 'visibility: hidden' }),
     h('div', {}, h('a', { href: `#contract/${c.id}`, target: '_blank' }, contractName(c), c.first?.copy && ' (copy)'),
       h('small', {}, !c.first ? NO_ITEMS[c.itemsState] : [c.onlyWants && 'Wanted: ', c.first.quantity > 1 && `${whole.format(c.first.quantity)} units`,
         c.first.quantity > 1 && c.kinds > 1 && ', ', c.kinds > 1 && `and ${c.kinds - 1} more kind${c.kinds > 2 ? 's' : ''}`]),
-      c.title && c.first && h('small', {}, `“${c.title}”`)));
+      c.title && c.first && h('small', {}, `“${c.title}”`))), c.kinds === 1 && { typeId: c.first?.typeId, name: contractName(c) });
   // The one amount that matters most for each kind of contract, with the others under it
   const amount = (c) => c.type === 'courier' ? c.reward : c.type === 'auction' ? c.highestBid ?? c.price : c.price || c.reward || 0;
   const amountNote = (c) => c.type === 'courier' ? c.collateral > 0 && `${isk(c.collateral)} collateral`
@@ -1652,7 +1766,7 @@ async function showOrders() {
   const exact = (n) => (n >= 1000 && Number.isInteger(n) ? whole : cents).format(n);
   const columns = [
     { key: 'name', label: 'Item', value: (o) => o.name, cell: (o) => o.hasPage ? itemCell(o, sideName(o))
-      : h('div', { class: 'item' }, itemPicture(o), h('div', {}, o.name, h('small', {}, sideName(o)))) },
+      : wishable(h('div', { class: 'item' }, itemPicture(o), h('div', {}, o.name, h('small', {}, sideName(o)))), o) },
     { key: 'game', label: 'In game', text: true, cell: (o) => h('div', { class: 'with-sign' }, h('span', { class: 'sign-place' }, o.smallFront && smallFrontSign(o)),
       marketButton(o.typeId, o.name, 'Open', { class: 'small', 'aria-label': `Open ${o.name} in the in-game market`, onclick: async (e) => {
         if (!await openMarket(e.currentTarget, o.typeId, o.name, notify, o.id) || o.state === 'hidden') return;
@@ -1738,7 +1852,7 @@ async function showOrders() {
 const pricedItems = (items, withVolume = false) => h('div', { class: 'scroll' }, h('table', {},
   h('thead', {}, h('tr', {}, ['Item', 'Quantity', withVolume && 'Volume', 'Jita price', 'Worth in Jita'].filter(Boolean).map((t) => h('th', { scope: 'col' }, t)))),
   h('tbody', {}, items.map((i) => h('tr', {},
-    h('td', {}, i.hasPage ? itemCell(i, i.group) : h('div', { class: 'item' }, itemPicture(i), h('div', {}, i.name, h('small', {}, !i.blueprint ? i.group : i.copy ? 'Blueprint copy' : 'Blueprint original')))),
+    h('td', {}, i.hasPage ? itemCell(i, i.group) : wishable(h('div', { class: 'item' }, itemPicture(i), h('div', {}, i.name, h('small', {}, !i.blueprint ? i.group : i.copy ? 'Blueprint copy' : 'Blueprint original'))), i)),
     h('td', {}, whole.format(i.quantity)), withVolume && h('td', {}, i.volume === null ? '–' : cubic(i.volume)),
     h('td', {}, priceCell(i)), h('td', {}, isk(i.worth)))))));
 
@@ -2016,7 +2130,7 @@ function buildBreakdown(d, whose) {
     invention: ['Invention', d.blueprint.unknown ? 'Not included: a datacore or relic has no Jita price' : isk(d.blueprint.perRun * d.runs)],
   }[d.blueprint.source];
   const count = d.blueprints.reduce((sum, b) => sum + b.count, 0);
-  const copies = d.copies && copyList(d.productId, d.copies);
+  const copies = d.copies && wishable(copyList(d.productId, d.copies), { typeId: d.blueprintId, name: 'this blueprint' });
   // Contracts only matter when NPCs don't sell this blueprint. What they sell for Tech II is only the one to invent from.
   if (copies && d.buyBlueprint && !d.buyBlueprint.invent) copies.hidden = true;
   return h('div', { class: 'breakdown' },
@@ -2036,9 +2150,9 @@ function buildBreakdown(d, whose) {
     ]),
     count > 0 && fold(`blueprints/${d.productId}`, h('span', {}, `Blueprints (${whole.format(count)})`), 'You own it', blueprintList(d.blueprints, d.name)),
     !count && h('p', { class: 'advice' }, queueButton({ blueprintId: d.blueprintId }, d.name), h('span', { class: 'quiet small' }, ' Getting the blueprint becomes the first step.')),
-    d.buyBlueprint?.invent && h('p', { class: 'advice' }, h('strong', {}, 'Recommended: '),
-      `buy the original ${d.buyBlueprint.name} (Tech I). You can copy it and invent this item’s blueprint as often as you like.`),
-    d.buyBlueprint && whereToBuy(d.productId, d.buyBlueprint, () => { if (copies) copies.hidden = false; }),
+    d.buyBlueprint?.invent && wishable(h('p', { class: 'advice' }, h('strong', {}, 'Recommended: '),
+      `buy the original ${d.buyBlueprint.name} (Tech I). You can copy it and invent this item’s blueprint as often as you like.`), d.buyBlueprint),
+    d.buyBlueprint && wishable(whereToBuy(d.productId, d.buyBlueprint, () => { if (copies) copies.hidden = false; }), d.buyBlueprint),
     copies,
     sumList([
       ['Total', isk(d.total), true],
@@ -2114,14 +2228,14 @@ function blueprintList(prints, name) {
   return h('div', { class: 'scroll blueprints' }, h('table', {},
     h('thead', {}, h('tr', {}, ['Location', 'Owner', 'Blueprint', 'ME', 'TE', 'Build Queue'].map((t, i) =>
       h('th', { scope: 'col', class: i !== 3 && i !== 4 && 'text' }, t)))),
-    h('tbody', {}, prints.map((b) => h('tr', {},
+    h('tbody', {}, prints.map((b) => wishable(h('tr', {},
       h('td', { class: 'where' }, b.place, b.container &&
         h('small', { title: b.container.type }, `in ${b.container.name ?? b.container.type}`)),
       h('td', { class: 'text owner' }, ownerName(owners, b.owner)),
       h('td', { class: 'text' }, b.original
         ? b.count > 1 ? `${whole.format(b.count)} originals` : 'Original'
         : `${b.count > 1 ? `${whole.format(b.count)} copies` : 'Copy'}, ${whole.format(b.runs)} run${b.runs > 1 ? 's' : ''}`),
-      h('td', {}, b.me), h('td', {}, b.te), h('td', { class: 'text' }, queueCell(b, name)))))));
+      h('td', {}, b.me), h('td', {}, b.te), h('td', { class: 'text' }, queueCell(b, name))), { typeId: b.typeId, name: 'this blueprint' })))));
 }
 
 /** How the Jita price moved over a few periods, for next to the item's name. */
@@ -2145,10 +2259,11 @@ async function showItem(typeId, asked) {
   setTitle(d.name, `${d.name} · ${ITEM_TAB}`);
   const job = d.kind && `${d.kind === 'reaction' ? 'Reaction' : `ME ${d.me}`}, ${d.runs} run${d.runs > 1 ? 's' : ''}, makes ${whole.format(d.units)}`;
   fill(main, backLink(),
-    h('div', { class: 'heading' }, icon(typeId),
+    wishable(h('div', { class: 'heading' }, icon(typeId),
       h('div', {}, h('div', { class: 'name' }, h('h1', {}, d.name),
         h('div', { class: 'moves' }, h('span', {}, 'Jita'), priceMoves(d.changes))), h('p', { class: 'quiet small' }, job ?? 'Can’t be built')),
       d.onMarket && h('div', { class: 'in-game' }, traderSelect(), marketButton(typeId, d.name, 'Open market in game'))),
+    { typeId: Number(typeId), name: d.name }, d.kind && !d.blueprints.length && { typeId: d.blueprintId, name: 'its blueprint' }),
     d.kind ? buildBreakdown(d, whose) : sumList([
       d.estimate ? ['Average price across EVE (none for sale in Jita)', isk(d.jita)] : ['Jita sell price', isk(d.sell)],
       ['Jita buy price', isk(d.buy)],

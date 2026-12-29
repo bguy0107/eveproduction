@@ -119,6 +119,10 @@ CREATE TABLE IF NOT EXISTS build_queue (
   choices TEXT NOT NULL DEFAULT '{}', done TEXT NOT NULL DEFAULT '[]', added_at INTEGER NOT NULL,
   location TEXT, shipping REAL NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS build_queue_user ON build_queue (user_id);
+-- What people want to buy, items and blueprints alike
+CREATE TABLE IF NOT EXISTS wish_list (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, type_id INTEGER NOT NULL, quantity INTEGER NOT NULL,
+  added_at INTEGER NOT NULL, PRIMARY KEY (user_id, type_id));
 
 -- Their contracts, as EVE describes them. The items and bids belong to the contract, whoever it was read for.
 CREATE TABLE IF NOT EXISTS contracts (

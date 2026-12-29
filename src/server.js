@@ -20,6 +20,7 @@ import { characterFees } from './fees.js';
 import { marginRows } from './margins.js';
 import { inventionJobs } from './invention.js';
 import { addToQueue, changeJob, createStock, planQueue, QueueError, queuedJobs, removeJob, shoppingList, unfinishedJobs } from './queue.js';
+import { addWish, changeWish, removeWish, WishError, wishes, wishRows } from './wishlist.js';
 import { JOBS, jobRows, jobWaits } from './jobs.js';
 import { contractDetails, contractRows, CONTRACTS, openContracts } from './contracts.js';
 import { comparedOrders, itemsBuying, orderCounts, orderOpened, orderRows, ORDERS } from './orders.js';
@@ -257,6 +258,9 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
       jobsVersion: readsVersion(db, JOBS, visibleOwners(req.user.id)),
       queuedJobs: unfinishedJobs(db, req.user.id),
       queueVersion: sha256(JSON.stringify([getMeta(db, 'prices_at'), queuedJobs(db, req.user.id), readsVersion(db, JOBS, visible),
+        ...accounts.userCharacters(req.user.id).map((c) => c.synced_at), ...corporations.map((c) => c.synced_at)])),
+      wishes: wishes(db, req.user.id).length,
+      wishlistVersion: sha256(JSON.stringify([getMeta(db, 'prices_at'), wishes(db, req.user.id),
         ...accounts.userCharacters(req.user.id).map((c) => c.synced_at), ...corporations.map((c) => c.synced_at)])),
       openContracts: openContracts(db, visibleOwners(req.user.id), Date.now()),
       contractsIn: schedule.msUntil(CONTRACT_JOB),
@@ -534,6 +538,32 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     res.json({ ok: true });
   });
 
+  // ---- Wish List ----
+
+  /** Runs a change to the Wish List, and passes on why it can't be made. */
+  const changeWishes = (change) => {
+    try { return change(); } catch (err) { throw err instanceof WishError ? new HttpError(400, err.message) : err; }
+  };
+
+  api.get('/wishlist', (req, res) => {
+    const { data, prices, holdings, calculator } = context(req);
+    res.json({ rows: wishRows(data, calculator, prices.averages, holdings, wishes(db, req.user.id)) });
+  });
+
+  api.post('/wishlist', (req, res) => {
+    res.json(changeWishes(() => addWish(db, staticData(), req.user.id, req.body?.typeId, Date.now())));
+  });
+
+  api.put('/wishlist/:typeId', (req, res) => {
+    changeWishes(() => changeWish(db, req.user.id, Number(req.params.typeId), req.body?.quantity));
+    res.json({ ok: true });
+  });
+
+  api.delete('/wishlist/:typeId', (req, res) => {
+    removeWish(db, req.user.id, Number(req.params.typeId));
+    res.json({ ok: true });
+  });
+
   api.get('/items/:typeId', (req, res) => {
     const { data, prices, holdings, calculator } = context(req);
     const typeId = Number(req.params.typeId);
@@ -556,7 +586,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
       facility: calculator.facilities[result.kind],
       materialVolume: volumes.includes(null) ? null : result.materials.reduce((sum, m, i) => sum + m.quantity * volumes[i], 0),
       blueprints: placedPrints(req, data, holdings.blueprints, typeId),
-      buyBlueprint: toBuy && { name: name(toBuy.typeId), invent: toBuy.invent },
+      buyBlueprint: toBuy && { typeId: toBuy.typeId, name: name(toBuy.typeId), invent: toBuy.invent },
       copies: blueprintCopies(data, recipe.blueprintId, mine),
       materials: result.materials.map((m) => ({ ...m, name: name(m.typeId), held: stock.get(m.typeId) ?? 0 })),
     });

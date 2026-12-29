@@ -202,6 +202,11 @@ form.panel .fields { margin-top: 1rem; }
 .heading > img + div { flex: 1 1 12rem; }
 .in-game { display: flex; flex-wrap: wrap; gap: .6rem; margin-left: auto; }
 td button.small { padding: .15rem .6rem; }
+td .units { width: 8rem; padding: .2rem .5rem; text-align: right; }
+.wish-total { margin-bottom: .75rem; }
+.item-menu { position: fixed; inset: auto; margin: 0; padding: .3rem; min-width: 12rem; max-width: min(26rem, calc(100vw - 16px)); color: var(--text); background: var(--panel); border: 1px solid var(--quiet); border-radius: 8px; box-shadow: 0 6px 20px rgb(0 0 0 / .3); }
+.item-menu > * { display: block; width: 100%; padding: .45rem .7rem; border: 0; border-radius: 5px; background: none; color: inherit; font: inherit; text-align: left; text-decoration: none; }
+.item-menu > :is(:hover, :focus) { background: color-mix(in srgb, var(--accent) 16%, transparent); outline-offset: -2px; }
 .toast { position: fixed; inset: auto auto 1.5rem 50%; translate: -50%; margin: 0; padding: .7rem 1.1rem; width: max-content; max-width: min(36rem, calc(100vw - 2rem)); color: var(--text); background: var(--panel); border: 1px solid var(--accent); border-radius: 8px; }
 /* The triangle is drawn inside, so it doesn't cut off the outline that shows the focus. */
 .sign { display: inline-block; width: 1.4rem; height: 1.25rem; vertical-align: middle; }
