@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { openDb } from '../src/db.js';
 import { saveHistory, toDate, toDay } from '../src/history.js';
 import { dropOldJitaDays, importJitaDays, jitaChanges, jitaItem, missingJitaDays, parseOrders, saveJitaDays } from '../src/jita-history.js';
-import { createSalesTracker, saveSales } from '../src/jita-sales.js';
+import { createSalesTracker, loadReading, saveSales } from '../src/jita-sales.js';
 
 const NOW = Date.parse('2026-12-27T12:00:00Z');
 const END = toDay('2026-12-26');
@@ -98,6 +98,38 @@ test('a list with many orders left out, a failed reading and a long gap are not 
   read(HALF_HOUR, [], false);
   assert.equal(read(2 * HALF_HOUR, [order(1, 90), ...others]).sold.get(1).low, 10);
   assert.equal(read(10 * HALF_HOUR, [order(1, 50), ...others]), null);
+});
+
+test('after a restart the estimate goes on from the reading before it', () => {
+  const db = openDb(':memory:');
+  let tracker;
+  const restart = () => { tracker = createSalesTracker({ last: loadReading(db) }); };
+  const read = (minutes, orders) => {
+    const r = tracker.start(NOW + minutes * 60_000);
+    r.add(orders);
+    const found = r.finish();
+    saveSales(db, found, tracker.last());
+    return found && { ...found.sold.get(1) };
+  };
+  const big = 7_300_000_001; // order ids don't fit in 32 bits
+  restart();
+  assert.equal(read(0, [order(big, 100), order(2, 40), ...others]), null);
+  restart();
+  assert.deepEqual(read(30, [order(big, 70), ...others]), { low: 30, high: 30 });
+  assert.deepEqual(loadReading(db), tracker.last());
+  // Restarted at once: EVE still sends the same list, which doesn't confirm that order 2 is gone
+  restart();
+  assert.deepEqual(read(32, [order(big, 70), ...others]), {});
+  restart();
+  assert.deepEqual(read(62, [order(big, 70), ...others]), { low: 0, high: 40 });
+  assert.equal(db.prepare('SELECT SUM(minutes) AS m FROM jita_sales_days').get().m, 62);
+  // Off for too long
+  restart();
+  assert.equal(read(62 + 121, [order(big, 10), ...others]), null);
+  assert.equal(db.prepare('SELECT SUM(minutes) AS m FROM jita_sales_days').get().m, 62);
+  // Part of the list was left out, so nothing may be compared with it
+  read(190, others.slice(0, 20));
+  assert.equal(loadReading(db), null);
 });
 
 test('estimates are kept below what the whole region sold, and only full days show', () => {

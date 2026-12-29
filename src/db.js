@@ -50,6 +50,8 @@ CREATE TABLE IF NOT EXISTS jita_files (day INTEGER PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS jita_sales (
   type_id INTEGER, day INTEGER, low INTEGER NOT NULL, high INTEGER NOT NULL, PRIMARY KEY (type_id, day)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS jita_sales_days (day INTEGER PRIMARY KEY, minutes REAL NOT NULL);
+-- The Jita orders as last read, packed, so the estimate goes on where it was after a restart. Only ever one row.
+CREATE TABLE IF NOT EXISTS jita_reading (id INTEGER PRIMARY KEY CHECK (id = 1), at INTEGER NOT NULL, orders BLOB NOT NULL);
 
 -- People
 CREATE TABLE IF NOT EXISTS users (

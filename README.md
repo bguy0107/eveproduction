@@ -441,7 +441,7 @@ Everything else catches up by itself:
 
 | Data | After the app was off |
 | --- | --- |
-| Jita units sold (estimate) | **Lost for good** for the time it was off |
+| Jita units sold (estimate) | **Lost for good** if it was off for [more than about 2 hours](#why-the-server-has-to-keep-running) |
 | Jita sell and buy prices | Filled in from EVE Ref, up to 93 days back |
 | The Forge's sales and prices | Filled in from EVE and EVE Ref |
 | Current prices, assets, jobs, contracts and market orders | Read again when it starts |
@@ -457,11 +457,12 @@ So run it on a machine that stays on, such as a VPS, rather than a computer that
   it started before about 03:30 EVE time. Longer periods say how many days they are based on, and get more reliable as days
   build up.
 
-**What a restart costs.** The first reading after a start only gives the next one something to compare with. So each
-restart or update loses the time since the last refresh, up to 30 minutes, plus however long the app was off. One update a day
-is no problem, but several hours of downtime can cost the whole day. If EVE can't be reached for more than 2 hours, that time
-is lost too. Raising `MARKET_REFRESH_MINUTES` makes each restart cost more, and misses more orders that sell out between
-two refreshes.
+**What a restart costs.** Nothing, if the app is back within 2 hours of its last price refresh, as with a normal update.
+It saves the Jita orders at every refresh, and compares the first ones it reads after the restart with those. Only orders
+placed and sold out while it was off are missed. After a longer gap, too much happened unseen, so that time isn't counted,
+and more than 4 hours of it can cost the whole day. The same goes for when EVE can't be reached.
+
+Updating from a version that didn't save the orders yet costs up to 30 minutes, once.
 
 **Moving to another server.** The estimates only exist in the app's database, so take a [backup](#update-and-back-up) along.
 Starting fresh on the new server starts them from nothing.

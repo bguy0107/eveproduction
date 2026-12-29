@@ -21,7 +21,7 @@ import { createBlueprintOffers, updateBlueprintSales } from './blueprint-sales.j
 import { namePlaces } from './blueprint-copies.js';
 import { createArchiveReader, createHistory, importArchives, tradedTypes, typesToFollow } from './history.js';
 import { dropOldJitaDays, importJitaDays, JITA_DAYS } from './jita-history.js';
-import { createSalesTracker, saveSales } from './jita-sales.js';
+import { createSalesTracker, loadReading, saveSales } from './jita-sales.js';
 import { seedDemoAccount, seedSampleMarket } from './demo.js';
 
 const demo = process.argv.includes('--demo');
@@ -68,8 +68,8 @@ const refreshHistory = async () => {
   const count = await history.refresh(typesToFollow(db, staticData));
   if (count) console.log(`Market history updated for ${count} items.`);
 };
-// Orders are compared with the reading before, so that one may be a little over two refreshes old.
-const sales = createSalesTracker({ maxGapMs: Math.max(2 * 3600_000, 2.5 * config.marketRefreshMs) });
+// Orders are compared with the reading before, also when that was before a restart. It may be a little over two refreshes old.
+const sales = createSalesTracker({ maxGapMs: Math.max(2 * 3600_000, 2.5 * config.marketRefreshMs), last: loadReading(db) });
 const refreshPrices = async () => {
   const reading = sales.start();
   const load = progress.start('prices');
@@ -77,8 +77,7 @@ const refreshPrices = async () => {
   let read = 0;
   try {
     const count = await updateJitaPrices(db, esi, (pages) => load.step(pages - ++read), reading.add);
-    const sold = reading.finish();
-    if (sold) saveSales(db, sold);
+    saveSales(db, reading.finish(), sales.last());
     progress.took('prices', Date.now() - startedAt);
     console.log(`Jita prices updated for ${count} items.`);
   } finally {

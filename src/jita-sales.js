@@ -7,6 +7,8 @@ const DAY_MINUTES = 24 * 60;
 const MAX_GAP_MS = 2 * 3600_000;
 // So many orders never vanish at once. It means that EVE left out part of the list.
 const MAX_VANISHED = 0.1;
+// EVE renews its list every 5 minutes. A reading sooner than that, as after a restart, can be the same list again.
+const SAME_LIST_MS = 5 * 60_000;
 // Days watched for less than this are left out. Most of them are the day of a start or an update.
 const MIN_WATCHED = 20 * 60;
 
@@ -18,10 +20,10 @@ const MIN_WATCHED = 20 * 60;
  * or was cancelled, and there is no telling which. So `low` counts only the first kind and `high` counts both. Orders
  * placed and sold out between two readings are never seen.
  *
- * The last reading is kept in memory. After a restart, the first reading only gives the next one something to compare to.
+ * `last` is the reading to go on from after a restart, see loadReading.
  */
-export function createSalesTracker({ maxGapMs = MAX_GAP_MS } = {}) {
-  let last = null; // { at, orders: order id -> { typeId, left, endsAt, missing } }
+export function createSalesTracker({ maxGapMs = MAX_GAP_MS, last = null } = {}) {
+  // last: { at, orders: order id -> { typeId, left, endsAt, missing } }
 
   /** Begins a reading. One that fails halfway is simply never finished, and the next compares with the one before it. */
   function start(at = Date.now()) {
@@ -52,7 +54,8 @@ export function createSalesTracker({ maxGapMs = MAX_GAP_MS } = {}) {
         for (const [id, order] of before.orders) {
           if (orders.has(id) || order.endsAt <= at) continue;
           // Orders can slip between two pages while EVE updates the list, so one only counts as gone the second time.
-          if (order.missing) count(order.typeId, 0, order.left);
+          if (order.missing && at - before.at < SAME_LIST_MS) orders.set(id, order);
+          else if (order.missing) count(order.typeId, 0, order.left);
           else {
             vanished++;
             orders.set(id, { ...order, missing: true });
@@ -67,19 +70,69 @@ export function createSalesTracker({ maxGapMs = MAX_GAP_MS } = {}) {
     };
   }
 
-  return { start };
+  return { start, last: () => last };
 }
 
-/** Adds what one reading found to the day it belongs to. */
-export function saveSales(db, { from, to, sold }) {
-  const day = Math.floor((from + to) / 2 / DAY_MS);
-  transaction(db, () => {
-    const add = db.prepare(`INSERT INTO jita_sales VALUES (?, ?, ?, ?) ON CONFLICT (type_id, day) DO UPDATE SET
-      low = low + excluded.low, high = high + excluded.high`);
-    for (const [typeId, { low, high }] of sold) add.run(typeId, day, low, high);
-    db.prepare(`INSERT INTO jita_sales_days VALUES (?, ?) ON CONFLICT (day) DO UPDATE SET minutes = minutes + excluded.minutes`)
-      .run(day, (to - from) / 60_000);
+// How the orders of a reading are stored: a column of each of these after the other. Times are in seconds.
+const COLUMNS = [
+  [Float64Array, (id) => id], [Uint32Array, (id, o) => o.typeId], [Uint32Array, (id, o) => o.left],
+  [Uint32Array, (id, o) => o.endsAt / 1000], [Uint8Array, (id, o) => Number(o.missing)],
+];
+const ORDER_BYTES = COLUMNS.reduce((sum, [type]) => sum + type.BYTES_PER_ELEMENT, 0);
+
+function packOrders(orders) {
+  const bytes = new Uint8Array(orders.size * ORDER_BYTES);
+  let offset = 0;
+  for (const [type, value] of COLUMNS) {
+    const column = new type(bytes.buffer, offset, orders.size);
+    let i = 0;
+    for (const [id, order] of orders) column[i++] = value(id, order);
+    offset += column.byteLength;
+  }
+  return bytes;
+}
+
+function unpackOrders(stored) {
+  const bytes = new Uint8Array(stored); // a copy that starts at 0, which the wider columns need
+  const count = bytes.length / ORDER_BYTES;
+  let offset = 0;
+  const [ids, types, left, ends, missing] = COLUMNS.map(([type]) => {
+    const column = new type(bytes.buffer, offset, count);
+    offset += column.byteLength;
+    return column;
   });
+  const orders = new Map();
+  for (let i = 0; i < count; i++) {
+    orders.set(ids[i], { typeId: types[i], left: left[i], endsAt: ends[i] * 1000, missing: missing[i] === 1 });
+  }
+  return orders;
+}
+
+/** The reading saved last, for a tracker to go on from. Null when there is none, or none that can be used. */
+export function loadReading(db) {
+  const saved = db.prepare('SELECT at, orders FROM jita_reading').get();
+  return saved && saved.orders.length % ORDER_BYTES === 0 ? { at: saved.at, orders: unpackOrders(saved.orders) } : null;
+}
+
+/**
+ * Adds what one reading found to the day it belongs to, and keeps the reading itself for after a restart. Both are saved
+ * at once: sales without the reading they came from would be counted again.
+ */
+export function saveSales(db, found, last = null) {
+  transaction(db, () => {
+    if (found) addSales(db, found);
+    db.exec('DELETE FROM jita_reading');
+    if (last) db.prepare('INSERT INTO jita_reading VALUES (1, ?, ?)').run(last.at, packOrders(last.orders));
+  });
+}
+
+function addSales(db, { from, to, sold }) {
+  const day = Math.floor((from + to) / 2 / DAY_MS);
+  const add = db.prepare(`INSERT INTO jita_sales VALUES (?, ?, ?, ?) ON CONFLICT (type_id, day) DO UPDATE SET
+    low = low + excluded.low, high = high + excluded.high`);
+  for (const [typeId, { low, high }] of sold) add.run(typeId, day, low, high);
+  db.prepare(`INSERT INTO jita_sales_days VALUES (?, ?) ON CONFLICT (day) DO UPDATE SET minutes = minutes + excluded.minutes`)
+    .run(day, (to - from) / 60_000);
 }
 
 /**
