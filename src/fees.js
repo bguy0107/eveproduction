@@ -19,10 +19,11 @@ export const tradingFees = ({ accounting, brokerRelations, state, navy }) => ({
   brokerFee: round(3 - 0.3 * brokerRelations - 0.03 * (state ?? 0) - 0.02 * (navy ?? 0)),
 });
 
-/** Keeps the levels that count now. Without a subscription those can be lower than the trained ones. */
-export function saveTradeSkills(db, characterId, skills) {
+/** Keeps the levels that count now. Without a subscription those can be lower than the trained ones. The rest is for invention. */
+export function saveSkills(db, characterId, skills) {
   const level = (id) => skills.find((s) => s.skill_id === id)?.active_skill_level ?? 0;
-  db.prepare('UPDATE characters SET accounting = ?, broker_relations = ? WHERE id = ?').run(level(ACCOUNTING), level(BROKER_RELATIONS), characterId);
+  db.prepare('UPDATE characters SET accounting = ?, broker_relations = ?, skill_levels = ? WHERE id = ?').run(level(ACCOUNTING), level(BROKER_RELATIONS),
+    JSON.stringify(Object.fromEntries(skills.map((s) => [s.skill_id, s.active_skill_level]))), characterId);
 }
 
 /** EVE leaves out everyone a character has no standing with, which is the same as 0. */

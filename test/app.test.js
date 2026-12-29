@@ -378,6 +378,21 @@ test('Recommended Jobs only counts the blueprints of whoever is picked', async (
   assert.equal((await pilot.send('/api/invention?owner=char:999')).status, 403);
 });
 
+test('inventing counts with the skills of the character someone trades with', async (t) => {
+  const { db, browser } = await startApp(t);
+  const pilot = browser();
+  await pilot.signIn('1-old');
+  assert.equal((await pilot.get('/invention')).inventor, null); // this login can't read skills
+  await pilot.signIn('1-basic');
+  assert.equal(JSON.parse(db.prepare('SELECT skill_levels AS levels FROM characters WHERE id = 1').get().levels)[16622], 5);
+  assert.equal((await pilot.get('/invention')).inventor, 'Director');
+  const before = (await pilot.get('/me')).fees.skillsVersion;
+  db.exec("UPDATE characters SET skill_levels = '{}' WHERE id = 1");
+  assert.notEqual((await pilot.get('/me')).fees.skillsVersion, before);
+  await pilot.send('/api/settings', { method: 'PUT', body: JSON.stringify({ characterInvention: false }) });
+  assert.equal((await pilot.get('/invention')).inventor, null);
+});
+
 test('the Margin Finder warns when building costs less than the highest buy order', async (t) => {
   const { db, browser } = await startApp(t);
   const pilot = browser();

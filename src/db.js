@@ -69,7 +69,9 @@ CREATE TABLE IF NOT EXISTS characters (
   -- How many market orders their skills allow. Empty until EVE has been asked.
   order_limit INTEGER,
   -- What their trading fees come from: two skill levels, and standings with the Caldari State and the Caldari Navy
-  accounting INTEGER, broker_relations INTEGER, state_standing REAL, navy_standing REAL);
+  accounting INTEGER, broker_relations INTEGER, state_standing REAL, navy_standing REAL,
+  -- The active level of every skill, as JSON: { type: level }. Empty until EVE has been asked.
+  skill_levels TEXT);
 CREATE TABLE IF NOT EXISTS corporations (
   id INTEGER PRIMARY KEY, name TEXT NOT NULL,
   synced_at INTEGER, sync_after INTEGER DEFAULT 0, sync_error TEXT);
@@ -199,7 +201,7 @@ export function openDb(file) {
     ['characters', 'order_limit', 'INTEGER'],
     ['characters', 'accounting', 'INTEGER'], ['characters', 'broker_relations', 'INTEGER'],
     ['build_queue', 'location', 'TEXT'], ['build_queue', 'shipping', 'REAL NOT NULL DEFAULT 0'],
-    ['characters', 'state_standing', 'REAL'], ['characters', 'navy_standing', 'REAL']];
+    ['characters', 'skill_levels', 'TEXT'], ['characters', 'state_standing', 'REAL'], ['characters', 'navy_standing', 'REAL']];
   for (const [table, column, type] of added) {
     const columns = db.prepare('SELECT name FROM pragma_table_info(?)').all(table).map((c) => c.name);
     if (columns.includes(column)) continue;

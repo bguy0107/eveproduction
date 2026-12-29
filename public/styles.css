@@ -96,6 +96,7 @@ th:first-child, td:first-child, .text { text-align: left; }
 td small { display: block; color: var(--quiet); }
 .place, .place small { max-width: 11rem; overflow: hidden; text-overflow: ellipsis; }
 .more-places { cursor: help; }
+td .lacking { color: var(--warn); }
 .decryptor { max-width: 7.5rem; white-space: normal; }
 .tight :is(th, td) { padding-inline: .6rem; }
 .print-name { max-width: 11rem; overflow: hidden; text-overflow: ellipsis; }

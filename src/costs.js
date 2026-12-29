@@ -34,7 +34,8 @@ export const DEFAULT_SETTINGS = {
   reactionRig: 'none',
   reactionTax: 0.25,
   includeInvention: true,
-  inventionSkill: 4,          // level of the three skills an invention uses
+  characterInvention: true,   // use a character's real skills for the chance of an invention, once those are known
+  inventionSkill: 4,          // else the level of every skill it uses
   characterFees: true,        // work out both fees below from a character's skills and standings, once those are known
   salesTax: 3.375,            // percent, Accounting V
   brokerFee: 1.5,             // percent, Broker Relations V
@@ -89,7 +90,7 @@ function rigMultiplier(system, kind) {
  * @param market   { prices: Map(type -> {sell, buy}), adjusted: Map, averages: Map, indices: Map('system:activity' -> n),
  *                   unsold: Set(blueprint types nobody sells),
  *                   copies: Map(blueprint type -> { perRun, me }), the cheapest copy in public contracts }
- * @param settings from readSettings()
+ * @param settings from readSettings(). skillLevels: { type: level } of the character who invents, or left out to use inventionSkill
  * @param owned    Map(blueprint type -> { me, te, original, runs }), the blueprints to assume
  */
 export function createCalculator(data, market, settings, owned = new Map()) {
@@ -118,6 +119,11 @@ export function createCalculator(data, market, settings, owned = new Map()) {
     index(facility, activity) * facility.fee + facility.tax + SCC_SURCHARGE;
 
   const price = (typeId, side) => market.prices.get(typeId)?.[side] ?? null;
+  /** What a material costs. Buying it with an own order takes the broker fee too. */
+  const materialPrice = (typeId) => {
+    const each = price(typeId, settings.materialPrice);
+    return each === null || settings.materialPrice === 'sell' ? each : each * (1 + settings.brokerFee / 100);
+  };
   const itemValue = (recipe) =>
     recipe.materials.reduce((sum, m) => sum + m.quantity * (market.adjusted.get(m.typeID) ?? 0), 0);
 
@@ -135,17 +141,19 @@ export function createCalculator(data, market, settings, owned = new Map()) {
   function invention(blueprintId, from = null, decryptor = null) {
     const recipe = data.recipes.get(blueprintId);
     const facility = facilities.manufacturing;
-    const skill = 1 + settings.inventionSkill / 40 + (2 * settings.inventionSkill) / 30;
     let best = null;
     for (const option of data.inventions.get(blueprintId) ?? []) {
       if (from && option.sourceId !== from) continue;
+      const levels = settings.skillLevels;
+      const skills = option.skills?.map((s) => ({ ...s, has: levels ? levels[s.id] ?? 0 : settings.inventionSkill }));
+      const skill = 1 + (skills ? skills.reduce((sum, s) => sum + s.has * s.perLevel, 0) : settings.inventionSkill * (1 / 40 + 2 / 30));
       const chance = Math.min(1, option.probability * skill * (decryptor?.chance ?? 1));
       const runs = option.runs + (decryptor?.runs ?? 0);
       if (!chance) continue;
       let attempt = itemValue(recipe) * SCIENCE_JOB_SHARE * feeRate(facility, 'invention');
       let known = true;
       const buy = (typeId, quantity) => {
-        const each = price(typeId, settings.materialPrice);
+        const each = materialPrice(typeId);
         if (each === null) known = false;
         else attempt += each * quantity;
       };
@@ -160,7 +168,9 @@ export function createCalculator(data, market, settings, owned = new Map()) {
       if (!known) continue;
       const perCopy = attempt / chance;
       if (!best || perCopy / runs < best.perCopy / best.runs) {
-        best = { perCopy, runs, chance, sourceId: option.sourceId };
+        best = { perCopy, runs, chance, sourceId: option.sourceId,
+          // Only known for a real character
+          skills: levels && skills ? skills.map(({ name, level, has }) => ({ name, has, missing: has < level })) : null };
       }
     }
     return best;
@@ -214,7 +224,7 @@ export function createCalculator(data, market, settings, owned = new Map()) {
   const unitCosts = new Map();
   const inProgress = new Set();
   function materialCost(typeId) {
-    const buying = price(typeId, settings.materialPrice);
+    const buying = materialPrice(typeId);
     const recipe = settings.buildComponents ? data.recipeByProduct.get(typeId) : null;
     if (!recipe || inProgress.has(typeId)) return { each: buying, build: false };
     const known = unitCosts.get(typeId);
@@ -314,7 +324,7 @@ export function createCalculator(data, market, settings, owned = new Map()) {
   return {
     jitaPrice,
     /** What one unit costs to buy, the way the person chose to buy materials. */
-    materialPrice: (typeId) => price(typeId, settings.materialPrice),
+    materialPrice,
     profitAt,
     evaluate(recipe) {
       if (!memo.has(recipe.blueprintId)) memo.set(recipe.blueprintId, evaluate(recipe));

@@ -96,3 +96,21 @@ test('a decryptor never makes the chance more than certain', () => {
   const [row] = inventionJobs(source, createCalculator(source, prices, s), s, [print(RIFTER_BP, -1)], { traded: new Map(), usualPrices: new Map() });
   assert.ok(row.ways.every((w) => w.chance === 1));
 });
+
+test('the chance follows the real skills of a character, and construction skills only have to be there', () => {
+  const [option] = data.inventions.get(WOLF_BP);
+  const skills = [{ id: 1, name: 'Minmatar Encryption Methods', level: 1, perLevel: 1 / 40 }, { id: 2, name: 'Mechanical Engineering', level: 1, perLevel: 1 / 30 },
+    { id: 3, name: 'Minmatar Starship Engineering', level: 1, perLevel: 1 / 30 }, { id: 4, name: 'Capital Ship Construction', level: 1, perLevel: 0 }];
+  const source = { ...data, inventions: new Map([[WOLF_BP, [{ ...option, skills }]]]) };
+  const invent = (skillLevels) => {
+    const s = { ...readSettings({ inventionSkill: 2 }), skillLevels };
+    return inventionJobs(source, createCalculator(source, market, s), s, [print(RIFTER_BP, -1)], { traded: new Map(), usualPrices: new Map() })[0];
+  };
+  const real = invent({ 1: 5, 2: 3, 3: 1 });
+  near(real.chance, 0.3 * (1 + 5 / 40 + 4 / 30));
+  assert.deepEqual(real.skills.map((x) => [x.has, x.missing]), [[5, false], [3, false], [1, false], [0, true]]);
+  const assumed = invent(undefined);
+  near(assumed.chance, 0.3 * (1 + 2 / 40 + 4 / 30));
+  assert.equal(assumed.skills, null);
+  assert.ok(real.copyCost < assumed.copyCost);
+});

@@ -187,12 +187,13 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
       ?? characters.find((c) => config.demo || accounts.canOpenWindows(c)) ?? characters[0];
   }
 
-  /** Someone's settings with the fees of that character in them, unless they prefer to fill those in or its skills aren't known yet. */
+  /** Someone's settings with the fees and invention skills of that character in them, unless they prefer to fill those in or its skills aren't known yet. */
   function pricingOf(req, systems) {
     const settings = settingsOf(req.user, systems);
     const character = tradingCharacter(req);
     const fees = character && settings.characterFees ? characterFees(character) : null;
-    return fees?.known ? { ...settings, salesTax: fees.salesTax, brokerFee: fees.brokerFee } : settings;
+    return { ...settings, ...(fees?.known && { salesTax: fees.salesTax, brokerFee: fees.brokerFee }),
+      ...(settings.characterInvention && character?.skill_levels && { skillLevels: JSON.parse(character.skill_levels), inventor: character.name }) };
   }
 
   const corporationOwners = (userId) => accounts.visibleCorporations(userId).map((c) => `corp:${c.id}`);
@@ -243,11 +244,11 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     const compared = comparedOrders(db, visible, visible, Date.now());
     // Not every change in a market matters, only those in how these orders compare.
     const ordersVersion = sha256(JSON.stringify(compared.map((o) => [o.id, o.state, o.price, o.left, o.rival, o.ahead, o.smallFront, o.also])));
-    const { characterFees: fromCharacter, salesTax, brokerFee } = pricingOf(req, null);
+    const { characterFees: fromCharacter, salesTax, brokerFee, skillLevels = null } = pricingOf(req, null);
     res.json({
       now: Date.now(),
       // What counts on every page. The characters below say what theirs come from.
-      fees: { characterId: tradingCharacter(req)?.id ?? null, fromCharacter, salesTax, brokerFee },
+      fees: { characterId: tradingCharacter(req)?.id ?? null, fromCharacter, salesTax, brokerFee, skillsVersion: sha256(JSON.stringify(skillLevels)) },
       pagesVersion,
       demo: config.demo,
       sampleMarket: getMeta(db, 'sample_market') === '1',
@@ -348,7 +349,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     const { data, holdings, settings, calculator } = asked;
     const span = periodsFor(req, data, 30);
     await sendPacked(req, res, {
-      facilities: calculator.facilities, inventionSkill: settings.inventionSkill,
+      facilities: calculator.facilities, inventionSkill: settings.inventionSkill, inventor: settings.inventor ?? null,
       ...span,
       rows: inventionJobs(data, calculator, settings, holdings.blueprints, await salesFor(asked, span.period)),
     });

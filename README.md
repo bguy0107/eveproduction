@@ -181,10 +181,12 @@ Keep `.env` with the backup: the EVE logins in the database can only be read wit
 ## How costs are worked out
 
 - Materials: `max(runs, ceil(round(runs × base × (1 − ME) × structure and rig bonus, 2)))`, at the Jita price you chose.
-  Materials you already own count at that price too.
+  With your own buy orders, the broker fee is added. Materials you already own count at that price too.
 - Job fee: `EIV × (system cost index × (1 − structure bonus) + facility tax + 4% SCC surcharge)`, where EIV is
   the ME 0 materials at CCP's adjusted prices.
 - Tech II and III: datacores, relics, copying and invention fees, averaged over failed attempts.
+  The chance is `base × (1 + 2.5% × encryption skill + 3.33% × each science skill) × decryptor`, with the active skill levels of the character under
+  [**Trading as**](#trading-fees). Until its skills are known, or with "Use this character's invention skills" turned off in Settings, it uses the level there.
 - Blueprints: an item only counts as cheaper to build if you own its blueprint, or can buy or invent it.
   The app checks once a week that originals are really for sale. For blueprints that only come as copies, such as faction
   ones, the cost includes the cheapest copy in public contracts, per run. When there is none it says "Needs a blueprint", with the most
@@ -239,7 +241,7 @@ Under Invention in the menu. Each row is one job, for the characters and corpora
 - **Build**: a Tech II blueprint you have, one row for each ME. A copy counts as free, because what it took to invent is spent either way. What To Build
   counts what inventing a new one costs, unless you turned that off in Settings, so it shows a lower profit for the same item.
 - **Invent**: a Tech II blueprint you could invent from a Tech I original you have. The [cost](#how-costs-are-worked-out) includes datacores, copying and
-  invention fees, averaged over failed attempts, with the skill level from Settings and the best decryptor. It always counts, whatever Settings says about invention.
+  invention fees, averaged over failed attempts, with [your character's skills](#how-costs-are-worked-out) and the best decryptor. **Skill missing** means that this character can't start the job. It always counts, whatever Settings says about invention.
   Tech I blueprints you only have copies of aren't listed, and neither is Tech III, which is invented from relics.
 - **Decryptor** is the one that makes each item cheapest, counting its Jita price, chance, runs and ME, or none if that is cheaper. Point at it to compare all eight.
   One with more runs can earn more per job at a higher cost each. Only this page counts decryptors: everywhere else, invention is worked out without one.

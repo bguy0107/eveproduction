@@ -1113,7 +1113,8 @@ async function showInventionJobs() {
     { key: 'invention', label: 'Invention cost', help: 'What one successful copy costs on average, failed attempts included', value: (r) => r.job === 'build' ? 0 : r.copyCost,
       cell: (r) => r.job === 'build' ? h('span', { class: 'quiet', title: 'You already have this blueprint' }, 'None')
         : r.copyCost === null ? h('span', { class: 'quiet', title: 'A datacore has no Jita price right now' }, 'No datacore price')
-          : h('div', {}, isk(r.copyCost), h('small', {}, `${(r.chance * 100).toFixed(0)}% chance`)) },
+          : h('div', { title: r.skills?.map((s) => `${s.name}: ${s.missing ? `${s.has}, too low to start` : s.has}`).join('\n') }, isk(r.copyCost), h('small', {}, `${(r.chance * 100).toFixed(0)}% chance`),
+            r.skills?.some((s) => s.missing) && h('small', { class: 'lacking' }, 'Skill missing')) },
     { key: 'decryptor', label: 'Decryptor', help: 'The best one: it makes each item cheapest. Point at it to compare them all.', text: true, value: (r) => r.job === 'build' ? null : r.decryptor ?? 'None',
       cell: (r) => !r.ways?.length ? h('span', { class: 'quiet' }, '–')
         : withCard(h('div', { class: 'more-places decryptor', tabIndex: 0, 'aria-describedby': 'hover-card' }, r.decryptor ?? 'None', h('small', {}, `${plural(r.runs, 'run')} · ME ${r.me}`)), () => decryptorTable(r)) },
@@ -1153,7 +1154,8 @@ async function showInventionJobs() {
       traderSelect()),
     total, grid.box, archiveNote(data.archive),
     h('p', { class: 'quiet small' }, 'A Tech II copy you already have counts as free here, because what it took to invent is spent either way. What To Build counts what a new one costs, unless you turned that off in Settings, so its profits are lower. ',
-      `Inventing counts datacores, copying and job fees, with your invention skills at level ${data.inventionSkill}. It uses the decryptor that makes each item cheapest, or none if that is cheaper. Point at the decryptor to compare them all, because one with more runs can earn more per job.`),
+      `Inventing counts datacores, copying and job fees, with ${data.inventor ? `the skills of ${data.inventor}. Point at an invention cost to see them. ` : `every invention skill at level ${data.inventionSkill}, from your settings. `}`,
+      `It uses the decryptor that makes each item cheapest, or none if that is cheaper. Point at the decryptor to compare them all, because one with more runs can earn more per job.`),
     feesNote(), assumptions(data.facilities));
 }
 
@@ -2335,12 +2337,12 @@ async function showSettings() {
     } catch (err) { status.className = 'small bad'; status.textContent = err.message; }
   } },
   h('section', { class: 'panel' }, h('h2', {}, 'Jita prices'), h('div', { class: 'fields' },
-    choice('materialPrice', 'Buy materials from', [['sell', 'Sell orders (buy now)'], ['buy', 'Your own buy orders (wait)']], 'Materials you already own count at this price too.'),
+    choice('materialPrice', 'Buy materials from', [['sell', 'Sell orders (buy now)'], ['buy', 'Your own buy orders (wait)']], 'Materials you already own count at this price too. With your own buy orders, the broker fee is added.'),
     choice('productPrice', 'Sell what you build to', [['sell', 'Your own sell orders (wait)'], ['buy', 'Buy orders (sell now)']]))),
   h('section', { class: 'panel' }, h('h2', {}, 'Trading fees'), traderSelect(drawFees), feesOf, h('div', { class: 'fields' },
     check('characterFees', 'Use this character’s skills and standings', 'Turn this off to use the two fees here instead. They also count while the app doesn’t know the character’s skills.'),
     number('salesTax', 'Sales tax (%)', '3.375 with Accounting V'),
-    number('brokerFee', 'Broker fee (%)', 'Charged on your own sell orders, and on buy orders in the Margin Finder and on the Dashboard. 1.5 with Broker Relations V, before standings.'))),
+    number('brokerFee', 'Broker fee (%)', 'Charged on your own sell and buy orders. 1.5 with Broker Relations V, before standings.'))),
   h('section', { class: 'panel' }, h('h2', {}, 'Manufacturing'), h('div', { class: 'fields' },
     system('buildSystem', 'System'),
     choice('structure', 'Structure', [['station', 'NPC station'], ['raitaru', 'Raitaru'], ['azbel', 'Azbel'], ['sotiyo', 'Sotiyo']]),
@@ -2360,7 +2362,8 @@ async function showSettings() {
   h('section', { class: 'panel' }, h('h2', {}, 'Components and invention'), h('div', { class: 'fields' },
     check('buildComponents', 'Build components when it’s cheaper', 'Covers capital parts, Tech II components and reactions, all the way down.'),
     check('includeInvention', 'Include invention in Tech II and III costs', 'Averages in failed attempts, without decryptors.'),
-    number('inventionSkill', 'Invention skill level', 'Used for all three skills', 1))),
+    check('characterInvention', 'Use this character’s invention skills', 'The character you trade with. Turn this off to use the level here instead. It also counts while the app doesn’t know the character’s skills.'),
+    number('inventionSkill', 'Invention skill level', 'Used for every skill an invention needs', 1))),
   h('div', { class: 'actions' }, h('button', { class: 'primary' }, 'Save settings'), status), systems);
   fill(main, h('h1', {}, 'Settings'), h('p', { class: 'quiet' }, 'These are yours alone. Corpmates have their own.'), form);
 }

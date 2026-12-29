@@ -3,7 +3,7 @@ import { CHARACTER_ORDERS_SCOPE, CORPORATION_ORDERS_SCOPE, SKILLS_SCOPE, STANDIN
 import { isListed } from './inventory.js';
 import { FIRST_STRUCTURE_ID } from './names.js';
 import { createReader, noteRead } from './reads.js';
-import { saveStandings, saveTradeSkills } from './fees.js';
+import { saveStandings, saveSkills } from './fees.js';
 
 export const ORDERS = { table: 'order_reads', noun: 'market orders', role: 'Accountant, Trader or Director',
   characterScope: CHARACTER_ORDERS_SCOPE, corporationScope: CORPORATION_ORDERS_SCOPE };
@@ -147,7 +147,7 @@ export function createOrderSync({ db, esi, accounts, names, log = console.log })
     for (const row of rows) {
       await read(row, 'skills', SKILLS_SCOPE, ({ skills }) => {
         db.prepare('UPDATE characters SET order_limit = ? WHERE id = ?').run(orderLimit(skills), row.id);
-        saveTradeSkills(db, row.id, skills);
+        saveSkills(db, row.id, skills);
       });
       await read(row, 'standings', STANDINGS_SCOPE, (standings) => saveStandings(db, row.id, standings));
     }

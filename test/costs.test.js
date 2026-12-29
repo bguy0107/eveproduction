@@ -38,6 +38,14 @@ test('a Tech I ship costs its materials plus the job fee', () => {
   near(r.profit, 720_000 * (1 - 0.04875) - r.buildCost);
 });
 
+test('materials bought with own orders cost the broker fee too', () => {
+  const buy = (brokerFee) => evaluate(WOLF, { materialPrice: 'buy', brokerFee });
+  near(buy(2).materialTotal, buy(0).materialTotal * 1.02);
+  near(buy(2).materials.find((m) => m.typeId === PLATE).each, 38_000 * 1.02);
+  near(buy(2).blueprint.perCopy - buy(0).blueprint.perCopy, (2 * 88_000 + 2 * 71_000) * 0.02 / buy(0).blueprint.chance);
+  near(evaluate(WOLF, { brokerFee: 2 }).materialTotal, evaluate(WOLF, { brokerFee: 0 }).materialTotal);
+});
+
 test('structure bonus lowers the index part of the fee, not the taxes', () => {
   const npc = evaluate(RIFTER, { runs: 1 });
   const sotiyo = evaluate(RIFTER, { runs: 1, structure: 'sotiyo' });

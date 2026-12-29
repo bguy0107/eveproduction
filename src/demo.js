@@ -124,6 +124,8 @@ export function seedDemoAccount(db) {
     db.prepare('UPDATE characters SET synced_at = ?, order_limit = 45, accounting = 4, broker_relations = 4, state_standing = 3.1, navy_standing = 5.4').run(Date.now());
     db.prepare('UPDATE corporations SET synced_at = ?').run(Date.now());
     const place = db.prepare('INSERT OR REPLACE INTO locations VALUES (?, ?, ?)');
+    // Two encryption and some science skills, so some inventions lack one
+    db.prepare('UPDATE characters SET skill_levels = ?').run(JSON.stringify({ 21790: 4, 21791: 5, 23121: 3, 11453: 4, 11452: 4, 11450: 3, 11454: 4, 11445: 5, 11433: 4, 11442: 3, 11443: 4 }));
     place.run(JITA_4_4, 'Jita IV - Moon 4 - Caldari Navy Assembly Plant', Date.now());
     place.run(AMARR, 'Amarr VIII (Oris) - Emperor Family Academy', Date.now());
     place.run(FACTORY, 'Perimeter - Sample Factory', Date.now());

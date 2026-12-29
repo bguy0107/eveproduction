@@ -98,6 +98,15 @@ function storeItems(db, { types, groups, blueprints }) {
   });
 }
 
+/**
+ * The skills an invention needs, with how much each level adds to the chance. Construction skills are only needed to start
+ * it. Null when the static data doesn't say.
+ */
+const inventionSkills = (types, skills) => skills?.map(({ typeID: id, level }) => {
+  const { name = `Type ${id}`, group } = types.get(id) ?? {};
+  return { id, name, level, perLevel: name.endsWith('Encryption Methods') ? 1 / 40 : group === 'Science' ? 1 / 30 : 0 };
+}) ?? null;
+
 /** Loads the static data into memory, indexed for the cost calculator. */
 export function loadStaticData(db) {
   const types = new Map(db.prepare('SELECT * FROM types').all().map((t) => [t.id, {
@@ -137,7 +146,7 @@ export function loadStaticData(db) {
       const options = inventions.get(product.typeID) ?? [];
       options.push({
         sourceId: id, runs: product.quantity, probability: product.probability ?? 0,
-        materials: activities.invention.materials ?? [],
+        materials: activities.invention.materials ?? [], skills: inventionSkills(types, activities.invention.skills),
       });
       inventions.set(product.typeID, options);
     }
