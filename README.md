@@ -10,9 +10,14 @@ each item costs to build, and compares that with current Jita 4-4 prices.
 - **What To Build**: profit on every item in the game that can be built, how many runs your materials already cover for the
   blueprints you own, and whether it sells enough to be worth building. Compare prices and sales over 1 day
   to 3 years. Only time frames this server has the data for are listed, so longer ones turn up as its history grows.
+- **Market**: a part of the menu that folds, with Margin Finder and Market Orders. While it is folded, the count of Market Orders shows next to its name.
 - **Margin Finder**: every item with a buy and a sell order in Jita 4-4 that sells at least once a day, highest margin first, after
   broker fees and sales tax. It starts with margins from 30% to 100%, items that sold 10 or more a day over the last 7 days,
   and a profit of at least 10 million ISK per day. You can change all of these.
+- **Market Orders**: the open buy and sell orders of your characters and corporation, and whether each is the lowest sell or the
+  highest buy order at its station. The page starts on Jita 4-4, and
+  you can pick another station or all of them. The menu shows how many are undercut or outbid at any station,
+  without those that have a yellow sign.
 - **Invention**: a part of the menu that folds, for pages about invention. **Recommended Jobs** compares building from the Tech II
   blueprints you have with inventing from your Tech I originals, most profitable job first.
 - **Build Queue**: the jobs you plan to run. Add a blueprint from an item's page, or from **Blueprints** on the Assets page, and get every step it
@@ -24,10 +29,6 @@ each item costs to build, and compares that with current Jita 4-4 prices.
 - **Contracts**: item exchanges, couriers and auctions your characters and corporation issued, accepted or were offered, in every
   status. Open one for its items, what they are worth in Jita, its bids and all its dates.
   The menu shows how many are open.
-- **Market Orders**: the open buy and sell orders of your characters and corporation, and whether each is the lowest sell or the
-  highest buy order at its station. The page starts on Jita 4-4, and
-  you can pick another station or all of them. The menu shows how many are undercut or outbid at any station,
-  without those that have a yellow sign.
 - **Ready To Sell**: the structures with items in one corporation hangar, which you pick under Settings. Open one for what is in it,
   how much room that takes and what it is worth in Jita. The menu shows how many structures have something waiting.
 - **Shipping Calculator**: paste items, fill in a pickup and a drop-off system, and get every field of a courier contract to

@@ -63,6 +63,7 @@ nav a[aria-current] { color: var(--text); border-color: var(--accent); }
 #menu .group button:hover { color: var(--text); }
 #menu .group button::after { content: "▸"; margin-left: auto; }
 #menu .group button[aria-expanded=true]::after { content: "▾"; }
+#menu .group button .bubble { align-self: center; margin-left: 0; }
 .group-pages { display: flex; flex-direction: column; gap: .25rem; margin-left: .75rem; }
 .group-pages[hidden] { display: none; }
 

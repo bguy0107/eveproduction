@@ -5,7 +5,7 @@ const header = document.querySelector('#header');
 const menu = document.querySelector('#menu');
 
 // A list of pages is a part of the menu that folds.
-const MENU = { dashboard: 'Dashboard', assets: 'Assets', blueprints: 'What To Build', margins: 'Margin Finder', Invention: { 'invention-jobs': 'Recommended Jobs' }, queue: 'Build Queue', wishlist: 'Wish List', jobs: 'Jobs', contracts: 'Contracts', orders: 'Market Orders', shipping: 'Ready To Sell', courier: 'Shipping Calculator' };
+const MENU = { dashboard: 'Dashboard', assets: 'Assets', blueprints: 'What To Build', Market: { margins: 'Margin Finder', orders: 'Market Orders' }, Invention: { 'invention-jobs': 'Recommended Jobs' }, queue: 'Build Queue', wishlist: 'Wish List', jobs: 'Jobs', contracts: 'Contracts', shipping: 'Ready To Sell', courier: 'Shipping Calculator' };
 const BANNER_PAGES = { settings: 'Settings', characters: 'Characters' };
 const PAGES = { ...Object.fromEntries(Object.entries(MENU).flatMap(([key, entry]) => typeof entry === 'string' ? [[key, entry]] : Object.entries(entry))), ...BANNER_PAGES };
 const ITEM_TAB = 'Item Details';
@@ -83,16 +83,21 @@ const bubbles = Object.fromEntries(['queue', 'wishlist', 'jobs', 'contracts', 'o
 /** Where this browser remembers which parts of the menu someone folded. */
 const foldedKey = (name) => `menu-folded-${name}`;
 
-/** A part of the menu that folds. The page that is open always shows, so going to one unfolds its part. */
+/** A part of the menu that folds. The page that is open always shows, so going to one unfolds its part. While it is folded, its name shows the counts of its pages. */
 function menuGroup(name, pages, page, links) {
   const inside = Object.hasOwn(pages, page);
   const list = h('div', { class: 'group-pages', id: `menu-${name}`, role: 'group', 'aria-label': name, hidden: !inside && localStorage.getItem(foldedKey(name)) === '1' }, links(pages));
+  const placeBubbles = () => {
+    for (const key of Object.keys(pages)) if (bubbles[key]) (list.hidden ? button : list.querySelector(`[href="#${key}"]`)).append(bubbles[key]);
+  };
   const button = h('button', { type: 'button', 'aria-expanded': String(!list.hidden), 'aria-controls': list.id, onclick: () => {
     list.hidden = !list.hidden;
     button.setAttribute('aria-expanded', String(!list.hidden));
     if (list.hidden) localStorage.setItem(foldedKey(name), '1');
     else localStorage.removeItem(foldedKey(name));
+    placeBubbles();
   } }, name);
+  placeBubbles();
   return h('div', { class: 'group' }, button, list);
 }
 
