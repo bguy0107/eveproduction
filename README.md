@@ -255,6 +255,8 @@ Everyone has a queue of their own. A blueprint you add is a job.
   count, so a reaction that makes 10,000 units for a job that needs 400 costs the whole run. You can choose otherwise for each part.
 - **Buy all reactions** buys everything that comes from a reaction, whatever it costs, so no job needs you to run one. Components are then weighed at those
   prices. It overrides what you chose for each reaction, and those choices are back when you turn it off. A reaction you queued yourself is still run.
+- **Force Make All Parts** ignores whether you have a part's blueprint: every part that costs less to make than to buy is made. Parts that are cheaper to buy are
+  still bought, and so are all reactions when **Buy all reactions** is on too. What the missing blueprint originals cost isn't counted.
 - **Parts whose blueprint you don't have** are bought. The page says how much making them would save, and marks in yellow what they need. Copies count when they have enough runs together and
   aren't queued themselves. This doesn't depend on "Build components when it's cheaper" in Settings, which is for the other pages.
 - **What you have** is used first, wherever it is, together with what your running jobs will make. Jobs higher in the queue get it first. It still counts as a cost

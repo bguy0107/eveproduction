@@ -17,8 +17,8 @@ let item = 1;
 const print = (type_id, runs = -1, me = 0) => ({ item_id: item++, type_id, runs, me, te: 0, quantity: 1 });
 const job = (blueprint, more = {}) => ({ id: item++, blueprint_id: blueprint.type_id ?? blueprint, item_id: blueprint.item_id ?? null, me: blueprint.me ?? null, te: 0,
   copy_runs: blueprint.runs > 0 ? blueprint.runs : null, runs: 1, choices: {}, done: [], ...more });
-const plan = (queue, blueprints, { stock = new Map(), prices = market.prices, buyReactions } = {}) => planQueue(data,
-  createCalculator(data, { ...market, prices }, readSettings({ buildComponents: false }), new Map()), queue, { stock, everything: blueprints, usable: blueprints, buyReactions });
+const plan = (queue, blueprints, { stock = new Map(), prices = market.prices, buyReactions, makeAll } = {}) => planQueue(data,
+  createCalculator(data, { ...market, prices }, readSettings({ buildComponents: false }), new Map()), queue, { stock, everything: blueprints, usable: blueprints, buyReactions, makeAll });
 const names = (list) => list.map((x) => x.typeId);
 
 test('parts are made when that is cheaper and the blueprint is there', () => {
@@ -132,4 +132,22 @@ test('all reactions can be bought, whatever is cheaper or was chosen', () => {
   // Components are still made
   const wolf = print(WOLF_BP, 4, 2);
   assert.deepEqual(names(plan([job(wolf, { runs: 4 })], [wolf, plate, formula], { buyReactions: true })[0].makes), [PLATE]);
+});
+
+test('parts can be made without looking at blueprints, but only when that is cheaper', () => {
+  const wolf = print(WOLF_BP, 4, 2), queue = (choices = {}) => [job(wolf, { runs: 4, choices })];
+  const off = plan(queue(), [wolf])[0], on = plan(queue(), [wolf], { makeAll: true })[0];
+  assert.deepEqual(names(off.makes), []);
+  assert.ok(names(on.makes).includes(PLATE));
+  for (const p of on.parts) assert.equal(p.does, p.make !== null && p.make < p.buy ? 'build' : 'buy', p.name);
+  assert.ok(on.total < off.total && on.saved > 0);
+  assert.equal(on.withBlueprints.count, 0);
+  // Reactions are left alone when those are all bought, and so is what someone chose
+  const both = plan(queue(), [wolf], { makeAll: true, buyReactions: true })[0];
+  assert.ok(names(both.makes).includes(PLATE) && !names(both.makes).includes(COMPOSITE));
+  const chosen = plan(queue({ [PLATE]: 'buy' }), [wolf], { makeAll: true })[0].parts.find((p) => p.typeId === PLATE);
+  assert.deepEqual([chosen.best, chosen.does, chosen.worthPrint], ['build', 'buy', false]);
+  // One plate needs a whole reaction run, which costs more than buying the composites
+  const plate = print(PLATE_BP);
+  assert.deepEqual(names(plan([job(plate)], [plate], { makeAll: true })[0].makes), []);
 });
