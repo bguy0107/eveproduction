@@ -1,7 +1,7 @@
 import { saleFigures } from './inventory.js';
 
 const BLUEPRINT_CATEGORY = 9;
-const INVENTED_ME = 2; // without a decryptor
+export const INVENTED_ME = 2; // without a decryptor
 /** What each decryptor does to an attempt: times the chance, and added to the runs and the ME of the copy. From EVE's item attributes, which the app doesn't download. */
 export const DECRYPTORS = [
   { id: 34201, name: 'Accelerant', chance: 1.2, runs: 1, me: 2 },

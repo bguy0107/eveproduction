@@ -313,6 +313,8 @@ export function createCalculator(data, market, settings, owned = new Map()) {
   const memo = new Map();
   return {
     jitaPrice,
+    /** What one unit costs to buy, the way the person chose to buy materials. */
+    materialPrice: (typeId) => price(typeId, settings.materialPrice),
     profitAt,
     evaluate(recipe) {
       if (!memo.has(recipe.blueprintId)) memo.set(recipe.blueprintId, evaluate(recipe));

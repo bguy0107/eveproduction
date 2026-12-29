@@ -5,7 +5,7 @@ const header = document.querySelector('#header');
 const menu = document.querySelector('#menu');
 
 // A list of pages is a part of the menu that folds.
-const MENU = { dashboard: 'Dashboard', assets: 'Assets', blueprints: 'What To Build', margins: 'Margin Finder', Invention: { 'invention-jobs': 'Recommended Jobs' }, jobs: 'Jobs', contracts: 'Contracts', orders: 'Market Orders', shipping: 'Ready To Sell', courier: 'Shipping Calculator' };
+const MENU = { dashboard: 'Dashboard', assets: 'Assets', blueprints: 'What To Build', margins: 'Margin Finder', Invention: { 'invention-jobs': 'Recommended Jobs' }, queue: 'Build Queue', jobs: 'Jobs', contracts: 'Contracts', orders: 'Market Orders', shipping: 'Ready To Sell', courier: 'Shipping Calculator' };
 const BANNER_PAGES = { settings: 'Settings', characters: 'Characters' };
 const PAGES = { ...Object.fromEntries(Object.entries(MENU).flatMap(([key, entry]) => typeof entry === 'string' ? [[key, entry]] : Object.entries(entry))), ...BANNER_PAGES };
 const ITEM_TAB = 'Item Details';
@@ -77,8 +77,8 @@ function showSignIn() {
     h('p', { class: 'quiet small' }, 'You sign in on EVE’s own site. The app can read your assets, blueprints, industry jobs, contracts, market orders, wallets, skills and standings. It can also open the market window in your game when you ask it to. It can’t change anything else in game.')));
 }
 
-/** How many jobs are ready to deliver, contracts are open, orders are beaten and structures have items to ship, in the menu on every page. */
-const bubbles = Object.fromEntries(['jobs', 'contracts', 'orders', 'shipping'].map((key) => [key, h('span', { class: 'bubble', hidden: true })]));
+/** How many builds are queued, jobs are ready to deliver, contracts are open, orders are beaten and structures have items to ship, in the menu on every page. */
+const bubbles = Object.fromEntries(['queue', 'jobs', 'contracts', 'orders', 'shipping'].map((key) => [key, h('span', { class: 'bubble', hidden: true })]));
 
 /** Where this browser remembers which parts of the menu someone folded. */
 const foldedKey = (name) => `menu-folded-${name}`;
@@ -169,7 +169,7 @@ function route() {
   return { page: Object.hasOwn(PAGES, page) ? page : 'assets' };
 }
 
-const drawPage = ({ page, id, whose }) => ({ dashboard: showDashboard, assets: showAssets, blueprints: showBlueprints, margins: showMargins, 'invention-jobs': showInventionJobs, settings: showSettings, characters: showCharacters, jobs: showJobs, contracts: showContracts, orders: showOrders, shipping: showShipping, courier: showCourier, contract: () => showContract(id), item: () => showItem(id, whose) }[page]());
+const drawPage = ({ page, id, whose }) => ({ dashboard: showDashboard, assets: showAssets, blueprints: showBlueprints, margins: showMargins, 'invention-jobs': showInventionJobs, queue: () => showQueue(), settings: showSettings, characters: showCharacters, jobs: showJobs, contracts: showContracts, orders: showOrders, shipping: showShipping, courier: showCourier, contract: () => showContract(id), item: () => showItem(id, whose) }[page]());
 
 async function show() {
   const asked = route();
@@ -327,7 +327,7 @@ let clock = null; // { page, shown, latest, ahead, prices, assets, loads, askedA
 
 /** Tells whether the server has read anything since that the page shows. */
 /** Pages whose data has a timer of its own */
-const READ_FOR = { jobs: 'jobs', contracts: 'contracts', contract: 'contracts', orders: 'orders', dashboard: 'dashboard', margins: 'margins' };
+const READ_FOR = { queue: 'queue', jobs: 'jobs', contracts: 'contracts', contract: 'contracts', orders: 'orders', dashboard: 'dashboard', margins: 'margins' };
 const dataVersion = (m, page) => JSON.stringify([m.fees, READ_FOR[page] ? m[`${READ_FOR[page]}Version`] : [m.pricesAt, [...m.characters, ...m.corporations].map((x) => [x.id, x.syncedAt])]]);
 
 /** Turns the waiting times from the server into moments on this computer's clock, which may run ahead or behind. */
@@ -342,6 +342,7 @@ function setClock(m) {
   clock.reads = { jobs: at(m.jobsIn), contracts: at(m.contractsIn), orders: at(m.ordersIn), dashboard: at(m.walletsIn) };
   clock.jobsReady = m.jobWaits.map(at);
   clock.contractsEnd = m.openContracts.map(at);
+  clock.queued = m.queuedJobs;
   clock.beaten = m.beatenOrders;
   clock.toShip = m.structuresToShip;
   clock.latest = dataVersion(m, clock.page);
@@ -430,6 +431,7 @@ function drawBubble(bubble, count, meaning) {
 /** Counted from when each job or contract ends, so they are right between two reads from EVE too. */
 function drawBubbles() {
   const now = Date.now();
+  drawBubble(bubbles.queue, clock.queued, 'to build');
   drawBubble(bubbles.jobs, clock.jobsReady.filter((t) => t <= now).length, 'ready to deliver');
   drawBubble(bubbles.contracts, clock.contractsEnd.filter((t) => t > now).length, 'open');
   drawBubble(bubbles.orders, clock.beaten, 'undercut or outbid, without those with a caution sign');
@@ -784,7 +786,48 @@ async function showDashboard() {
     !me.corporations.length && h('p', { class: 'quiet small' }, 'Corporation totals show here once a Director or the CEO connects the corporation, or a director approves you. ', h('a', { href: '#characters' }, 'Go to Characters')));
 }
 
+let assetView = 'items';
+const ASSET_VIEWS = { items: 'Items', blueprints: 'Blueprints' };
+/** Switches the Assets page between its two lists. */
+const assetViews = () => h('div', { class: 'views', role: 'group', 'aria-label': 'What to show' }, Object.entries(ASSET_VIEWS).map(([key, label]) =>
+  h('button', { type: 'button', 'aria-pressed': String(key === assetView), onclick: () => { assetView = key; show(); } }, label)));
+
+const printPlaceFilter = { text: '', kind: '' };
+const printPlaceSort = { key: 'name', down: false };
+
+/** The blueprints someone has, with those that are alike and together on one row. */
+async function showOwnedBlueprints() {
+  const { rows } = await pageData(`/blueprint-places?owner=${owner}`);
+  const owners = new Map(ownerOptions());
+  const columns = [
+    { key: 'name', label: 'Blueprint', value: (r) => r.name, cell: (r) => h('div', { class: 'item' }, icon(r.typeId, r.original ? 'bp' : 'bpc'),
+      h('div', {}, r.hasPage ? h('a', { href: `#item/${r.productId}${owner === 'all' ? '' : `/${owner}`}`, target: '_blank' }, r.name) : r.name)) },
+    { key: 'kind', label: 'Kind', text: true, value: (r) => r.original ? 'Original' : 'Copy', cell: (r) => r.original ? (r.count > 1 ? `${whole.format(r.count)} originals` : 'Original') : plural(r.count, 'copy', 'copies') },
+    { key: 'runs', label: 'Runs', help: 'Of all copies in the row together', value: (r) => r.original ? null : r.runs, cell: (r) => r.original ? h('span', { class: 'quiet', title: 'An original never runs out' }, '–') : whole.format(r.runs) },
+    { key: 'me', label: 'ME', value: (r) => r.me, cell: (r) => r.me },
+    { key: 'te', label: 'TE', value: (r) => r.te, cell: (r) => r.te },
+    { key: 'location', label: 'Location', text: true, value: (r) => r.place, cell: (r) => h('div', { class: 'place', title: r.place }, r.place, r.container && h('small', { title: r.container.type }, `in ${r.container.name ?? r.container.type}`)) },
+    { key: 'owner', label: 'Owner', text: true, value: (r) => owners.get(r.owner), cell: (r) => owners.get(r.owner)?.replace(' (corporation)', '') ?? '' },
+    { key: 'queue', label: 'Build Queue', text: true, cell: (r) => r.productId ? queueCell(r, r.product) : h('span', { class: 'quiet' }, 'Nothing to build') },
+  ];
+  const matches = () => rows.filter((r) => (!printPlaceFilter.kind || r.original === (printPlaceFilter.kind === 'original')) &&
+    `${r.name} ${r.place} ${r.container?.name ?? ''}`.toLowerCase().includes(printPlaceFilter.text.toLowerCase()));
+  const grid = table(columns, matches(), printPlaceSort, rows.length ? 'Nothing matches these filters.' : 'No blueprints yet. They appear here after the first sync, which you can check under Characters.');
+  const refilter = () => grid.filter(matches());
+  fill(main,
+    h('h1', {}, 'Assets'),
+    h('p', { class: 'quiet' }, 'The blueprint originals and copies you own. Add one to the build queue to see every step it takes to build with it.'),
+    assetViews(),
+    h('div', { class: 'filters' },
+      h('input', { type: 'search', placeholder: 'Search blueprints or locations', 'aria-label': 'Search blueprints or locations', value: printPlaceFilter.text,
+        oninput: (e) => { printPlaceFilter.text = e.target.value; refilter(); } }),
+      select('Whose blueprints', ownerOptions(), owner, (v) => { owner = v; assetFilter.location = ''; show(); }),
+      select('Kind', [['', 'Originals and copies'], ['original', 'Originals'], ['copy', 'Copies']], printPlaceFilter.kind, (v) => { printPlaceFilter.kind = v; refilter(); })),
+    grid.box);
+}
+
 async function showAssets() {
+  if (assetView === 'blueprints') return showOwnedBlueprints();
   const data = await pageData(`/items?owner=${owner}&location=${assetFilter.location}&period=${assetFilter.period}`);
   const { period } = data;
   const names = new Map(data.locations.map((l) => [l.id, l.name]));
@@ -835,6 +878,7 @@ async function showAssets() {
   fill(main, 
     h('h1', {}, 'Assets'),
     h('p', { class: 'quiet' }, 'What you own, where it is, how its value has moved, and whether building or buying it is cheaper right now.'),
+    assetViews(),
     h('div', { class: 'filters' },
       h('input', { type: 'search', placeholder: 'Search items or locations', 'aria-label': 'Search items or locations', value: assetFilter.text,
         oninput: (e) => { assetFilter.text = e.target.value; refilter(); } }),
@@ -1090,6 +1134,155 @@ async function showInventionJobs() {
     h('p', { class: 'quiet small' }, 'A Tech II copy you already have counts as free here, because what it took to invent is spent either way. What To Build counts what a new one costs, unless you turned that off in Settings, so its profits are lower. ',
       `Inventing counts datacores, copying and job fees, with your invention skills at level ${data.inventionSkill}. It uses the decryptor that makes each item cheapest, or none if that is cheaper. Point at the decryptor to compare them all, because one with more runs can earn more per job.`),
     feesNote(), assumptions(data.facilities));
+}
+
+// ---- Build Queue ----
+
+/** Adds a blueprint to the build queue. what: { itemId } for one they have, or { blueprintId } for one they still have to get. */
+const queueButton = (what, name, { label = 'Add to build queue', onadded = () => {} } = {}) => h('button', { type: 'button', class: 'small', 'aria-label': `Add ${name} to the build queue`, onclick: async (e) => {
+  const button = e.currentTarget;
+  button.disabled = true;
+  try {
+    const job = await api('/queue', { method: 'POST', body: JSON.stringify(what) });
+    kept.clear(); // pages show how many are queued
+    notify(`Added ${job.name}, ${plural(job.runs, 'run')}, to the build queue. `, h('a', { href: '#queue' }, 'Open Build Queue'));
+    onadded();
+    refreshMenu();
+  } catch (err) { if (me) notify(err.message); } finally { button.disabled = false; }
+} }, label);
+
+/** The same button for a row of blueprints that are alike, with how many of them are queued. */
+function queueCell(row, name) {
+  let { queued } = row;
+  const note = h('small', { class: 'quiet' });
+  const draw = () => { note.textContent = !queued ? '' : row.original ? 'In queue' : `${whole.format(queued)} of ${whole.format(row.count)} in queue`; };
+  draw();
+  return h('div', {}, queueButton({ itemId: row.itemId }, name, { label: 'Add to queue', onadded: () => { queued = row.original ? 1 : queued + 1; draw(); } }), note);
+}
+
+/** Brings the counts in the menu up to date. If this fails, the next round of the timers does it. */
+const refreshMenu = () => api('/me').then((m) => { setClock(m); drawTimers(); }).catch(() => {});
+
+const queueView = { stock: true };
+const queueSeen = new Set(); // the jobs that were drawn before, so a new one can start unfolded
+const buildTime = (seconds) => seconds === null ? null : jobTimeLeft(seconds * 1000);
+const PRINT_SOURCES = { market: 'needs a blueprint original', contract: 'needs a blueprint copy from a contract', unknown: 'needs a blueprint that nobody sells right now', invention: 'needs an invented blueprint copy' };
+const multibuy = (items) => items.filter((i) => i.buy > 0).map((i) => `${i.name} ${i.buy}`).join('\n');
+const headRow = (...labels) => h('thead', {}, h('tr', {}, labels.map((label, i) => h('th', { scope: 'col', class: i === 0 && 'text' }, label))));
+
+const buyTable = (items) => h('div', { class: 'scroll' }, h('table', {}, headRow('Material', 'Needed', 'You have', 'To buy', 'Each', 'Total'),
+  h('tbody', {}, items.map((b) => h('tr', {}, h('td', {}, itemCell(b, b.forInvention && 'For inventing')), h('td', {}, whole.format(b.needed)),
+    h('td', {}, whole.format(b.held)), h('td', {}, b.buy ? h('strong', {}, whole.format(b.buy)) : h('span', { class: 'good' }, 'Have it all')),
+    h('td', {}, isk(b.each)), h('td', {}, isk(b.total)))))));
+
+/** Says how to get a blueprint someone doesn't have, one line per thing to do. */
+function getBlueprint(b) {
+  if (b.source === 'invention' && b.from) {
+    const attempts = plural(b.attempts, 'attempt');
+    return [
+      b.relic ? `Buy ${whole.format(b.attempts)} × ${b.from}. They are in the materials below.`
+        : b.readyCopies ? `Use the copies you have of the ${b.from}: ${plural(b.attempts, 'run')}.`
+          : [!b.original && `Buy the original ${b.from}. Its price isn’t included. `, `Copy the ${b.from}: ${plural(b.attempts, 'run')} in total, one for each attempt.`],
+      `Invent the ${b.name}${b.decryptor ? ` with the ${b.decryptor} decryptor` : ', without a decryptor'}. Expect about ${attempts} at a ${(b.chance * 100).toFixed(0)}% chance, for ${plural(b.copies, 'copy', 'copies')} of ${plural(b.runsEach, 'run')} at ME ${b.me}.`,
+    ];
+  }
+  return [{ market: `Buy the original ${b.name}. Its price isn’t included.`, contract: `Buy a copy of the ${b.name} from a public contract. The cheapest price is included.`,
+    invention: `Invent the ${b.name}. Something it takes has no Jita price right now, so the cost isn’t known.` }[b.source] ?? `Find a copy of the ${b.name}. Neither the market nor a public contract sells one right now.`];
+}
+
+function queuePanel(job, change) {
+  const has = (step) => job.done.includes(step);
+  const tick = (step, label) => h('input', { type: 'checkbox', 'aria-label': `Done: ${label}`, checked: has(step), onchange: (e) => change(job.id, { step, isDone: e.target.checked }) });
+  const facts = (m) => [m.kind === 'manufacturing' && `ME ${m.me}`, `${isk(m.fee)} job fee`, m.seconds !== null && `up to ${buildTime(m.seconds)}`].filter(Boolean).join(' · ');
+  const uses = (m) => withCard(h('span', { class: 'more-places', tabIndex: 0, 'aria-describedby': 'hover-card' }, plural(m.materials.length, 'material')),
+    () => h('table', {}, h('tbody', {}, m.materials.map((x) => h('tr', {}, h('td', {}, x.name), h('td', {}, whole.format(x.quantity)))))));
+  const steps = [];
+  /** ticks: the steps to tick for this one to be done */
+  const step = (title, ticks, box, ...content) => steps.push(h('li', { class: ticks.every(has) && 'done' },
+    h('div', { class: 'step-title' }, box, h('strong', {}, title)), content));
+
+  if (job.blueprint) step('Get the blueprint', ['blueprint'], tick('blueprint', 'Get the blueprint'), getBlueprint(job.blueprint).map((line) => h('p', {}, line)));
+  const toBuy = job.buying.filter((b) => b.buy > 0);
+  step(toBuy.length ? 'Buy what you’re missing' : 'Gather the materials', ['buy'], tick('buy', 'Buy what you’re missing'),
+    h('div', { class: 'step-line' }, h('p', {}, toBuy.length ? `${plural(toBuy.length, 'material')} for ${isk(toBuy.reduce((sum, b) => sum + (b.total ?? 0), 0))} ISK.` : 'You have everything this takes.'),
+      toBuy.length > 0 && copyButton('shopping list', multibuy(toBuy), 'Copy for Multibuy')),
+    fold(`queue-buy/${job.id}`, h('span', {}, `All materials (${job.buying.length})`), `${isk(job.buying.reduce((sum, b) => sum + (b.each ?? 0) * b.needed, 0))} with what you have`, buyTable(job.buying)));
+  for (const makes of Map.groupBy(job.makes, (m) => `${m.level}/${m.kind}`).values()) {
+    const reaction = makes[0].kind === 'reaction';
+    step(reaction ? 'Run the reactions' : 'Build the components', makes.map((m) => m.step), null, h('div', { class: 'scroll' }, h('table', {},
+      headRow(reaction ? 'Reaction' : 'Component', 'Runs', 'Makes', 'Needed', 'Left over', 'Uses'),
+      h('tbody', {}, makes.map((m) => h('tr', { class: has(m.step) && 'done' },
+        h('td', {}, h('div', { class: 'with-tick' }, tick(m.step, m.name), itemCell(m, [facts(m), !m.blueprint && h('span', { class: 'buy' }, `, ${PRINT_SOURCES[m.blueprintSource] ?? 'needs a blueprint'}`)]))),
+        h('td', {}, whole.format(m.runs)), h('td', {}, whole.format(m.units)), h('td', {}, whole.format(m.needed)), h('td', { class: 'quiet' }, whole.format(m.spare)), h('td', {}, uses(m))))))));
+  }
+  const b = job.build;
+  step(b.kind === 'reaction' ? `React ${job.name}` : `Build ${job.name}`, ['build'], tick('build', `Build ${job.name}`),
+    h('p', {}, `${plural(b.runs, 'run')}, makes ${whole.format(b.units)}. ${facts(b)}. Uses `, uses(b), '.'));
+
+  const partCost = (cost, other) => h('td', { class: cost !== null && (other === null || cost < other) && 'good' }, isk(cost));
+  const parts = job.parts.length > 0 && fold(`queue-parts/${job.id}`, h('span', {}, `Make or buy the parts (${job.parts.length})`),
+    job.saved > 0.5 ? `Making parts saves ${isk(job.saved)}` : job.saved < -0.5 ? `Your choices cost ${isk(-job.saved)} more` : 'Buying them all is cheapest',
+    h('div', { class: 'scroll' }, h('table', {}, headRow('Part', 'To get', 'Buying costs', 'Making costs', 'This job will'),
+      h('tbody', {}, job.parts.map((p) => h('tr', {},
+        h('td', {}, itemCell(p, [p.kind === 'reaction' ? 'Reaction' : 'Component', !p.blueprint && `, ${PRINT_SOURCES[p.blueprintSource] ?? 'needs a blueprint'}`])),
+        h('td', {}, whole.format(p.needed)), partCost(p.buy, p.make), partCost(p.make, p.buy),
+        h('td', {}, select(`Make or buy ${p.name}`, [['', `Best: ${p.best === 'build' ? 'make' : 'buy'}`], ['build', 'Make it'], ['buy', 'Buy it']], p.chosen ?? '',
+          (v) => change(job.id, { part: p.typeId, choice: v || null }))))))))); 
+
+  const { count: worthIt, saves } = job.withBlueprints;
+  const hint = worthIt > 0 && !job.finished && h('p', { class: 'advice small' }, `With the blueprints for ${worthIt === 1 ? '1 part' : `${worthIt} parts`} you don’t have, making ${worthIt === 1 ? 'it' : 'them'} would cost about ${isk(saves)} less on this job, before paying for the blueprints.`);
+
+  if (!queueSeen.has(job.id)) { queueSeen.add(job.id); if (!job.finished) unfolded.add(`queue/${job.id}`); }
+  const runs = h('input', { type: 'number', class: 'limit', min: 1, max: job.mostRuns, step: 1, value: job.build.runs, 'aria-label': `Runs of ${job.name}`,
+    onchange: (e) => change(job.id, { runs: Number(e.target.value) }) });
+  const print = !job.print ? 'Blueprint still to get' : `${job.copyRuns ? `Copy, ${plural(job.copyRuns, 'run')}` : 'Original'}${b.kind === 'reaction' ? '' : ` · ME ${job.print.me} TE ${job.print.te}`}`;
+  const count = steps.filter((s) => s.classList.contains('done')).length;
+  const money = (n) => h('span', { class: n < 0 ? 'bad' : n > 0 ? 'good' : '' }, signed(n));
+  return h('section', { class: 'panel queued', 'aria-label': job.name },
+    h('div', { class: 'heading' }, icon(job.typeId),
+      h('div', {}, h('h2', {}, h('a', { href: `#item/${job.typeId}`, target: '_blank' }, job.name)), h('p', { class: 'quiet small' }, print)),
+      h('div', { class: 'in-game' }, h('label', { class: 'check' }, 'Runs', runs),
+        h('button', { type: 'button', 'aria-label': `Remove ${job.name} from the build queue`, onclick: () => change(job.id, null) }, 'Remove'))),
+    job.gone && !job.finished && h('p', { class: 'caution' }, 'This blueprint is no longer among the ones you can see. A copy is gone once its job is delivered.'),
+    job.missing.length > 0 && h('p', { class: 'caution' }, `The total isn’t known, because there is no price for ${job.missing.join(', ')}.`),
+    h('dl', { class: 'queue-sums' }, [['Total cost', isk(job.total)], ['Cost each', isk(job.buildCost)], [job.estimate ? 'EVE average each' : 'Jita price each', job.usualPrice === null ? isk(job.jita) : `${isk(job.jita)}, usually ${isk(job.usualPrice)}`],
+      ['Profit on the job', money(job.profit === null ? null : job.profit * job.units)], ['Margin', percent(job.margin)], ['Sold per day', perDay(job.dailyVolume)]].map(([label, value]) => h('div', {}, h('dt', {}, label), h('dd', {}, value)))),
+    h('div', { class: 'breakdown' }, parts, hint,
+      fold(`queue-cost/${job.id}`, h('span', {}, 'What the cost is made of'), isk(job.total), sumList([['Materials, including those you have', isk(job.costs.materials)], ['Job fees', isk(job.costs.fees)],
+        ...(job.costs.blueprint ? [['Blueprint copies and invention, on average', isk(job.costs.blueprint)]] : [])])),
+      fold(`queue/${job.id}`, h('span', {}, 'Steps'), job.finished ? 'Finished' : `${count} of ${steps.length} done`, h('ol', { class: 'steps' }, steps))));
+}
+
+async function showQueue(place) {
+  const { jobs, shopping, facilities } = await forThisPage(api(`/queue?owner=${owner}&stock=${queueView.stock ? 1 : 0}`));
+  /** Saves a change and draws the page again where it was. what: null removes the job */
+  const change = async (id, what) => {
+    try {
+      await api(`/queue/${id}`, what ? { method: 'PUT', body: JSON.stringify(what) } : { method: 'DELETE' });
+      kept.clear();
+    } catch (err) { if (me) notify(err.message); }
+    try { await showQueue(true); } catch (err) { if (me && !(err instanceof LeftPage)) notify(err.message); }
+    refreshMenu();
+  };
+  const total = shopping.reduce((sum, b) => sum + (b.total ?? 0), 0);
+  const before = place && notePlace();
+  fill(main,
+    h('h1', {}, 'Build Queue'),
+    h('p', { class: 'quiet' }, 'The jobs you plan to run, and every step it takes to finish them. Each part is made or bought, whichever is cheaper.'),
+    !jobs.length ? h('div', { class: 'empty' }, 'No jobs yet. Press “Add to build queue” on an item’s page, or “Add to queue” next to a blueprint under ', h('a', { href: '#assets', onclick: () => { assetView = 'blueprints'; } }, 'Assets'), '.') : [
+      h('div', { class: 'filters' },
+        select('Whose materials and blueprints', ownerOptions(), owner, (v) => { owner = v; assetFilter.location = ''; show(); }),
+        h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: queueView.stock, onchange: (e) => { queueView.stock = e.target.checked; show(); } }), 'Use the materials you have'),
+        traderSelect()),
+      shopping.length > 0 && h('div', { class: 'breakdown queue-list' },
+        h('div', { class: 'step-line' }, h('p', { class: 'total' }, 'Still to buy for the whole queue: ', h('strong', {}, `${isk(total)} ISK`)), copyButton('shopping list for the whole queue', multibuy(shopping), 'Copy for Multibuy')),
+        fold('queue-shopping', h('span', {}, `Shopping list (${shopping.length})`), isk(total), h('div', { class: 'scroll' }, h('table', {}, headRow('Material', 'To buy', 'Each', 'Total'),
+          h('tbody', {}, shopping.map((b) => h('tr', {}, h('td', {}, itemCell(b)), h('td', {}, whole.format(b.buy)), h('td', {}, isk(b.each)), h('td', {}, isk(b.total))))))))),
+      jobs.map((job) => queuePanel(job, change)),
+      h('p', { class: 'quiet small' }, 'The copied shopping lists can be pasted into Multibuy in the game. Making a part counts whole runs, so what is left over from the last one is part of its cost. Parts whose blueprint you don’t have are bought, unless you choose to make them.'),
+      h('p', { class: 'quiet small' }, 'Materials count wherever they are, together with what your running jobs will make. Jobs higher in the queue get them first. What you have still counts as a cost, at its Jita price. Times leave out skills, structures and rigs, which make jobs faster.'),
+      feesNote(), assumptions(facilities)]);
+  if (before) restorePlace(before);
 }
 
 // ---- Jobs ----
@@ -1576,11 +1769,11 @@ async function copyText(text) {
   if (!done) throw new Error('refused');
 }
 
-const copyButton = (label, text) => h('button', { type: 'button', class: 'small', 'aria-label': `Copy ${label}`, onclick: async (e) => {
+const copyButton = (label, text, shown = 'Copy') => h('button', { type: 'button', class: 'small', 'aria-label': `Copy ${label}`, onclick: async (e) => {
   const button = e.currentTarget;
   try { await copyText(text); button.textContent = 'Copied'; } catch { button.textContent = 'Couldn’t copy'; }
-  setTimeout(() => { button.textContent = 'Copy'; }, 1500);
-} }, 'Copy');
+  setTimeout(() => { button.textContent = shown; }, 1500);
+} }, shown);
 
 /** Everything to fill in for the courier contract, in the order the game asks for it. */
 function contractFields({ from, to, volume, collateral, quote }, service) {
@@ -1784,7 +1977,8 @@ function buildBreakdown(d, whose) {
       [`Job fees in ${d.facility.system}`, isk(d.jobFee)],
       ...(count && d.blueprint.source === 'owned' ? [] : [print]),
     ]),
-    count > 0 && fold(`blueprints/${d.productId}`, h('span', {}, `Blueprints (${whole.format(count)})`), 'You own it', blueprintList(d.blueprints)),
+    count > 0 && fold(`blueprints/${d.productId}`, h('span', {}, `Blueprints (${whole.format(count)})`), 'You own it', blueprintList(d.blueprints, d.name)),
+    !count && h('p', { class: 'advice' }, queueButton({ blueprintId: d.blueprintId }, d.name), h('span', { class: 'quiet small' }, ' Getting the blueprint becomes the first step.')),
     d.buyBlueprint?.invent && h('p', { class: 'advice' }, h('strong', {}, 'Recommended: '),
       `buy the original ${d.buyBlueprint.name} (Tech I). You can copy it and invent this item’s blueprint as often as you like.`),
     d.buyBlueprint && whereToBuy(d.productId, d.buyBlueprint, () => { if (copies) copies.hidden = false; }),
@@ -1855,11 +2049,11 @@ function copyList(typeId, { readAt, offers }) {
 }
 
 /** Where the blueprints for this item are, for the ones this person can see. */
-function blueprintList(prints) {
+function blueprintList(prints, name) {
   const owners = new Map(ownerOptions());
   return h('div', { class: 'scroll blueprints' }, h('table', {},
-    h('thead', {}, h('tr', {}, ['Location', 'Owner', 'Blueprint', 'ME', 'TE'].map((t, i) =>
-      h('th', { scope: 'col', class: i < 3 && 'text' }, t)))),
+    h('thead', {}, h('tr', {}, ['Location', 'Owner', 'Blueprint', 'ME', 'TE', 'Build Queue'].map((t, i) =>
+      h('th', { scope: 'col', class: i !== 3 && i !== 4 && 'text' }, t)))),
     h('tbody', {}, prints.map((b) => h('tr', {},
       h('td', { class: 'where' }, b.place, b.container &&
         h('small', { title: b.container.type }, `in ${b.container.name ?? b.container.type}`)),
@@ -1867,7 +2061,7 @@ function blueprintList(prints) {
       h('td', { class: 'text' }, b.original
         ? b.count > 1 ? `${whole.format(b.count)} originals` : 'Original'
         : `${b.count > 1 ? `${whole.format(b.count)} copies` : 'Copy'}, ${whole.format(b.runs)} run${b.runs > 1 ? 's' : ''}`),
-      h('td', {}, b.me), h('td', {}, b.te))))));
+      h('td', {}, b.me), h('td', {}, b.te), h('td', { class: 'text' }, queueCell(b, name)))))));
 }
 
 /** How the Jita price moved over a few periods, for next to the item's name. */

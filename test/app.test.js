@@ -605,9 +605,9 @@ test('an item shows where its blueprints are, only to people who can see them', 
   await director.signIn('1-corp');
   await member.signIn('2-basic');
   const prints = async (who, query = '') => (await who.get(`/items/587${query}`)).blueprints;
-  const own = { owner: 'char:1', location: STRUCTURE, original: true, me: 9, te: 18, count: 1, runs: 0,
+  const own = { itemId: 7001, typeId: 691, queued: 0, owner: 'char:1', location: STRUCTURE, original: true, me: 9, te: 18, count: 1, runs: 0,
     container: { name: 'BPO box', type: 'Container' }, place: `Unknown location ${STRUCTURE}` };
-  const corporations = { owner: `corp:${HOME}`, location: STATION, original: false, me: 5, te: 10, count: 1, runs: 20, container: null, place: 'Jita 4-4' };
+  const corporations = { itemId: 7002, typeId: 691, queued: 0, owner: `corp:${HOME}`, location: STATION, original: false, me: 5, te: 10, count: 1, runs: 20, container: null, place: 'Jita 4-4' };
   assert.deepEqual(await prints(director), [own, corporations]);
   assert.deepEqual(await prints(director, `?owner=corp:${HOME}`), [corporations]);
   assert.deepEqual((await prints(member)).map((b) => [b.owner, b.container.name]), [['char:2', null]]); // nobody named it
@@ -1656,4 +1656,44 @@ test('net worth adds up wallets, orders and assets, from when all of them are on
   assert.equal(worth.points[0].value, 5000 + 10 + 20);
   db.exec('DELETE FROM wallet_reads');
   assert.deepEqual((await get()).worth.missing, ['wallet']);
+});
+
+test('blueprints go into the build queue of whoever adds them, and each copy only once', async (t) => {
+  const { db, browser } = await startApp(t);
+  const director = browser(), member = browser();
+  await director.signIn('1-corp');
+  await member.signIn('2-basic');
+  const send = async (who, method, path, body) => { const res = await who.send(`/api${path}`, { method, body: body && JSON.stringify(body) }); return [res.status, await res.json()]; };
+
+  const { rows } = await director.get('/blueprint-places');
+  assert.deepEqual(rows.map((r) => [r.itemId, r.name, r.product, r.original, r.queued]).sort((a, b) => a[0] - b[0]), [[7001, 'Rifter Blueprint', 'Rifter', true, 0], [7002, 'Rifter Blueprint', 'Rifter', false, 0]]);
+  assert.deepEqual(await send(director, 'POST', '/queue', { itemId: 7002 }), [200, { name: 'Rifter', runs: 20 }]);
+  assert.equal((await send(director, 'POST', '/queue', { itemId: 7002 }))[0], 400); // the only copy is taken
+  assert.equal((await send(member, 'POST', '/queue', { itemId: 7002 }))[0], 400); // not theirs to see
+  assert.equal((await send(director, 'POST', '/queue', { blueprintId: 34 }))[0], 400);
+  assert.equal((await director.get('/blueprint-places')).rows.find((r) => r.itemId === 7002).queued, 1);
+  assert.equal((await director.get('/me')).queuedJobs, 1);
+  assert.deepEqual((await member.get('/queue')).jobs, []);
+
+  let [job] = (await director.get('/queue')).jobs;
+  assert.deepEqual([job.name, job.build.runs, job.print, job.copyRuns, job.gone], ['Rifter', 20, { me: 5, te: 10 }, 20, false]);
+  // The corporation has a million Tritanium, which covers it
+  assert.equal(job.buying.find((b) => b.typeId === 34).buy, 0);
+  assert.ok((await director.get('/queue?stock=0')).jobs[0].buying.find((b) => b.typeId === 34).buy > 0);
+  assert.ok(job.profit !== undefined && job.total > 0);
+
+  assert.equal((await send(director, 'PUT', `/queue/${job.id}`, { runs: 21 }))[0], 400);
+  assert.equal((await send(member, 'PUT', `/queue/${job.id}`, { runs: 2 }))[0], 400);
+  assert.equal((await send(director, 'PUT', `/queue/${job.id}`, { runs: 2, step: 'build', isDone: true }))[0], 200);
+  [job] = (await director.get('/queue')).jobs;
+  assert.deepEqual([job.build.runs, job.finished], [2, true]);
+  assert.equal((await director.get('/me')).queuedJobs, 0);
+  assert.deepEqual((await director.get('/queue')).shopping, []);
+
+  db.exec('DELETE FROM blueprints WHERE item_id = 7002');
+  assert.equal((await director.get('/queue')).jobs[0].gone, true);
+  await send(member, 'DELETE', `/queue/${job.id}`);
+  assert.equal((await director.get('/queue')).jobs.length, 1);
+  await send(director, 'DELETE', `/queue/${job.id}`);
+  assert.equal((await director.get('/queue')).jobs.length, 0);
 });

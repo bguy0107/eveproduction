@@ -111,6 +111,14 @@ CREATE TABLE IF NOT EXISTS finished_jobs (
 -- When each owner's jobs were last read, and last differed from the time before
 CREATE TABLE IF NOT EXISTS job_reads (owner TEXT PRIMARY KEY, read_at INTEGER, changed_at INTEGER, error TEXT);
 
+-- What people plan to build, one line per job. item_id is the blueprint they picked, and empty when they still have to get one.
+-- copy_runs is empty for originals. choices says which parts to 'build' or 'buy' instead of what is cheapest, done which steps are ticked.
+CREATE TABLE IF NOT EXISTS build_queue (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  blueprint_id INTEGER NOT NULL, item_id INTEGER, me INTEGER, te INTEGER, copy_runs INTEGER, runs INTEGER NOT NULL,
+  choices TEXT NOT NULL DEFAULT '{}', done TEXT NOT NULL DEFAULT '[]', added_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS build_queue_user ON build_queue (user_id);
+
 -- Their contracts, as EVE describes them. The items and bids belong to the contract, whoever it was read for.
 CREATE TABLE IF NOT EXISTS contracts (
   owner TEXT NOT NULL, contract_id INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY (owner, contract_id));

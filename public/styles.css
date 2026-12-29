@@ -161,6 +161,28 @@ form.panel .fields { margin-top: 1rem; }
 .courier-result h2 { margin-top: 1.5rem; }
 .courier-result .top h2 { margin: 0; }
 
+.views { display: inline-flex; gap: .4rem; margin-top: 1rem; }
+.views [aria-pressed=true] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--panel)); }
+.queued h2 { margin: 0; }
+.queued h2 a { color: inherit; text-decoration-color: var(--line); text-underline-offset: 3px; }
+.queued .breakdown { max-width: none; margin: 0; }
+.queued .breakdown .scroll { background: var(--ground); }
+.queued .caution { margin: .75rem 0 0; }
+.queue-list { max-width: none; }
+.queue-sums { display: flex; flex-wrap: wrap; gap: .5rem 2rem; margin: 1rem 0; font-variant-numeric: tabular-nums; }
+.queue-sums dt { color: var(--quiet); font-size: .87rem; }
+.queue-sums dd { margin: 0; font-weight: 600; }
+.steps { margin: .75rem 0 0; padding-left: 1.75rem; }
+.steps > li { padding: .5rem 0 .5rem .25rem; }
+.steps > li::marker { color: var(--quiet); font-variant-numeric: tabular-nums; }
+.steps p { margin: .25rem 0; }
+.steps .scroll, .steps details .scroll { margin: .5rem 0; }
+.steps > .done > .step-title strong, tr.done .item { text-decoration: line-through; color: var(--quiet); }
+.step-title, .with-tick { display: flex; align-items: center; gap: .6rem; }
+.step-line { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1rem; }
+.step-line .total { margin: 0; }
+.step-line button.small { padding: .15rem .6rem; }
+
 .back { display: inline-block; margin-bottom: 1rem; text-decoration: none; }
 .back:hover { text-decoration: underline; }
 .page-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .25rem 1rem; }
@@ -203,6 +225,7 @@ td button.small { padding: .15rem .6rem; }
 .breakdown summary::-webkit-details-marker { display: none; }
 .breakdown summary::before { content: "▸"; }
 .breakdown [open] summary::before { content: "▾"; }
+.breakdown details:not([open]) > summary::before { content: "▸"; }
 .breakdown summary > span:last-child { margin-left: auto; color: var(--text); text-align: right; }
 .breakdown .scroll { margin: .5rem 0 .75rem 1.25rem; }
 .structures { max-width: none; }

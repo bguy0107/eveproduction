@@ -9,7 +9,7 @@ import { copiesForSale } from './blueprint-copies.js';
 import { blueprintToBuy } from './blueprint-sales.js';
 import { loadMarket, topBuyOrders } from './market.js';
 import { createCalculator, readSettings } from './costs.js';
-import { bestBlueprints, blueprintPlaces, blueprintRows, isListed, itemRows, readOwned } from './inventory.js';
+import { bestBlueprints, blueprintPlaces, blueprintRows, isListed, itemRows, readOwned, saleFigures } from './inventory.js';
 import {
   archiveProgress, availablePeriods, closestPeriod, compare, createSharedTrades, historyPending, overpriced, PERIODS, priceChanges, tradeReader, typesToFollow,
 } from './history.js';
@@ -19,6 +19,7 @@ import { LoginExpiredError, loginScopes } from './sso.js';
 import { characterFees } from './fees.js';
 import { marginRows } from './margins.js';
 import { inventionJobs } from './invention.js';
+import { addToQueue, changeJob, planQueue, QueueError, queuedJobs, removeJob, shoppingList, unfinishedJobs } from './queue.js';
 import { JOBS, jobRows, jobWaits } from './jobs.js';
 import { contractDetails, contractRows, CONTRACTS, openContracts } from './contracts.js';
 import { comparedOrders, itemsBuying, orderCounts, orderOpened, orderRows, ORDERS } from './orders.js';
@@ -251,6 +252,9 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
       jobsIn: schedule.msUntil(INDUSTRY_JOB),
       jobWaits: jobWaits(db, visibleOwners(req.user.id), Date.now()),
       jobsVersion: readsVersion(db, JOBS, visibleOwners(req.user.id)),
+      queuedJobs: unfinishedJobs(db, req.user.id),
+      queueVersion: sha256(JSON.stringify([getMeta(db, 'prices_at'), queuedJobs(db, req.user.id), readsVersion(db, JOBS, visible),
+        ...accounts.userCharacters(req.user.id).map((c) => c.synced_at), ...corporations.map((c) => c.synced_at)])),
       openContracts: openContracts(db, visibleOwners(req.user.id), Date.now()),
       contractsIn: schedule.msUntil(CONTRACT_JOB),
       contractsVersion: readsVersion(db, CONTRACTS, visibleOwners(req.user.id)),
@@ -450,6 +454,73 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     return copies && { ...copies, offers: byDistance(data, copies.offers) };
   }
 
+  /** Where blueprints are, with the names of those places and how many this person has in the build queue. */
+  function placedPrints(req, data, blueprints, productId) {
+    const locationName = db.prepare('SELECT name FROM locations WHERE id = ?');
+    const queued = new Set(queuedJobs(db, req.user.id).filter((j) => !j.done.includes('build')).map((j) => j.item_id));
+    return blueprintPlaces(data, blueprints, productId, queued).map(({ containerTypeId, containerName, ...b }) => ({ ...b,
+      container: containerTypeId && { name: containerName, type: data.types.get(containerTypeId)?.name ?? 'Container' },
+      place: placeName(data, b.location, locationName.get(b.location)?.name) }));
+  }
+
+  api.get('/blueprint-places', async (req, res) => {
+    const data = staticData();
+    const { blueprints } = readOwned(db, ownersFor(req));
+    await sendPacked(req, res, { rows: placedPrints(req, data, blueprints).map((b) => {
+      const productId = data.recipes.get(b.typeId)?.productId ?? null;
+      return { ...b, name: data.types.get(b.typeId)?.name ?? `Type ${b.typeId}`, productId, product: productId && data.types.get(productId).name,
+        hasPage: productId !== null && data.recipeByProduct.has(productId) };
+    }) });
+  });
+
+  // ---- Build queue ----
+
+  /** Runs a change to the queue, and passes on why it can't be made. */
+  const changeQueue = (change) => {
+    try { return change(); } catch (err) { throw err instanceof QueueError ? new HttpError(400, err.message) : err; }
+  };
+
+  api.get('/queue', async (req, res) => {
+    const asked = context(req);
+    const { data, prices, holdings, owned, settings } = asked;
+    // The plan itself decides which parts to make.
+    const calculator = createCalculator(data, prices, { ...settings, buildComponents: false, includeInvention: true }, owned);
+    const stock = new Map();
+    if (req.query.stock !== '0') {
+      const add = (typeId, units) => stock.set(typeId, (stock.get(typeId) ?? 0) + units);
+      for (const a of holdings.assets) add(a.type_id, a.quantity);
+      // What is being made right now will be there in time.
+      for (const j of jobRows(db, data, ownersFor(req), Date.now())) if (j.units) add(j.typeId, j.units);
+    }
+    const queue = queuedJobs(db, req.user.id);
+    const planned = planQueue(data, calculator, queue, { stock, usable: holdings.blueprints, everything: readOwned(db, visibleOwners(req.user.id)).blueprints });
+    const sales = queue.length ? await salesFor(asked, 30) : null;
+    const jobs = planned.map(({ result, ...job }) => {
+      const buildCost = job.total === null ? null : job.total / result.units;
+      const { name, jita, estimate, usualPrice, profit, margin, dailyVolume } = saleFigures(data,
+        { ...result, buildCost, ...calculator.profitAt(result.jita, buildCost) }, calculator, sales);
+      return { ...job, typeId: result.productId, name, units: result.units, buildCost, jita, estimate, usualPrice, profit, margin, dailyVolume };
+    });
+    await sendPacked(req, res, { jobs, shopping: shoppingList(jobs), facilities: calculator.facilities });
+  });
+
+  api.post('/queue', (req, res) => {
+    const data = staticData();
+    const { itemId, blueprintId } = req.body ?? {};
+    const { blueprints } = readOwned(db, visibleOwners(req.user.id));
+    res.json(changeQueue(() => addToQueue(db, data, req.user.id, blueprints, { itemId, blueprintId }, settingsOf(req.user, data.systems), Date.now())));
+  });
+
+  api.put('/queue/:id', (req, res) => {
+    changeQueue(() => changeJob(db, req.user.id, Number(req.params.id), req.body ?? {}));
+    res.json({ ok: true });
+  });
+
+  api.delete('/queue/:id', (req, res) => {
+    removeJob(db, req.user.id, Number(req.params.id));
+    res.json({ ok: true });
+  });
+
   api.get('/items/:typeId', (req, res) => {
     const { data, prices, holdings, calculator } = context(req);
     const typeId = Number(req.params.typeId);
@@ -466,16 +537,12 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     }
     const mine = usableBlueprints(req);
     const toBuy = blueprintToBuy(data, typeId, mine, market().unsold);
-    const locationName = db.prepare('SELECT name FROM locations WHERE id = ?');
     const volumes = result.materials.map((m) => data.types.get(m.typeId)?.volume ?? null);
     res.json({
       ...result, name: name(typeId), onMarket, changes, held: stock.get(typeId) ?? 0,
       facility: calculator.facilities[result.kind],
       materialVolume: volumes.includes(null) ? null : result.materials.reduce((sum, m, i) => sum + m.quantity * volumes[i], 0),
-      blueprints: blueprintPlaces(data, holdings.blueprints, typeId)
-        .map(({ containerTypeId, containerName, ...b }) => ({ ...b,
-          container: containerTypeId && { name: containerName, type: data.types.get(containerTypeId)?.name ?? 'Container' },
-          place: placeName(data, b.location, locationName.get(b.location)?.name) })),
+      blueprints: placedPrints(req, data, holdings.blueprints, typeId),
       buyBlueprint: toBuy && { name: name(toBuy.typeId), invent: toBuy.invent },
       copies: blueprintCopies(data, recipe.blueprintId, mine),
       materials: result.materials.map((m) => ({ ...m, name: name(m.typeId), held: stock.get(m.typeId) ?? 0 })),

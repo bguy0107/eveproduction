@@ -1,0 +1,115 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { openDb } from '../src/db.js';
+import { loadStaticData } from '../src/sde.js';
+import { loadMarket } from '../src/market.js';
+import { seedSampleMarket } from '../src/demo.js';
+import { createCalculator, readSettings } from '../src/costs.js';
+import { planQueue, shoppingList } from '../src/queue.js';
+
+const db = openDb(':memory:');
+seedSampleMarket(db);
+const data = loadStaticData(db);
+const market = loadMarket(db);
+const RIFTER = 587, RIFTER_BP = 691, WOLF_BP = 11372, PLATE = 11545, PLATE_BP = 17322, COMPOSITE = 16670, FORMULA = 46166, PYERITE = 35, MEXALLON = 36;
+const near = (a, b) => assert.ok(Math.abs(a - b) < Math.max(1e-6 * Math.abs(b), 1e-6), `${a} is not ${b}`);
+let item = 1;
+const print = (type_id, runs = -1, me = 0) => ({ item_id: item++, type_id, runs, me, te: 0, quantity: 1 });
+const job = (blueprint, more = {}) => ({ id: item++, blueprint_id: blueprint.type_id ?? blueprint, item_id: blueprint.item_id ?? null, me: blueprint.me ?? null, te: 0,
+  copy_runs: blueprint.runs > 0 ? blueprint.runs : null, runs: 1, choices: {}, done: [], ...more });
+const plan = (queue, blueprints, { stock = new Map(), prices = market.prices } = {}) => planQueue(data,
+  createCalculator(data, { ...market, prices }, readSettings({ buildComponents: false }), new Map()), queue, { stock, everything: blueprints, usable: blueprints });
+const names = (list) => list.map((x) => x.typeId);
+
+test('parts are made when that is cheaper and the blueprint is there', () => {
+  const wolf = print(WOLF_BP, 4, 2), rifter = print(RIFTER_BP, -1, 10), plate = print(PLATE_BP, -1, 10), formula = print(FORMULA);
+  const [all] = plan([job(wolf, { runs: 4 })], [wolf, rifter, plate, formula]);
+  // 60 plates at ME 2 for 4 runs, each from 40 composites at ME 10. One reaction run makes far more than that.
+  const plates = all.makes.find((m) => m.typeId === PLATE);
+  assert.deepEqual([plates.needed, plates.runs, plates.spare], [236, 236, 0]);
+  const reaction = all.parts.find((p) => p.typeId === COMPOSITE);
+  assert.equal(reaction.needed, 236 * 36);
+  assert.equal(reaction.best, reaction.make < reaction.buy ? 'build' : 'buy');
+  assert.equal(all.blueprint, null);
+  assert.equal(all.costs.blueprint, 0);
+  assert.ok(all.saved > 0);
+  // Without their blueprints everything is bought, even though making it would cost less
+  const [none] = plan([job(wolf, { runs: 4 })], [wolf]);
+  assert.deepEqual(none.makes, []);
+  assert.ok(none.parts.find((p) => p.typeId === PLATE).make < none.parts.find((p) => p.typeId === PLATE).buy);
+  near(none.saved, 0);
+  assert.ok(none.withBlueprints.count > 0 && none.withBlueprints.saves > 0);
+  assert.equal(all.parts.find((p) => p.typeId === PLATE).does, 'build');
+});
+
+test('a reaction for a small amount counts the whole run', () => {
+  const plate = print(PLATE_BP), formula = print(FORMULA);
+  const composite = (runs) => plan([job(plate, { runs })], [plate, formula])[0].parts.find((p) => p.typeId === COMPOSITE);
+  assert.equal(composite(1).best, 'buy');
+  // Two amounts within one run cost the same to make
+  near(composite(1).make, composite(200).make);
+  const forced = plan([job(plate, { choices: { [COMPOSITE]: 'build' } })], [plate, formula])[0];
+  assert.deepEqual(forced.makes.map((m) => [m.typeId, m.runs, m.spare]), [[COMPOSITE, 1, 9960]]);
+  assert.ok(forced.saved < 0);
+  near(forced.total, forced.costs.materials + forced.costs.fees);
+});
+
+test('steps come in the order they can be done', () => {
+  const wolf = print(WOLF_BP, 1, 2);
+  const [p] = plan([job(wolf, { choices: { [PLATE]: 'build', [COMPOSITE]: 'build', [RIFTER]: 'build' } })], [wolf]);
+  assert.deepEqual(p.makes.map((m) => [m.typeId, m.level]), [[COMPOSITE, 1], [RIFTER, 1], [PLATE, 2]]);
+  // Mexallon goes into the Wolf, the Rifter and the reaction, and is bought once
+  assert.equal(p.buying.filter((b) => b.typeId === MEXALLON).length, 1);
+  assert.equal(p.buying.find((b) => b.typeId === MEXALLON).needed, 4900 + 2250 + 20_000);
+});
+
+test('jobs share what someone has, and finished ones take nothing', () => {
+  const rifter = print(RIFTER_BP), stock = () => new Map([[PYERITE, 8000]]);
+  const held = (jobs) => jobs.map((j) => j.buying.find((b) => b.typeId === PYERITE)).map((b) => [b.held, b.buy]);
+  const two = plan([job(rifter), job(rifter)], [rifter], { stock: stock() });
+  assert.deepEqual(held(two), [[6000, 0], [2000, 4000]]);
+  assert.equal(shoppingList(two).find((b) => b.typeId === PYERITE).buy, 4000);
+  near(two[0].total, two[1].total); // what they have still counts as a cost
+  const later = plan([job(rifter, { done: ['build'] }), job(rifter)], [rifter], { stock: stock() });
+  assert.deepEqual(held(later), [[0, 6000], [6000, 0]]);
+  assert.equal(shoppingList(later).find((b) => b.typeId === PYERITE), undefined);
+});
+
+test('parts someone has are not made or bought again', () => {
+  const wolf = print(WOLF_BP, 1, 2), plate = print(PLATE_BP, -1, 10);
+  const [p] = plan([job(wolf)], [wolf, plate], { stock: new Map([[PLATE, 20]]) });
+  assert.equal(p.makes.find((m) => m.typeId === PLATE).needed, 39);
+  const [full] = plan([job(wolf)], [wolf, plate], { stock: new Map([[PLATE, 59]]) });
+  assert.ok(!names(full.makes).includes(PLATE) && !names(full.parts).includes(PLATE));
+});
+
+test('copies only count for the runs they have, and not when they are queued themselves', () => {
+  const wolf = print(WOLF_BP, 1, 2);
+  const makes = (blueprints, queue = [job(wolf)]) => names(plan(queue, [wolf, ...blueprints]).at(-1).makes).includes(PLATE);
+  assert.equal(makes([print(PLATE_BP, 59)]), true);
+  assert.equal(makes([print(PLATE_BP, 58)]), false);
+  const copy = print(PLATE_BP, 59);
+  assert.equal(makes([copy], [job(copy), job(wolf)]), false);
+  assert.equal(makes([print(PLATE_BP, 60)], [job(wolf), job(wolf)]), false); // the first job used them
+});
+
+test('a Tech II blueprint that still has to be invented comes first, with what inventing takes', () => {
+  const original = print(RIFTER_BP);
+  const [p] = plan([job(WOLF_BP, { runs: 3 })], [original]);
+  assert.equal(p.blueprint.source, 'invention');
+  assert.equal(p.blueprint.original, true);
+  assert.equal(p.blueprint.copies, 3);
+  assert.equal(p.blueprint.attempts, Math.ceil(3 / p.blueprint.chance));
+  assert.equal(p.buying.find((b) => b.typeId === 20172).needed, 2 * p.blueprint.attempts);
+  assert.ok(p.costs.blueprint > 0);
+  near(p.total, p.costs.materials + p.costs.fees + p.costs.blueprint);
+  assert.equal(plan([job(WOLF_BP)], [print(RIFTER_BP, 50)])[0].blueprint.readyCopies, true);
+});
+
+test('a material without a price leaves the total unknown', () => {
+  const rifter = print(RIFTER_BP), prices = new Map(market.prices);
+  prices.delete(MEXALLON);
+  const [p] = plan([job(rifter)], [rifter], { prices });
+  assert.equal(p.total, null);
+  assert.deepEqual(p.missing, ['Mexallon']);
+});

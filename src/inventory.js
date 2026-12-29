@@ -126,15 +126,22 @@ export function blueprintRows(data, calculator, owned, assets, blueprints, { tra
   return rows.filter((r) => r.dailyVolume === null || r.dailyVolume >= MIN_DAILY_SALES);
 }
 
-/** Where the blueprints for one item are. The same kind of blueprint in the same place, with the same owner, is one row. */
-export function blueprintPlaces(data, blueprints, productId) {
+/** The same for blueprints that are alike and together: same owner, place, container, kind, ME and TE. */
+export const samePrints = (b) => [b.type_id, b.owner, b.location, b.container_id, b.runs === -1, b.me, b.te].join('/');
+
+/**
+ * Where blueprints are, for one item or for all. Those that are alike and together are one row. itemId is one of them, and
+ * queued how many are in queued, a set of item ids.
+ */
+export function blueprintPlaces(data, blueprints, productId = null, queued = new Set()) {
   const rows = new Map();
   for (const b of blueprints) {
-    if (data.recipes.get(b.type_id)?.productId !== productId) continue;
+    if (productId !== null && data.recipes.get(b.type_id)?.productId !== productId) continue;
     const original = b.runs === -1;
-    const key = [b.owner, b.location, b.container_id, original, b.me, b.te].join('/');
-    const row = rows.get(key) ?? { owner: b.owner, location: b.location, containerTypeId: b.container_type_id,
-      containerName: b.container_name, original, me: b.me, te: b.te, count: 0, runs: 0 };
+    const key = samePrints(b);
+    const row = rows.get(key) ?? { itemId: b.item_id, typeId: b.type_id, owner: b.owner, location: b.location, containerTypeId: b.container_type_id,
+      containerName: b.container_name, original, me: b.me, te: b.te, count: 0, runs: 0, queued: 0 };
+    if (queued.has(b.item_id)) row.queued += 1;
     row.count += original ? Math.max(1, b.quantity) : 1;
     if (!original) row.runs += b.runs;
     rows.set(key, row);

@@ -15,6 +15,8 @@ each item costs to build, and compares that with current Jita 4-4 prices.
   and a profit of at least 10 million ISK per day. You can change all of these.
 - **Invention**: a part of the menu that folds, for pages about invention. **Recommended Jobs** compares building from the Tech II
   blueprints you have with inventing from your Tech I originals, most profitable job first.
+- **Build Queue**: the jobs you plan to run. Add a blueprint from an item's page, or from **Blueprints** on the Assets page, and get every step it
+  takes, whether to make or buy each component and reaction, and a shopping list to paste into the game's Multibuy.
 - **Jobs**: the industry jobs of your characters and corporation that are running, paused or ready to deliver. The menu shows
   how many are ready, and tiles at the top count the running ones by activity.
 - **Contracts**: item exchanges, couriers and auctions your characters and corporation issued, accepted or were offered, in every
@@ -239,6 +241,24 @@ Under Invention in the menu. Each row is one job, for the characters and corpora
   One with more runs can earn more per job at a higher cost each. Only this page counts decryptors: everywhere else, invention is worked out without one.
 - **Profit per job** is the profit on everything one copy makes: the copy with the most runs you have, or a newly invented one. For a Tech II original it uses the job size from Settings.
 - **Sold per day** covers The Forge. Items below 1 a day are left out unless you pick **Any sales**.
+
+## Build Queue
+
+Everyone has a queue of their own. A blueprint you add is a job.
+
+- **Adding a job:** press **Add to queue** next to a blueprint, on the item's page or on the Assets page under **Blueprints**. A copy can be queued once. Of
+  several alike in one place, the one with the most runs goes first. Without the blueprint, the item's page has **Add to build queue**, and getting the
+  blueprint becomes the first step: buying it, or copying and inventing with the decryptor that makes the job cheapest.
+- **Steps** are in the order they can be done: get the blueprint, buy what is missing, run reactions and build components, and build the item. Parts in one step can be
+  made at the same time. Ticking a step only marks it. Once the last one is ticked, the job no longer needs any materials.
+- **Make or buy:** each component and reaction is made when that costs less than buying it, for the amount this job needs and all the way down. Only whole runs
+  count, so a reaction that makes 10,000 units for a job that needs 400 costs the whole run. You can choose otherwise for each part.
+- **Parts whose blueprint you don't have** are bought. The page says how much making them would save. Copies count when they have enough runs together and
+  aren't queued themselves. This doesn't depend on "Build components when it's cheaper" in Settings, which is for the other pages.
+- **What you have** is used first, wherever it is, together with what your running jobs will make. Jobs higher in the queue get it first. It still counts as a cost
+  at its Jita price. EVE updates assets about once an hour, so something you just bought or delivered can take that long to count.
+- **Times** are for the runs and the blueprint's TE. Skills, structures and rigs make jobs faster, and aren't counted.
+- **Not included:** the price of blueprint originals, and hauling.
 
 ## Times
 
