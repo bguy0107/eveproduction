@@ -59,11 +59,11 @@ nav a[aria-current] { color: var(--text); border-color: var(--accent); }
 #menu { flex-direction: column; position: sticky; top: 0; padding: 1.25rem .75rem; }
 #menu a { padding: .55rem .75rem; border-bottom: 0; border-left: 2px solid transparent; border-radius: 0 6px 6px 0; }
 #menu a[aria-current] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
-#menu .group button { display: flex; gap: .5rem; width: 100%; padding: .55rem .75rem; border: 0; border-left: 2px solid transparent; background: none; color: var(--quiet); text-align: left; white-space: nowrap; }
+#menu .group button { display: flex; gap: .4rem; width: 100%; padding: .55rem .75rem; border: 0; border-left: 2px solid transparent; background: none; color: var(--quiet); text-align: left; white-space: nowrap; }
 #menu .group button:hover { color: var(--text); }
 #menu .group button::after { content: "▸"; margin-left: auto; }
 #menu .group button[aria-expanded=true]::after { content: "▾"; }
-#menu .group button .bubble { align-self: center; margin-left: 0; }
+#menu .group button .bubble { flex: none; align-self: center; margin-left: 0; }
 .group-pages { display: flex; flex-direction: column; gap: .25rem; margin-left: .75rem; }
 .group-pages[hidden] { display: none; }
 

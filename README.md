@@ -7,9 +7,14 @@ each item costs to build, and compares that with current Jita 4-4 prices.
   and a daily graph over 3 days, a week, a month, 3 months, 6 months or a year. Below them are the 10 items that earned the most from trading, and the 10 that did from building. Switch between corporation totals, personal totals, or both together.
 - **Assets**: every item you own and where it is (point at one kept in several places to see them all), how its value moved over a period you pick, and whether it's cheaper
   to build or buy right now. Blueprints are under What To Build.
+- **Production**: a part of the menu that folds, with Jobs, What To Build and Build Queue. While it is folded, their counts show next to its name.
+- **Jobs**: the industry jobs of your characters and corporation that are running, paused or ready to deliver. The menu shows
+  how many are ready, and tiles at the top count the running ones by activity.
 - **What To Build**: profit on every item in the game that can be built, how many runs your materials already cover for the
   blueprints you own, and whether it sells enough to be worth building. Compare prices and sales over 1 day
   to 3 years. Only time frames this server has the data for are listed, so longer ones turn up as its history grows.
+- **Build Queue**: the jobs you plan to run. Add a blueprint from an item's page, or from **Blueprints** on the Assets page, and get every step it
+  takes, whether to make or buy each component and reaction, and a shopping list to paste into the game's Multibuy.
 - **Market**: a part of the menu that folds, with Margin Finder and Market Orders. While it is folded, the count of Market Orders shows next to its name.
 - **Margin Finder**: every item with a buy and a sell order in Jita 4-4 that sells at least once a day, highest margin first, after
   broker fees and sales tax. It starts with margins from 30% to 100%, items that sold 10 or more a day over the last 7 days,
@@ -20,12 +25,8 @@ each item costs to build, and compares that with current Jita 4-4 prices.
   without those that have a yellow sign.
 - **Invention**: a part of the menu that folds, for pages about invention. **Recommended Jobs** compares building from the Tech II
   blueprints you have with inventing from your Tech I originals, most profitable job first.
-- **Build Queue**: the jobs you plan to run. Add a blueprint from an item's page, or from **Blueprints** on the Assets page, and get every step it
-  takes, whether to make or buy each component and reaction, and a shopping list to paste into the game's Multibuy.
 - **Wish List**: things you want to buy. Right-click an item or blueprint on any page to add it, then copy the whole list into the game's Multibuy.
   The menu shows how many are on it.
-- **Jobs**: the industry jobs of your characters and corporation that are running, paused or ready to deliver. The menu shows
-  how many are ready, and tiles at the top count the running ones by activity.
 - **Contracts**: item exchanges, couriers and auctions your characters and corporation issued, accepted or were offered, in every
   status. Open one for its items, what they are worth in Jita, its bids and all its dates.
   The menu shows how many are open.

@@ -5,7 +5,7 @@ const header = document.querySelector('#header');
 const menu = document.querySelector('#menu');
 
 // A list of pages is a part of the menu that folds.
-const MENU = { dashboard: 'Dashboard', assets: 'Assets', blueprints: 'What To Build', Market: { margins: 'Margin Finder', orders: 'Market Orders' }, Invention: { 'invention-jobs': 'Recommended Jobs' }, queue: 'Build Queue', wishlist: 'Wish List', jobs: 'Jobs', contracts: 'Contracts', shipping: 'Ready To Sell', courier: 'Shipping Calculator' };
+const MENU = { dashboard: 'Dashboard', assets: 'Assets', Production: { jobs: 'Jobs', blueprints: 'What To Build', queue: 'Build Queue' }, Market: { margins: 'Margin Finder', orders: 'Market Orders' }, Invention: { 'invention-jobs': 'Recommended Jobs' }, wishlist: 'Wish List', contracts: 'Contracts', shipping: 'Ready To Sell', courier: 'Shipping Calculator' };
 const BANNER_PAGES = { settings: 'Settings', characters: 'Characters' };
 const PAGES = { ...Object.fromEntries(Object.entries(MENU).flatMap(([key, entry]) => typeof entry === 'string' ? [[key, entry]] : Object.entries(entry))), ...BANNER_PAGES };
 const ITEM_TAB = 'Item Details';
@@ -434,6 +434,7 @@ function drawBubble(bubble, count, meaning) {
   if (bubble.dataset.count === String(count)) return;
   bubble.dataset.count = count;
   bubble.hidden = !count;
+  bubble.title = `${whole.format(count)} ${meaning}`; // a folded part of the menu can show several counts
   fill(bubble, count > 0 && [whole.format(count), h('span', { class: 'unseen' }, ` ${meaning}`)]);
 }
 
