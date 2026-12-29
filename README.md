@@ -4,7 +4,7 @@ A web app for you and your corpmates. It reads your EVE Online assets and bluepr
 each item costs to build, and compares that with current Jita 4-4 prices.
 
 - **Dashboard**: your total net worth, and the assets, open market orders and wallets it is made of, how much each changed over the past day and week,
-  and a graph over a day, 3 days, a week, a month, 3 months, 6 months or a year. Below them are the 10 items that earned the most from trading, and the 10 that did from building. Switch between corporation totals, personal totals, or both together.
+  and a daily graph over 3 days, a week, a month, 3 months, 6 months or a year. Below them are the 10 items that earned the most from trading, and the 10 that did from building. Switch between corporation totals, personal totals, or both together.
 - **Assets**: every item you own and where it is (point at one kept in several places to see them all), how its value moved over a period you pick, and whether it's cheaper
   to build or buy right now. Blueprints are under What To Build.
 - **What To Build**: profit on every item in the game that can be built, how many runs your materials already cover for the
@@ -240,7 +240,7 @@ The app notes every character's and corporation's totals once an hour, and compa
 - **Liquid ISK** is read every hour. It adds up all seven corporation wallets, your characters' wallets, or both. EVE keeps a month of wallet history, so the
   first reading fills in the past month.
 - **History:** EVE doesn't tell what assets and orders were worth earlier. Their first daily change shows a day after the update, and the weekly one
-  after a week. Hours when the app was off are missing, except for wallets. A graph shows as much of the time frame as is on record. The totals only exist in the app's database, so [back it up](#update-and-back-up).
+  after a week. Hours when the app was off are missing, except for wallets. Graphs have one point a day, at 00:00 EVE time, and one for now. A graph shows as much of the time frame as is on record. The totals only exist in the app's database, so [back it up](#update-and-back-up).
 - **Top 10 items by trading profit and by building profit** cover sales of the past 30 days. Each sale is set against the oldest unit of that
   item that wasn't sold yet, up to a year back, and the unit decides which list the sale counts for. Units on record as neither bought nor built are left out.
   Materials you buy to build with aren't told apart from ones you trade.

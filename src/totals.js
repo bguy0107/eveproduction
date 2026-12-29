@@ -11,7 +11,7 @@ import { openOrders } from './orders.js';
 export const HOUR = 3600_000;
 export const DAY = 24 * HOUR;
 /** The days a graph can cover */
-export const GRAPH_DAYS = [1, 3, 7, 30, 90, 180, 365];
+export const GRAPH_DAYS = [3, 7, 30, 90, 180, 365];
 // Data that should have been read again this long ago says nothing about now.
 const OVERDUE_MS = 2 * HOUR;
 /** Days to compare with -> how far from that moment a noted total may be */
@@ -80,11 +80,9 @@ export function recordTotals(db, data, market, { now = Date.now(), maxPriceAgeMs
   }
 }
 
-/** Hours between the points of a graph, so that it has at most 400 */
-const graphStep = (ms) => [1, 2, 6, 12, 24].find((hours) => ms / (hours * HOUR) <= 400) ?? 24;
-
 /**
  * The total of several owners now, how it changed, and a line of the last days, or of as long as there is something on record.
+ * The line has the total at 00:00 EVE time of each day, and now.
  * parts: Map(kind -> Map(owner -> value now)), which are added up. The line starts once every kind is on record.
  * Someone who was added later counts with their first known total before that, so adding a character doesn't look like a profit.
  */
@@ -108,13 +106,11 @@ export function overTime(db, parts, now, days = 7) {
     return { days: past, isk: value - before, pct: before > 0 ? (value - before) / before * 100 : null };
   });
   const start = Math.max(first, now - days * DAY);
-  const step = graphStep(now - start) * HOUR;
   const points = [];
-  for (let n = Math.floor((now - start) / step); n > 0; n--) {
-    const t = now - n * step;
-    if (near(t, Math.max(1.5 * HOUR, step / 2))) points.push({ at: t, value: totalAt(t) });
+  for (let t = Math.ceil(start / DAY) * DAY; t < now; t += DAY) {
+    if (near(t, DAY / 2)) points.push({ at: t, value: totalAt(t) });
   }
-  // The oldest total rarely falls on a whole step.
+  // Records rarely start at midnight, and without this there would be no line on the first day.
   if (start === first && start < now && points[0]?.at !== start) points.unshift({ at: start, value: totalAt(start) });
   points.push({ at: now, value });
   const joined = [...Map.groupBy(lines, (l) => l.owner)].map(([owner, own]) => ({ owner, at: Math.max(...own.map((l) => l.first?.at ?? now)) }))

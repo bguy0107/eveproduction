@@ -59,8 +59,8 @@ export function valueChart(points, { start, now, format, label }) {
       svg.append(s('text', { x: px, y: TALL - 8, 'text-anchor': 'middle' }, text(at, long ? { month: 'short', day: 'numeric' } : { hour: '2-digit', minute: '2-digit' })));
     }
     svg.append(s('path', { class: 'line', d: shown.map((p, i) => `${i ? 'L' : 'M'}${x(p.at).toFixed(1)} ${y(p.value).toFixed(1)}`).join('') }));
-    const last = shown.at(-1);
-    svg.append(s('circle', { class: 'dot', cx: x(last.at), cy: y(last.value), r: 4 }));
+    // With few points, each one is marked.
+    for (const p of shown.length <= 32 ? shown : shown.slice(-1)) svg.append(s('circle', { class: 'dot', cx: x(p.at), cy: y(p.value), r: 4 }));
     const cursor = s('line', { class: 'cursor', y1: TOP, y2: BOTTOM, visibility: 'hidden' });
     const dot = s('circle', { class: 'dot', r: 4, visibility: 'hidden' });
     svg.append(cursor, dot);

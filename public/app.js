@@ -690,7 +690,7 @@ const DASHBOARD_CARDS = [
 ];
 const WHOSE = { corporation: 'Corporation', personal: 'Personal', all: 'Both together' };
 const dashboardView = { whose: null, days: 7 };
-const GRAPH_SPANS = [[1, 'Day'], [3, '3 days'], [7, 'Week'], [30, 'Month'], [90, '3 months'], [180, '6 months'], [365, '1 year']];
+const GRAPH_SPANS = [[3, '3 days'], [7, 'Week'], [30, 'Month'], [90, '3 months'], [180, '6 months'], [365, '1 year']];
 const shortTime = (ms) => `${new Date(ms).toLocaleDateString('en', { timeZone: 'UTC', month: 'short', day: 'numeric' })}, ${eveClock(ms)}`;
 
 function changeLine({ days, isk: change, pct, from }) {
@@ -705,19 +705,16 @@ function dashboardCard({ title, note, wide }, d) {
   if (!d) return h('section', { class: look }, h('h2', {}, title), h('p', { class: 'quiet' }, 'Nothing to show yet.'));
   const { points, start } = d;
   const now = points.at(-1).at, hours = (now - start) / 3600_000;
-  // Every point of a week is too much to read.
-  const apart = hours <= 25 ? 1 : hours <= 73 ? 6 : 24;
-  const listed = points.filter((p, i) => i === 0 || Math.round((now - p.at) / 3600_000) % apart === 0);
   const owners = new Map(ownerOptions());
   return h('section', { class: look }, h('h2', {}, title),
     h('div', { class: 'figure' }, isk(d.value), h('small', {}, ' ISK')),
     h('p', { class: 'quiet small' }, note(d)),
     h('dl', { class: 'changes' }, d.changes.map(changeLine)),
-    hours >= 1 ? [valueChart(points, { start, now, format: isk, label: title }),
+    hours >= 1 ? [valueChart(points, { start: points[0].at, now, format: isk, label: title }),
       h('details', {}, h('summary', { class: 'quiet small' }, 'Show the numbers'), h('div', { class: 'scroll tall' }, h('table', {},
         h('thead', {}, h('tr', {}, h('th', {}, 'EVE time'), h('th', {}, 'ISK'))),
-        h('tbody', {}, listed.toReversed().map((p) => h('tr', {}, h('td', {}, shortTime(p.at)), h('td', {}, isk(p.value)))))))) ]
-      : h('p', { class: 'quiet small' }, 'The graph starts in about an hour, when the app has noted this total twice.'),
+        h('tbody', {}, points.toReversed().map((p) => h('tr', {}, h('td', {}, shortTime(p.at)), h('td', {}, isk(p.value)))))))) ]
+      : h('p', { class: 'quiet small' }, 'The graph starts in about an hour, when the app has noted this total twice. After that it gets a point a day.'),
     hours >= 1 && hours < dashboardView.days * 24 - 3 && h('p', { class: 'quiet small' }, `On record since ${shortTime(start)}.`),
     d.joined.map((j) => h('p', { class: 'quiet small' }, `${owners.get(j.owner)?.replace(' (corporation)', '') ?? 'One of them'} is known since ${shortTime(j.at)}, and counts with that first total before then.`)));
 }
@@ -766,7 +763,7 @@ async function showDashboard() {
     h('div', { class: 'cards' }, DASHBOARD_CARDS.map((c) => dashboardCard(c, data[c.key]))),
     SOLD_CARDS.map((c) => soldCard(c, data.sold)),
     h('p', { class: 'quiet small' }, 'Each sale is set against the oldest unit of that item you hadn’t sold yet, bought or built. Units on record as neither are left out, such as loot or things you had before the app kept track. Under Corporation, only what the corporation itself bought or built counts, and under Personal only what your characters did for themselves. Pick Both together when characters build and the corporation sells.'),
-    h('p', { class: 'quiet small' }, 'The app notes these totals every hour, and graphs grow as it does. EVE keeps a month of wallet history, so liquid ISK goes back further than the app does. Assets and market orders start when the app first read them, and net worth when all three are known. Changes count everything: prices that moved, and what you bought, sold, built or used. Items on the market count as orders, not as assets. An order you placed for the corporation counts as the corporation’s.'),
+    h('p', { class: 'quiet small' }, 'Graphs show the totals at 00:00 EVE time of each day, and now. EVE keeps a month of wallet history, so liquid ISK goes back further than the app does. Assets and market orders start when the app first read them, and net worth when all three are known. Changes count everything: prices that moved, and what you bought, sold, built or used. Items on the market count as orders, not as assets. An order you placed for the corporation counts as the corporation’s.'),
     !me.corporations.length && h('p', { class: 'quiet small' }, 'Corporation totals show here once a Director or the CEO connects the corporation, or a director approves you. ', h('a', { href: '#characters' }, 'Go to Characters')));
 }
 
