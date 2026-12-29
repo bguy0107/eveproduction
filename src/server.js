@@ -17,7 +17,7 @@ import { jitaChanges, JITA_DAYS, jitaItem } from './jita-history.js';
 import { NotAllowedError } from './accounts.js';
 import { LoginExpiredError, loginScopes } from './sso.js';
 import { characterFees } from './fees.js';
-import { marginRows } from './margins.js';
+import { marginRows, tradeMargin } from './margins.js';
 import { inventionJobs } from './invention.js';
 import { addToQueue, changeJob, createStock, planQueue, QueueError, queuedJobs, removeJob, shoppingList, unfinishedJobs } from './queue.js';
 import { addWish, changeWish, clearWishes, removeWish, WishError, wishes, wishRows } from './wishlist.js';
@@ -585,7 +585,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
   }
 
   api.get('/items/:typeId', (req, res) => {
-    const { data, prices, holdings, calculator } = context(req);
+    const { data, prices, holdings, settings, calculator } = context(req);
     const typeId = Number(req.params.typeId);
     const recipe = data.recipeByProduct.get(typeId);
     if (!recipe && !isListed(data.types.get(typeId))) throw new HttpError(404, 'There is no page for this item.');
@@ -595,14 +595,17 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     const name = (id) => data.types.get(id)?.name ?? `Type ${id}`;
     const onMarket = Boolean(data.types.get(typeId)?.marketGroupId);
     const changes = jitaChanges(db, typeId, HEADLINE_PERIODS, prices.prices.get(typeId)?.sell, Date.now());
+    const { buy = null, sell = null } = prices.prices.get(typeId) ?? {};
+    // As in the Margin Finder. The margin is missing when either kind of order is.
+    const trade = { buy, sell, ...(buy && sell && tradeMargin({ buy, sell }, settings)) };
     if (!result || result.blueprint.source === 'none') {
-      return res.json({ kind: null, name: name(typeId), onMarket, changes, held: stock.get(typeId) ?? 0, ...calculator.jitaPrice(typeId) });
+      return res.json({ kind: null, name: name(typeId), onMarket, changes, trade, held: stock.get(typeId) ?? 0, ...calculator.jitaPrice(typeId) });
     }
     const mine = usableBlueprints(req);
     const toBuy = blueprintToBuy(data, typeId, mine, market().unsold);
     const volumes = result.materials.map((m) => data.types.get(m.typeId)?.volume ?? null);
     res.json({
-      ...result, name: name(typeId), onMarket, changes, held: stock.get(typeId) ?? 0,
+      ...result, name: name(typeId), onMarket, changes, trade, held: stock.get(typeId) ?? 0,
       facility: calculator.facilities[result.kind],
       materialVolume: volumes.includes(null) ? null : result.materials.reduce((sum, m, i) => sum + m.quantity * volumes[i], 0),
       blueprints: placedPrints(req, data, holdings.blueprints, typeId),

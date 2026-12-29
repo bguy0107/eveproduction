@@ -273,7 +273,7 @@ test('every item has a page, with a cost breakdown when it can be built', async 
   assert.equal(rifter.materials.find((m) => m.typeId === 34).held, 500);
   const units = rifter.materials.reduce((sum, m) => sum + m.quantity, 0);
   assert.ok(Math.abs(rifter.materialVolume - units * 0.01) < 1e-6);
-  const { changes, ...tritanium } = await pilot.get('/items/34');
+  const { changes, trade, ...tritanium } = await pilot.get('/items/34');
   assert.deepEqual(changes.map((c) => [c.period, typeof c.changePct]), [[3, 'number'], [7, 'number'], [30, 'number'], [90, 'number']]);
   assert.deepEqual(tritanium,
     { kind: null, name: 'Tritanium', onMarket: true, held: 500, sell: 4.2, buy: 3.9, estimate: false, jita: 4.2 });
@@ -296,10 +296,16 @@ test('the Margin Finder lists what sells in Jita by what is left after fees', as
   const rifter = rows.find((r) => r.typeId === 587);
   assert.ok(Math.abs(rifter.profit - (720_000 * (1 - 0.04875) - 610_000 * 1.015)) < 1e-6);
   assert.ok(Math.abs(rifter.margin - rifter.profit / (610_000 * 1.015) * 100) < 1e-9);
+  // Each item's page shows the same, whether it can be built or not
+  for (const id of [587, 34]) {
+    const { buy, sell, profit, margin } = rows.find((r) => r.typeId === id);
+    assert.deepEqual((await pilot.get(`/items/${id}`)).trade, { buy, sell, profit, margin });
+  }
 
   // Needs both kinds of orders, and at least one sold a day
   db.prepare('UPDATE prices SET buy = NULL WHERE type_id = 34').run();
   db.prepare("INSERT OR REPLACE INTO meta VALUES ('prices_at', '1')").run();
+  assert.deepEqual((await pilot.get('/items/34')).trade, { buy: null, sell: 4.2 });
   const sold = (n) => db.prepare('UPDATE history_days SET volume = 0 WHERE type_id = 587').run() &&
     db.prepare('UPDATE history_days SET volume = ? WHERE type_id = 587 AND day = (SELECT MAX(day) FROM history_days)').run(n);
   const listed = async () => (await pilot.get('/margins')).rows.map((r) => r.typeId);

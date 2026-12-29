@@ -220,7 +220,7 @@ The fees are for Jita, also for sales on the Dashboard that happened elsewhere. 
 ## Margin Finder
 
 The margin is what is left when you buy with a buy order at the highest buy price in Jita 4-4, and sell with a sell order at the lowest sell price:
-`sell × (1 − sales tax − broker fee) − buy × (1 + broker fee)`, as a share of what buying costs, broker fee included. The fees are [those of the character you trade with](#trading-fees).
+`sell × (1 − sales tax − broker fee) − buy × (1 + broker fee)`, as a share of what buying costs, broker fee included. The fees are [those of the character you trade with](#trading-fees). An item's page shows the same margin under its name.
 
 - **Sold per day** covers The Forge, over the period you pick. Items below 1 a day, and items whose sales history hasn't loaded yet, are left out.
 - **Very high margins** usually come from a 0.01 ISK buy order or a lone overpriced sell order. The maximum margin hides them.

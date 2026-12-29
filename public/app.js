@@ -2299,6 +2299,14 @@ const priceMoves = (changes) => changes.map(({ period, changePct }) => h('span',
     : `Lowest sell price in Jita IV-4 now, against ${periodName(period)} ago`,
 }, `${periodName(period)} `, h('strong', { class: changePct > 0 ? 'good' : changePct < 0 && 'bad' }, percent(changePct))));
 
+/** What is left of buying an item with an own buy order in Jita and selling it with an own sell order, for under its name. */
+const tradeLine = ({ buy, sell, margin, profit }) => h('div', { class: 'moves' },
+  h('span', { title: 'Highest buy order in Jita IV-4' }, 'Buy ', h('strong', {}, buy ? isk(buy) : 'no orders')),
+  h('span', { title: 'Lowest sell order in Jita IV-4' }, 'Sell ', h('strong', {}, sell ? isk(sell) : 'no orders')),
+  margin !== undefined && h('span', { title: `What is left when you buy with a buy order and sell with a sell order, as a share of what buying costs. After a ${
+    feeText(me.fees.brokerFee)} broker fee on both orders and ${feeText(me.fees.salesTax)} sales tax${me.fees.fromCharacter && trader().fees.known ? `, the fees of ${trader().name}` : ', the fees from your settings'}.` },
+  'Margin after fees ', h('strong', { class: margin > 0 ? 'good' : margin < 0 && 'bad' }, marginText(margin)), ` (${signed(profit)} each)`));
+
 async function showItem(typeId, asked) {
   // A link from a corpmate may name a character or corporation that this person can't see.
   const whose = ownerOptions().some(([value]) => value === asked) ? asked : 'all';
@@ -2316,7 +2324,7 @@ async function showItem(typeId, asked) {
   fill(main, backLink(),
     wishable(h('div', { class: 'heading' }, icon(typeId),
       h('div', {}, h('div', { class: 'name' }, h('h1', {}, d.name),
-        h('div', { class: 'moves' }, h('span', {}, 'Jita'), priceMoves(d.changes))), h('p', { class: 'quiet small' }, job ?? 'Can’t be built')),
+        h('div', { class: 'moves' }, h('span', {}, 'Jita'), priceMoves(d.changes))), d.onMarket && tradeLine(d.trade), h('p', { class: 'quiet small' }, job ?? 'Can’t be built')),
       d.onMarket && h('div', { class: 'in-game' }, traderSelect(), marketButton(typeId, d.name, 'Open market in game'))),
     { typeId: Number(typeId), name: d.name }, d.kind && !d.blueprints.length && { typeId: d.blueprintId, name: 'its blueprint' }),
     d.kind ? buildBreakdown(d, whose) : sumList([
@@ -2324,6 +2332,7 @@ async function showItem(typeId, asked) {
       ['Jita buy price', isk(d.buy)],
       ['You have', whole.format(d.held)],
     ]),
+    !d.kind && d.onMarket && feesNote(),
     historySection(typeId, d.units));
 }
 
