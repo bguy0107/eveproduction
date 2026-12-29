@@ -5,7 +5,7 @@ import { loadStaticData } from '../src/sde.js';
 import { loadMarket } from '../src/market.js';
 import { seedSampleMarket } from '../src/demo.js';
 import { createCalculator, readSettings } from '../src/costs.js';
-import { planQueue, shoppingList } from '../src/queue.js';
+import { createStock, planQueue, shoppingList } from '../src/queue.js';
 
 const db = openDb(':memory:');
 seedSampleMarket(db);
@@ -14,11 +14,14 @@ const market = loadMarket(db);
 const RIFTER = 587, RIFTER_BP = 691, WOLF_BP = 11372, PLATE = 11545, PLATE_BP = 17322, COMPOSITE = 16670, FORMULA = 46166, PYERITE = 35, MEXALLON = 36;
 const near = (a, b) => assert.ok(Math.abs(a - b) < Math.max(1e-6 * Math.abs(b), 1e-6), `${a} is not ${b}`);
 let item = 1;
-const print = (type_id, runs = -1, me = 0) => ({ item_id: item++, type_id, runs, me, te: 0, quantity: 1 });
+const print = (type_id, runs = -1, me = 0) => ({ item_id: item++, type_id, runs, me, te: 0, quantity: 1, location: HERE });
 const job = (blueprint, more = {}) => ({ id: item++, blueprint_id: blueprint.type_id ?? blueprint, item_id: blueprint.item_id ?? null, me: blueprint.me ?? null, te: 0,
-  copy_runs: blueprint.runs > 0 ? blueprint.runs : null, runs: 1, choices: {}, done: [], ...more });
+  copy_runs: blueprint.runs > 0 ? blueprint.runs : null, runs: 1, choices: {}, done: [], location: null, ...more });
+const HERE = 60000001, THERE = 60000002;
+/** Puts units at HERE, or at the places given as { place: units } */
+const stocked = (stock) => { const s = createStock(); for (const [id, n] of stock) for (const [place, units] of typeof n === 'number' ? [[HERE, n]] : Object.entries(n)) s.add(id, Number(place), units); return s; };
 const plan = (queue, blueprints, { stock = new Map(), prices = market.prices, buyReactions, makeAll } = {}) => planQueue(data,
-  createCalculator(data, { ...market, prices }, readSettings({ buildComponents: false }), new Map()), queue, { stock, everything: blueprints, usable: blueprints, buyReactions, makeAll });
+  createCalculator(data, { ...market, prices }, readSettings({ buildComponents: false }), new Map()), queue, { stock: stocked(stock), places: new Map([[HERE, 'Here Station'], [THERE, 'There Station']]), everything: blueprints, usable: blueprints, buyReactions, makeAll });
 const names = (list) => list.map((x) => x.typeId);
 
 test('parts are made when that is cheaper and the blueprint is there', () => {
@@ -150,4 +153,20 @@ test('parts can be made without looking at blueprints, but only when that is che
   // One plate needs a whole reaction run, which costs more than buying the composites
   const plate = print(PLATE_BP);
   assert.deepEqual(names(plan([job(plate)], [plate], { makeAll: true })[0].makes), []);
+});
+
+test('a job only counts what is at the place it is built', () => {
+  const rifter = print(RIFTER_BP), stock = new Map([[PYERITE, { [HERE]: 1000, [THERE]: 6000 }]]);
+  const at = (...locations) => plan(locations.map((location) => job(rifter, { location })), [rifter], { stock })
+    .map((j) => { const b = j.buying.find((x) => x.typeId === PYERITE); return [b.held, b.buy, b.elsewhere.map((e) => [e.location, e.units]), j.placeKnown, j.printAt]; });
+  assert.deepEqual(at('Here Station'), [[1000, 5000, [[THERE, 6000]], true, null]]);
+  assert.deepEqual(at('there station'), [[6000, 0, [[HERE, 1000]], true, HERE]]);
+  assert.deepEqual(at(null), [[6000, 0, [], true, null]]);
+  // Somewhere they have nothing is not the same as anywhere
+  assert.deepEqual(at('Far Station'), [[0, 6000, [[THERE, 6000], [HERE, 1000]], false, HERE]]);
+  // Each place is used up on its own
+  assert.deepEqual(at('Here Station', 'There Station', 'There Station').map((r) => r.slice(0, 2)), [[1000, 5000], [6000, 0], [0, 6000]]);
+  const wolf = print(WOLF_BP, 1, 2), plate = print(PLATE_BP, -1, 10);
+  const made = (location) => plan([job(wolf, { location })], [wolf, plate])[0].makes.find((m) => m.typeId === PLATE).printAt;
+  assert.deepEqual([made('Here Station'), made('There Station'), made(null)], [null, HERE, null]);
 });

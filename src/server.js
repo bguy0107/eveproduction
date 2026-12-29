@@ -19,7 +19,7 @@ import { LoginExpiredError, loginScopes } from './sso.js';
 import { characterFees } from './fees.js';
 import { marginRows } from './margins.js';
 import { inventionJobs } from './invention.js';
-import { addToQueue, changeJob, planQueue, QueueError, queuedJobs, removeJob, shoppingList, unfinishedJobs } from './queue.js';
+import { addToQueue, changeJob, createStock, planQueue, QueueError, queuedJobs, removeJob, shoppingList, unfinishedJobs } from './queue.js';
 import { JOBS, jobRows, jobWaits } from './jobs.js';
 import { contractDetails, contractRows, CONTRACTS, openContracts } from './contracts.js';
 import { comparedOrders, itemsBuying, orderCounts, orderOpened, orderRows, ORDERS } from './orders.js';
@@ -34,6 +34,9 @@ import { hangarCounts, hangarsUnread, structuresToShip } from './shipping.js';
 
 // How long opening Market Orders may wait for fresher prices. Later ones show up by themselves.
 const OPENING_PATIENCE_MS = 2500;
+
+// Lower ids are solar systems and the like, where nothing can be built.
+const FIRST_STATION = 60_000_000;
 
 const SESSION_COOKIE = 'session';
 const STATE_COOKIE = 'login_state';
@@ -480,20 +483,29 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     try { return change(); } catch (err) { throw err instanceof QueueError ? new HttpError(400, err.message) : err; }
   };
 
+  /** The stations and structures where this person has anything or runs a job, by name, and all blueprints they can use. */
+  function buildPlaces(req, data) {
+    const owners = visibleOwners(req.user.id);
+    const { blueprints, locations } = readOwned(db, owners);
+    const nameOf = db.prepare('SELECT name FROM locations WHERE id = ?');
+    const ids = new Set([...locations.map((l) => l.id), ...blueprints.map((b) => b.location), ...jobRows(db, data, owners, Date.now()).map((j) => j.locationId)]);
+    return { blueprints, places: new Map([...ids].filter((id) => id >= FIRST_STATION).map((id) => [id, placeName(data, id, nameOf.get(id)?.name)])) };
+  }
+
   api.get('/queue', async (req, res) => {
     const asked = context(req);
     const { data, prices, holdings, owned, settings } = asked;
     // The plan itself decides which parts to make.
     const calculator = createCalculator(data, prices, { ...settings, buildComponents: false, includeInvention: true }, owned);
-    const stock = new Map();
+    const stock = createStock();
     if (req.query.stock !== '0') {
-      const add = (typeId, units) => stock.set(typeId, (stock.get(typeId) ?? 0) + units);
-      for (const a of holdings.assets) add(a.type_id, a.quantity);
+      for (const a of holdings.assets) stock.add(a.type_id, a.location, a.quantity);
       // What is being made right now will be there in time.
-      for (const j of jobRows(db, data, ownersFor(req), Date.now())) if (j.units) add(j.typeId, j.units);
+      for (const j of jobRows(db, data, ownersFor(req), Date.now())) if (j.units) stock.add(j.typeId, j.locationId, j.units);
     }
     const queue = queuedJobs(db, req.user.id);
-    const planned = planQueue(data, calculator, queue, { stock, buyReactions: req.query.reactions === 'buy', makeAll: req.query.parts === 'make', usable: holdings.blueprints, everything: readOwned(db, visibleOwners(req.user.id)).blueprints });
+    const { places, blueprints } = buildPlaces(req, data);
+    const planned = planQueue(data, calculator, queue, { stock, places, buyReactions: req.query.reactions === 'buy', makeAll: req.query.parts === 'make', usable: holdings.blueprints, everything: blueprints });
     const sales = queue.length ? await salesFor(asked, 30) : null;
     const jobs = planned.map(({ result, ...job }) => {
       const buildCost = job.total === null ? null : job.total / result.units;
@@ -501,18 +513,18 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
         { ...result, buildCost, ...calculator.profitAt(result.jita, buildCost) }, calculator, sales);
       return { ...job, typeId: result.productId, name, units: result.units, buildCost, jita, estimate, usualPrice, profit, margin, dailyVolume };
     });
-    await sendPacked(req, res, { jobs, shopping: shoppingList(jobs), facilities: calculator.facilities });
+    await sendPacked(req, res, { jobs, shopping: shoppingList(jobs), places: Object.fromEntries(places), facilities: calculator.facilities });
   });
 
   api.post('/queue', (req, res) => {
     const data = staticData();
     const { itemId, blueprintId } = req.body ?? {};
-    const { blueprints } = readOwned(db, visibleOwners(req.user.id));
-    res.json(changeQueue(() => addToQueue(db, data, req.user.id, blueprints, { itemId, blueprintId }, settingsOf(req.user, data.systems), Date.now())));
+    const { places, blueprints } = buildPlaces(req, data);
+    res.json(changeQueue(() => addToQueue(db, data, req.user.id, blueprints, { itemId, blueprintId }, { settings: settingsOf(req.user, data.systems), places, now: Date.now() })));
   });
 
   api.put('/queue/:id', (req, res) => {
-    changeQueue(() => changeJob(db, req.user.id, Number(req.params.id), req.body ?? {}));
+    changeQueue(() => changeJob(db, req.user.id, Number(req.params.id), buildPlaces(req, staticData()).places, req.body ?? {}));
     res.json({ ok: true });
   });
 

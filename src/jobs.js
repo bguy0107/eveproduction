@@ -83,7 +83,7 @@ export function jobRows(db, { types, recipes, systems }, owners, now) {
       // EVE can go on calling a finished job active until someone delivers it.
       status: j.status === 'active' && j.ends_at <= now ? 'ready' : j.status,
       startsAt: j.starts_at, endsAt: j.ends_at,
-      location: j.location ?? systems.get(j.location_id)?.name ?? null, installer: j.installer,
+      locationId: j.location_id, location: j.location ?? systems.get(j.location_id)?.name ?? null, installer: j.installer,
     };
   });
 }

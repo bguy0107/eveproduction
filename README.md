@@ -259,7 +259,11 @@ Everyone has a queue of their own. A blueprint you add is a job.
   still bought, and so are all reactions when **Buy all reactions** is on too. What the missing blueprint originals cost isn't counted.
 - **Parts whose blueprint you don't have** are bought. The page says how much making them would save, and marks in yellow what they need. Copies count when they have enough runs together and
   aren't queued themselves. This doesn't depend on "Build components when it's cheaper" in Settings, which is for the other pages.
-- **What you have** is used first, wherever it is, together with what your running jobs will make. Jobs higher in the queue get it first. It still counts as a cost
+- **Build at** is where a job is built. Type part of a station's or structure's name, or pick one from the list that appears. Only what is there counts as something you
+  have, and the job says when its blueprint is somewhere else. What you have at other places is still on the list to buy, with how many and where under
+  **Elsewhere**. A new job starts at the place its blueprint is. Leave the field empty to count everything you have. The place doesn't change job fees, which
+  come from the systems in Settings.
+- **What you have** at that place is used first, together with what your running jobs there will make. Jobs higher in the queue get it first. It still counts as a cost
   at its Jita price. EVE updates assets about once an hour, so something you just bought or delivered can take that long to count.
 - **Volume to ship** is the m³ of what is still to buy, for each job and for the whole queue, with ships packaged.
 - **Times** are for the runs and the blueprint's TE. Skills, structures and rigs make jobs faster, and aren't counted.

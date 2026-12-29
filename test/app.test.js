@@ -1677,12 +1677,20 @@ test('blueprints go into the build queue of whoever adds them, and each copy onl
 
   let [job] = (await director.get('/queue')).jobs;
   assert.deepEqual([job.name, job.build.runs, job.print, job.copyRuns, job.gone], ['Rifter', 20, { me: 5, te: 10 }, 20, false]);
+  // It is built where the blueprint is, until they fill in something else
+  assert.equal(job.location, 'Jita 4-4');
   // The corporation has a million Tritanium, which covers it
   assert.equal(job.buying.find((b) => b.typeId === 34).buy, 0);
   assert.ok((await director.get('/queue?stock=0')).jobs[0].buying.find((b) => b.typeId === 34).buy > 0);
   assert.ok(job.profit !== undefined && job.total > 0);
 
   assert.equal((await send(director, 'PUT', `/queue/${job.id}`, { runs: 21 }))[0], 400);
+  const buildAt = async (location) => { const [status] = await send(director, 'PUT', `/queue/${job.id}`, { location }); return [status, ...(await director.get('/queue')).jobs.map((j) => [j.location, j.placeKnown, j.buying.find((b) => b.typeId === 34).held])]; };
+  assert.deepEqual(await buildAt(' unknown LOCATION '), [200, [`Unknown location ${STRUCTURE}`, true, 500]]); // part of the name of one place
+  assert.deepEqual(await buildAt('Amarr'), [200, ['Amarr', false, 0]]);
+  assert.deepEqual(await buildAt('o'), [200, [`Unknown location ${STRUCTURE}`, true, 500]]);
+  assert.deepEqual((await buildAt(5))[0], 400);
+  assert.deepEqual((await buildAt(''))[1].slice(0, 2), [null, true]);
   assert.equal((await send(member, 'PUT', `/queue/${job.id}`, { runs: 2 }))[0], 400);
   assert.equal((await send(director, 'PUT', `/queue/${job.id}`, { runs: 2, step: 'build', isDone: true }))[0], 200);
   [job] = (await director.get('/queue')).jobs;
