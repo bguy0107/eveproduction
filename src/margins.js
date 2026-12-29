@@ -23,7 +23,8 @@ function cheaperBuild(recipe, calculator, buy) {
 }
 
 /**
- * One row for each item with both a buy and a sell order in Jita 4-4 that is known to sell often enough.
+ * One row for each item with both a buy and a sell order at a station that is known to sell often enough.
+ * prices, settings: the best prices there, and the fees. calculator: for build costs, which always count with Jita's prices
  * traded: how each item traded, from compare(). Items that aren't in it are left out.
  * ordered: the items this person already has a buy or sell order for
  */
@@ -32,7 +33,8 @@ export function marginRows(data, prices, traded, settings, calculator, ordered =
   for (const [typeId, { dailyVolume }] of traded) {
     const { buy, sell } = prices.get(typeId) ?? {};
     if (!buy || !sell || dailyVolume === null || dailyVolume < MIN_DAILY_SALES) continue;
-    const { name, group } = data.types.get(typeId);
+    const { name, group } = data.types.get(typeId) ?? {};
+    if (!name) continue;
     rows.push({ typeId, name, group, buy, sell, ...tradeMargin({ buy, sell }, settings), dailyVolume, ordered: ordered.has(typeId),
       build: cheaperBuild(data.recipeByProduct.get(typeId), calculator, buy) });
   }

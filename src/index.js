@@ -21,6 +21,7 @@ import { createBlueprintOffers, updateBlueprintSales } from './blueprint-sales.j
 import { namePlaces } from './blueprint-copies.js';
 import { createArchiveReader, createHistory, importArchives, tradedTypes, typesToFollow } from './history.js';
 import { dropOldJitaDays, importJitaDays, JITA_DAYS } from './jita-history.js';
+import { importHubSales, updateHubPrices } from './hubs.js';
 import { createSalesTracker, loadReading, saveSales } from './jita-sales.js';
 import { seedDemoAccount, seedSampleMarket } from './demo.js';
 
@@ -70,7 +71,7 @@ const refreshHistory = async () => {
 };
 // Orders are compared with the reading before, also when that was before a restart. It may be a little over two refreshes old.
 const sales = createSalesTracker({ maxGapMs: Math.max(2 * 3600_000, 2.5 * config.marketRefreshMs), last: loadReading(db) });
-const refreshPrices = async () => {
+const readJita = async () => {
   const reading = sales.start();
   const load = progress.start('prices');
   const startedAt = Date.now();
@@ -83,6 +84,14 @@ const refreshPrices = async () => {
   } finally {
     load.end();
   }
+};
+let jitaRead = Promise.resolve();
+const refreshPrices = () => (jitaRead = readJita());
+/** Starts after Jita, which never waits for this. */
+const refreshHubPrices = async () => {
+  await jitaRead.catch(() => {});
+  const count = await updateHubPrices(db, esi, { freshMs: config.marketRefreshMs / 2 }); // after a failure, only the ones that failed
+  if (count) console.log(`Prices updated for ${count} trade hubs besides Jita.`);
 };
 
 if (demo) {
@@ -114,6 +123,7 @@ for (const signal of ['SIGTERM', 'SIGINT']) {
 if (!demo) {
   repeat('Static data update', 24 * 3600_000, refreshStaticData);
   repeat(PRICE_JOB, config.marketRefreshMs, refreshPrices);
+  repeat('Trade hub price update', config.marketRefreshMs, refreshHubPrices);
   repeat('Industry cost update', 3600_000, () => updateIndustryData(db, esi));
   // Checks often, but each character or corporation is only read when it is due.
   repeat(ASSET_JOB, 5 * 60_000, () => sync.syncDue());
@@ -153,6 +163,21 @@ if (!getMeta(db, 'sample_market')) {
     await namePlaces(db, names);
   }));
 }
+if (config.hubDays > 0 && !getMeta(db, 'sample_market')) {
+  repeat('Trade hub sales history', 6 * 3600_000, async () => {
+    await whenStaticDataReady;
+    await takeTurns(async () => {
+      const load = progress.start('hubs');
+      try {
+        const count = await importHubSales(db, { typeIds: tradedTypes(staticData), wanted: config.hubDays, contact: config.contact, dbFile: config.dbFile, onDay: load.step });
+        if (count) console.log(`Sales history of the trade hubs is up to date, ${count} days read.`);
+      } finally {
+        load.end();
+      }
+    });
+  });
+}
+if (demo && !getMeta(db, 'sample_market')) repeat('Trade hub price update', config.marketRefreshMs, refreshHubPrices);
 if (config.historyDays) {
   repeat('Jita price history', 6 * 3600_000, async () => {
     await whenStaticDataReady;

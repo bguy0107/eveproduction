@@ -16,12 +16,12 @@ each item costs to build, and compares that with current Jita 4-4 prices.
 - **Build Queue**: the jobs you plan to run. Add a blueprint from an item's page, or from **Blueprints** on the Assets page, and get every step it
   takes, whether to make or buy each component and reaction, and a shopping list to paste into the game's Multibuy.
 - **Market**: a part of the menu that folds, with Margin Finder and Market Orders. While it is folded, the count of Market Orders shows next to its name.
-- **Margin Finder**: every item with a buy and a sell order in Jita 4-4 that sells at least once a day, highest margin first, after
+- **Margin Finder**: every item with a buy and a sell order at the trade hub you pick (Jita 4-4, Amarr, Dodixie, Rens or Hek) that sells at least once a day, highest margin first, after
   broker fees and sales tax. It starts with margins from 30% to 100%, items that sold 10 or more a day over the last 7 days,
   and a profit of at least 10 million ISK per day. You can change all of these.
 - **Market Orders**: the open buy and sell orders of your characters and corporation, and whether each is the lowest sell or the
   highest buy order at its station. The page starts on Jita 4-4, and
-  you can pick another station or all of them. The menu shows how many are undercut or outbid at any station,
+  you can pick Amarr, Dodixie, Rens, Hek, any other station where you have orders, or all of them. The menu shows how many are undercut or outbid at any station,
   without those that have a yellow sign.
 - **Invention**: a part of the menu that folds, for pages about invention. **Recommended Jobs** compares building from the Tech II
   blueprints you have with inventing from your Tech I originals, most profitable job first.
@@ -206,34 +206,40 @@ Items nobody is selling in Jita, such as capital ships, use the average price ac
 
 ## Trading fees
 
-Profits and margins count with the fees the character picked under **Trading as** pays in Jita 4-4. With one character there is nothing to pick. The browser remembers it.
+Profits and margins count with the fees the character picked under **Trading as** pays in Jita 4-4, or on the Margin Finder at the station you pick. With one character there is nothing to pick. The browser remembers it.
 
 - Sales tax: `7.5% × (1 − 11% × Accounting)`
-- Broker fee: `3% − 0.3% × Broker Relations − 0.03% × standing with the Caldari State − 0.02% × standing with the Caldari Navy`
+- Broker fee: `3% − 0.3% × Broker Relations − 0.03% × standing with the Caldari State − 0.02% × standing with the Caldari Navy`. At the other trade hubs, the standings that count are
+  those with the Amarr Empire and the Emperor Family (Amarr), the Gallente Federation and the Federation Navy (Dodixie), and the Minmatar Republic with
+  the Brutor Tribe (Rens) or Boundless Creation (Hek)
 
 Standings count without what Connections or Diplomacy add, and bad ones raise the fee. Skills count at the level that is active, which can be lower without a
 subscription. Both are read once an hour. Until a character has signed in again for standings, they count as 0, and until its skills are known, the fees in
 Settings count. To always use those, turn off "Use this character's skills and standings" there.
 
-The fees are for Jita, also for sales on the Dashboard that happened elsewhere. Changing the price of an order costs a fee too, which isn't counted.
+Everywhere else the fees are for Jita, also for sales on the Dashboard that happened elsewhere. Changing the price of an order costs a fee too, which isn't counted.
 
 ## Margin Finder
 
-The margin is what is left when you buy with a buy order at the highest buy price in Jita 4-4, and sell with a sell order at the lowest sell price:
-`sell × (1 − sales tax − broker fee) − buy × (1 + broker fee)`, as a share of what buying costs, broker fee included. The fees are [those of the character you trade with](#trading-fees). An item's page shows the same margin under its name.
+The margin is what is left when you buy with a buy order at the highest buy price at the station you pick, and sell there with a sell order at the lowest sell price:
+`sell × (1 − sales tax − broker fee) − buy × (1 + broker fee)`, as a share of what buying costs, broker fee included. The fees are [those of the character you trade with](#trading-fees). An item's page shows the margin in Jita 4-4 under its name.
 
-- **Sold per day** covers The Forge, over the period you pick. Items below 1 a day, and items whose sales history hasn't loaded yet, are left out.
+- **Station** starts on Jita 4-4. The others are Amarr VIII (Oris) - Emperor Family Academy, Dodixie IX - Moon 20 - Federation Navy Assembly Plant,
+  Rens VI - Moon 8 - Brutor Tribe Treasury and Hek VIII - Moon 12 - Boundless Creation Factory. Buying at one and selling at another isn't covered. Their prices are read right after Jita's.
+  All other pages keep using Jita prices.
+- **Sold per day** covers the station's region (The Forge, Domain, Sinq Laison, Heimatar or Metropolis), over the period you pick. Items below 1 a day, and items whose sales history hasn't loaded yet, are left out.
 - **Very high margins** usually come from a 0.01 ISK buy order or a lone overpriced sell order. The maximum margin hides them.
 - **Unit price** is the highest buy order. Price and profit per day are the unit price and the profit each, times sold per day. They
-  count everything sold across The Forge, so they are the most there is to make, not what one trader can expect.
+  count everything sold across the region, so they are the most there is to make, not what one trader can expect.
 - **Items you already trade** are left out: those with an open buy or sell order on your Market Orders page, at any station. They come back once the
   last of those orders is filled, cancelled or expired. EVE updates the list of your orders every 20 minutes, so both can take that long.
-- **The yellow caution sign** next to Open means that building the item costs less than its highest buy order. Point at it for the numbers. It uses the
+- **The yellow caution sign** next to Open means that building the item costs less than its highest buy order at the station, with materials at Jita prices. Point at it for the numbers. It uses the
   [build cost](#how-costs-are-worked-out) with your settings, so the price of a blueprint original you don't own isn't included. Items that need a copy nobody sells never show it.
 - **Open** opens the item's market window in the game. Until you close it, the middle of the page shows how many are sold per day, and the average number of units
-  left in the ten highest buy orders in Jita 4-4, without the three largest, read from EVE at that moment. With fewer than six orders, it leaves out only the largest, and with one or two, none. Orders that only take a larger minimum amount are left out.
+  left in the ten highest buy orders at the station, without the three largest, read from EVE at that moment. With fewer than six orders, it leaves out only the largest, and with one or two, none. Orders that only take a larger minimum amount are left out.
 - **Blueprints** aren't listed, because the app keeps no sales history for them.
-- With `HISTORY_DAYS=0`, only items people here own or could build have a sales history, so only those are listed.
+- **Sales outside The Forge** go back 90 days and are 2 to 3 days older, because they only come from EVE Ref. The first load is 90 small files and took about 3 minutes in a test.
+- With `HISTORY_DAYS=0`, only items people here own or could build have a sales history in Jita, so only those are listed, and the other stations list nothing.
 
 ## Recommended Jobs
 
@@ -375,7 +381,7 @@ Each order is compared with everyone else's orders for the same item at the same
 - **Orders open** are shown for each of your characters, out of how many their Trade, Retail, Wholesale and Tycoon skills allow. Orders
   at all stations count, also those a character placed for a corporation. Skills are read once an hour.
 - **Next refresh** counts down to the item's next check. It says "now" when the check is due, and the app starts those once a minute.
-- **The station** is picked at the top of the page. With "All stations", each order says where it is.
+- **The station** is picked at the top of the page. The five trade hubs are always in the list, and other stations while you have orders there. With "All stations", each order says where it is.
 - **Your own orders:** EVE updates that list every 20 minutes, so a new order can take that long to show. One that sold out or was
   cancelled leaves the page at the item's next check, or when EVE drops it from the list.
 
@@ -531,7 +537,8 @@ With [Node.js](https://nodejs.org) 22.13 or newer you can also run it without Do
 | `src/jita-history.js`, `src/jita-sales.js` | Daily Jita prices from EVE Ref, and the sales estimate |
 | `src/progress.js` | How long running loads will still take, for the warning at the top |
 | `src/fees.js` | Sales tax and broker fee from a character's skills and standings |
-| `src/margins.js` | What is left between Jita's buy and sell orders after fees |
+| `src/margins.js` | What is left between a station's buy and sell orders after fees |
+| `src/stations.js`, `src/hubs.js` | The trade hubs, and prices and sales at those besides Jita |
 | `src/invention.js` | Tech II jobs to build or invent with the blueprints someone has |
 | `src/sync.js`, `src/jobs.js`, `src/contracts.js` | Reads assets and blueprints, industry jobs, and contracts |
 | `src/orders.js` | Reads market orders and compares them with the others at the same station |

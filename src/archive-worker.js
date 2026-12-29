@@ -4,10 +4,11 @@ import { createInterface } from 'node:readline';
 import unbzip2 from 'unbzip2-stream';
 import { userAgent } from './esi.js';
 import { THE_FORGE } from './market.js';
-import { parseArchive } from './archive.js';
+import { parseArchive, parseSales } from './archive.js';
 import { parseContracts, saveCopies } from './blueprint-copies.js';
 import { connect } from './db.js';
 import { saveArchives } from './history.js';
+import { saveHubSales } from './hubs.js';
 import { parseOrders, saveJitaDays } from './jita-history.js';
 
 const HISTORY = 'https://data.everef.net/market-history';
@@ -46,6 +47,7 @@ const unpack = (url, parse) => get(url, async (res) => {
   return Promise.race([parse(packed.pipe(text)), problem]);
 });
 const getLines = (url, parse) => unpack(url, (input) => parse(createInterface({ input })));
+const getHistory = (date, parse) => getLines(`${HISTORY}/${date.slice(0, 4)}/market-history-${date}.csv.bz2`, parse);
 
 let db;
 const connection = () => (db ??= connect(workerData.dbFile));
@@ -54,8 +56,7 @@ let unsaved = []; // files read since the last save
 const jobs = {
   totals: () => get(`${HISTORY}/totals.json`, (res) => res.json()),
   read: async ({ file: { date, day, total }, typeIds }) => {
-    const rows = await getLines(`${HISTORY}/${date.slice(0, 4)}/market-history-${date}.csv.bz2`,
-      (lines) => parseArchive(lines, THE_FORGE, new Set(typeIds)));
+    const rows = await getHistory(date, (lines) => parseArchive(lines, THE_FORGE, new Set(typeIds)));
     unsaved.push({ day, total, rows });
   },
   save: async () => {
@@ -78,6 +79,13 @@ const jobs = {
   },
   saveJita: async () => {
     await saveJitaDays(connection(), unsaved);
+    unsaved = [];
+  },
+  readHubs: async ({ file: { date, day, total }, typeIds, regionIds }) => {
+    unsaved.push({ day, total, rows: await getHistory(date, (lines) => parseSales(lines, new Set(regionIds), new Set(typeIds))) });
+  },
+  saveHubs: async () => {
+    await saveHubSales(connection(), unsaved);
     unsaved = [];
   },
   /** Reads every public contract, and keeps the ones that sell blueprint copies. Answers how many that are. */

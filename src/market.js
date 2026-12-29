@@ -1,17 +1,18 @@
 import { cheapestCopies } from './blueprint-copies.js';
 import { setMeta, transaction } from './db.js';
+import { JITA } from './stations.js';
 
-export const THE_FORGE = 10000002;
-export const JITA_4_4 = 60003760;
+export const THE_FORGE = JITA.regionId;
+export const JITA_4_4 = JITA.id;
 
-/** Collects the best Jita 4-4 prices from pages of market orders. */
-export function createOrderBook() {
+/** Collects the best prices at one station from pages of market orders. */
+export function createOrderBook(stationId = JITA_4_4) {
   const seen = new Set();
   const book = new Map();
   return {
     add(orders) {
       for (const o of orders) {
-        if (o.location_id !== JITA_4_4 || seen.has(o.order_id)) continue;
+        if (o.location_id !== stationId || seen.has(o.order_id)) continue;
         // Orders for a large minimum amount don't set the price for ordinary sales.
         if (o.is_buy_order && o.min_volume > 1) continue;
         seen.add(o.order_id);
@@ -56,13 +57,13 @@ const TOP_ORDERS = 10;
 const largestToDrop = (count) => count >= 6 ? 3 : count >= 3 ? 1 : 0;
 
 /**
- * How big the highest-priced buy orders for an item in Jita 4-4 are right now: { average, orders: [{ units, counted }] }, best price first.
+ * How big the highest-priced buy orders for an item at a station are right now: { average, orders: [{ units, counted }] }, best price first.
  * The average leaves out the 3 largest, or only the largest when there are fewer than 6 orders.
  */
-export async function topBuyOrders(esi, typeId) {
-  const { data } = await esi.all(`/markets/${THE_FORGE}/orders?order_type=buy&type_id=${typeId}`);
+export async function topBuyOrders(esi, typeId, station = JITA) {
+  const { data } = await esi.all(`/markets/${station.regionId}/orders?order_type=buy&type_id=${typeId}`);
   // Orders for a large minimum amount are left out, as they are in the prices. At the same price, the older order goes first.
-  const orders = data.filter((o) => o.is_buy_order && o.location_id === JITA_4_4 && !(o.min_volume > 1))
+  const orders = data.filter((o) => o.is_buy_order && o.location_id === station.id && !(o.min_volume > 1))
     .sort((a, b) => b.price - a.price || a.order_id - b.order_id).slice(0, TOP_ORDERS).map((o) => ({ units: o.volume_remain, counted: true }));
   for (const o of [...orders].sort((a, b) => b.units - a.units).slice(0, largestToDrop(orders.length))) o.counted = false;
   const counted = orders.filter((o) => o.counted);

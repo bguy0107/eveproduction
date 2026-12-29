@@ -17,6 +17,8 @@ import { jitaChanges, JITA_DAYS, jitaItem } from './jita-history.js';
 import { NotAllowedError } from './accounts.js';
 import { LoginExpiredError, loginScopes } from './sso.js';
 import { characterFees } from './fees.js';
+import { createHubTrades, hubPrices, hubPricesAt } from './hubs.js';
+import { JITA, STATIONS } from './stations.js';
 import { marginRows, tradeMargin } from './margins.js';
 import { inventionJobs } from './invention.js';
 import { addToQueue, changeJob, createStock, planQueue, QueueError, queuedJobs, removeJob, shoppingList, unfinishedJobs } from './queue.js';
@@ -187,11 +189,19 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
       ?? characters.find((c) => config.demo || accounts.canOpenWindows(c)) ?? characters[0];
   }
 
-  /** Someone's settings with the fees and invention skills of that character in them, unless they prefer to fill those in or its skills aren't known yet. */
-  function pricingOf(req, systems) {
+  /** The station someone trades at: ?station=, or Jita. */
+  function stationOf(req) {
+    if (!req.query.station) return JITA;
+    const station = STATIONS.find((s) => s.id === Number(req.query.station));
+    if (!station) throw new HttpError(400, 'The app doesn’t have prices for this station.');
+    return station;
+  }
+
+  /** Someone's settings with the fees at that station and the invention skills of that character in them, unless they prefer to fill those in or its skills aren't known yet. */
+  function pricingOf(req, systems, station = JITA) {
     const settings = settingsOf(req.user, systems);
     const character = tradingCharacter(req);
-    const fees = character && settings.characterFees ? characterFees(character) : null;
+    const fees = character && settings.characterFees ? characterFees(character, station) : null;
     return { ...settings, ...(fees?.known && { salesTax: fees.salesTax, brokerFee: fees.brokerFee }),
       ...(settings.characterInvention && character?.skill_levels && { skillLevels: JSON.parse(character.skill_levels), inventor: character.name }) };
   }
@@ -236,6 +246,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
   }
 
   const sharedTrades = createSharedTrades(db);
+  const hubTrades = createHubTrades(db);
   const placeName = (data, id, name) => name ?? data.systems.get(id)?.name ?? (id ? `Unknown location ${id}` : 'Unknown location');
 
   api.get('/me', (req, res) => {
@@ -253,6 +264,8 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
       demo: config.demo,
       sampleMarket: getMeta(db, 'sample_market') === '1',
       pricesAt: Number(getMeta(db, 'prices_at')) || null,
+      stations: STATIONS.map((s) => ({ id: s.id, name: s.name, short: s.short, region: s.region,
+        pricesAt: s === JITA ? Number(getMeta(db, 'prices_at')) || null : hubPricesAt(db, s.id) })),
       pricesIn: schedule.msUntil(PRICE_JOB),
       jobsIn: schedule.msUntil(INDUSTRY_JOB),
       jobWaits: jobWaits(db, visibleOwners(req.user.id), Date.now()),
@@ -357,13 +370,23 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
 
   api.get('/margins', async (req, res) => {
     const { data, prices, settings, calculator } = context(req);
-    const span = periodsFor(req, data, 30);
+    const station = stationOf(req);
     const visible = visibleOwners(req.user.id);
     const ordered = itemsOrdered(comparedOrders(db, visible, visible, Date.now()));
-    const traded = await sharedTrades.compare(data, span.period, Date.now(), { everything: true });
-    await sendPacked(req, res, {
-      ...span, salesTax: settings.salesTax, brokerFee: settings.brokerFee, rows: marginRows(data, prices.prices, traded, settings, calculator, ordered),
+    const character = tradingCharacter(req);
+    const about = { station: station.id, standingsKnown: Boolean(character) && (characterFees(character, station).faction ?? null) !== null };
+    // The calculator goes on with Jita's prices and fees, because that is where materials are bought.
+    const { salesTax, brokerFee } = station === JITA ? settings : pricingOf(req, data.systems, station);
+    const send = (span, stationPrices, traded) => sendPacked(req, res, {
+      ...span, ...about, salesTax, brokerFee, rows: marginRows(data, stationPrices, traded, { salesTax, brokerFee }, calculator, ordered),
     });
+    if (station === JITA) {
+      const span = periodsFor(req, data, 30);
+      return send(span, prices.prices, await sharedTrades.compare(data, span.period, Date.now(), { everything: true }));
+    }
+    const { periods, archive } = hubTrades.span(station.regionId, config.hubDays);
+    const period = closestPeriod(periods, PERIODS.includes(Number(req.query.period)) ? Number(req.query.period) : 30);
+    await send({ periods, period, archive }, hubPrices(db, station.id), hubTrades.traded(station.regionId, period));
   });
 
   api.get('/jobs', (req, res) => {
@@ -639,9 +662,10 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
 
   api.get('/items/:typeId/top-buy-orders', async (req, res) => {
     const typeId = Number(req.params.typeId);
+    const station = stationOf(req);
     if (!staticData().types.get(typeId)?.marketGroupId) throw new HttpError(404, 'This item isn’t on the market.');
     try {
-      res.json(await topBuyOrders(esi, typeId));
+      res.json(await topBuyOrders(esi, typeId, station));
     } catch (err) {
       console.error(`Buy orders failed for type ${typeId}: ${err.message}`);
       throw new HttpError(503, 'EVE’s market isn’t available right now. Try again in a few minutes.');

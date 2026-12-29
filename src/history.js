@@ -21,7 +21,7 @@ const USUAL_MIN_TRADES = 5;
 export const STRAY_FACTOR = 2;
 
 // EVE Ref's newest files are still being filled in. EVE's own API covers those days.
-const ARCHIVE_SETTLE_DAYS = 2;
+export const ARCHIVE_SETTLE_DAYS = 2;
 const FILES_PER_SAVE = 10;
 
 /** The spans people can compare, in days. */
@@ -389,9 +389,9 @@ export function missingDays(db, totals, historyDays, now) {
 const ROWS_PER_WRITE = 500;
 const WRITE_GAP_MS = 20;
 
-/** Writes rows in small portions, sorted by item because that is how the tables are stored. */
-export async function writeSlowly(db, rows, write, gapMs = WRITE_GAP_MS) {
-  rows.sort((a, b) => a.typeId - b.typeId || a.day - b.day);
+/** Writes rows in small portions, sorted the way their table is stored. For most that is by item. */
+export async function writeSlowly(db, rows, write, gapMs = WRITE_GAP_MS, order = (a, b) => a.typeId - b.typeId || a.day - b.day) {
+  rows.sort(order);
   for (let i = 0; i < rows.length; i += ROWS_PER_WRITE) {
     transaction(db, () => rows.slice(i, i + ROWS_PER_WRITE).forEach(write));
     await new Promise((r) => setTimeout(r, gapMs));
@@ -435,6 +435,8 @@ export function createArchiveReader({ contact, dbFile }) {
     save: () => ask({ kind: 'save' }),
     readJita: (file, typeIds) => ask({ kind: 'readJita', file, typeIds }),
     saveJita: () => ask({ kind: 'saveJita' }),
+    readHubs: (file, typeIds, regionIds) => ask({ kind: 'readHubs', file, typeIds, regionIds }),
+    saveHubs: () => ask({ kind: 'saveHubs' }),
     readCopies: () => ask({ kind: 'readCopies' }),
     close: () => worker.terminate(),
   };

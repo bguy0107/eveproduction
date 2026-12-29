@@ -319,8 +319,50 @@ test('the Margin Finder lists what sells in Jita by what is left after fees', as
   assert.ok(Math.abs(free.margin - 110_000 / 610_000 * 100) < 1e-9);
 });
 
+test('the Margin Finder shows another trade hub with its own prices, sales and broker fee', async (t) => {
+  const AMARR = 60008494, DOMAIN = 10000043;
+  const asked = [];
+  const { db, browser } = await startApp(t, {}, (path, init) => {
+    const { pathname, search } = new URL(path);
+    if (/orders$/.test(pathname) && search.includes('order_type=buy')) {
+      asked.push(pathname);
+      return new Response(JSON.stringify([[1, AMARR, 7], [2, STATION, 90]].map(([order_id, location_id, volume_remain]) => ({ order_id, location_id, volume_remain, price: 5, is_buy_order: true, min_volume: 1 }))));
+    }
+    if (pathname === '/characters/1/standings') return new Response(JSON.stringify([{ from_type: 'faction', from_id: 500001, standing: 5 },
+      { from_type: 'faction', from_id: 500003, standing: 10 }, { from_type: 'npc_corp', from_id: 1000086, standing: 5 }]));
+    return fakeEve(path, init);
+  });
+  const pilot = browser();
+  await pilot.signIn('1-basic');
+  const jita = await pilot.get('/margins');
+  const amarr = await pilot.get(`/margins?station=${AMARR}&period=7`);
+  assert.deepEqual([jita.station, jita.salesTax, jita.brokerFee], [STATION, 3.375, 1.35]);
+  assert.deepEqual([amarr.station, amarr.salesTax, amarr.brokerFee, amarr.standingsKnown, amarr.period], [AMARR, 3.375, 1.1, true, 7]);
+  const { sell, buy } = db.prepare('SELECT sell, buy FROM hub_prices WHERE station_id = ? AND type_id = 587').get(AMARR);
+  const { sold } = db.prepare('SELECT SUM(volume) AS sold FROM hub_sales WHERE region_id = ? AND type_id = 587 AND day > (SELECT MAX(day) FROM hub_files) - 7').get(DOMAIN);
+  const rifter = amarr.rows.find((r) => r.typeId === 587);
+  assert.deepEqual([rifter.sell, rifter.buy, rifter.dailyVolume], [sell, buy, sold / 7]);
+  assert.ok(Math.abs(rifter.profit - (sell * (1 - 0.04475) - buy * 1.011)) < 1e-6);
+  assert.deepEqual(amarr.periods, [1, 3, 7, 30, 60, 90]);
+
+  // Building always counts with Jita's prices
+  db.prepare('UPDATE hub_prices SET buy = 100000000 WHERE station_id = ? AND type_id = 587').run(AMARR);
+  const { build } = (await pilot.get(`/margins?station=${AMARR}`)).rows.find((r) => r.typeId === 587);
+  assert.equal(build.cost, (await pilot.get('/items/587')).buildCost);
+
+  assert.deepEqual((await pilot.get(`/items/587/top-buy-orders?station=${AMARR}`)).orders, [{ units: 7, counted: true }]);
+  assert.deepEqual(asked, [`/markets/${DOMAIN}/orders`]);
+  assert.equal((await pilot.send('/api/margins?station=60000001')).status, 400);
+  assert.deepEqual((await pilot.get('/me')).stations.map((s) => s.short), ['Jita 4-4', 'Amarr', 'Dodixie', 'Rens', 'Hek']);
+
+  // A database from before the app kept these standings
+  db.exec('UPDATE characters SET hub_standings = NULL');
+  const without = await pilot.get(`/margins?station=${AMARR}`);
+  assert.deepEqual([without.brokerFee, without.standingsKnown], [1.5, false]);
+});
+
 test('trading fees follow skills and unmodified standings', () => {
-  const fees = (accounting, brokerRelations, state, navy) => Object.values(tradingFees({ accounting, brokerRelations, state, navy }));
+  const fees = (accounting, brokerRelations, faction, owner) => Object.values(tradingFees({ accounting, brokerRelations, faction, owner }));
   assert.deepEqual(fees(0, 0, 0, 0), [7.5, 3]);
   assert.deepEqual(fees(5, 5, 0, 0), [3.375, 1.5]);
   assert.deepEqual(fees(5, 5, 10, 10), [3.375, 1]);

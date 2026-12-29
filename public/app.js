@@ -333,10 +333,10 @@ const IDLE_POLL_MS = 60_000;
 const timers = h('div', { class: 'timers' });
 let clock = null; // { page, shown, latest, ahead, prices, assets, loads, askedAt }
 
-/** Tells whether the server has read anything since that the page shows. */
 /** Pages whose data has a timer of its own */
 const READ_FOR = { queue: 'queue', wishlist: 'wishlist', jobs: 'jobs', contracts: 'contracts', contract: 'contracts', orders: 'orders', dashboard: 'dashboard', margins: 'margins' };
-const dataVersion = (m, page) => JSON.stringify([m.fees, READ_FOR[page] ? m[`${READ_FOR[page]}Version`] : [m.pricesAt, [...m.characters, ...m.corporations].map((x) => [x.id, x.syncedAt])]]);
+/** Tells whether the server has read anything since that the page shows. */
+const dataVersion = (m, page) => JSON.stringify([m.fees, page === 'margins' && stationNamed(marginFilter.station, m).pricesAt, READ_FOR[page] ? m[`${READ_FOR[page]}Version`] : [m.pricesAt, [...m.characters, ...m.corporations].map((x) => [x.id, x.syncedAt])]]);
 
 /** Turns the waiting times from the server into moments on this computer's clock, which may run ahead or behind. */
 function setClock(m) {
@@ -394,6 +394,7 @@ const LOADS = {
   history: 'Loading older market history',
   jita: 'Loading Jita price history',
   assets: 'Refreshing assets',
+  hubs: 'Loading sales history for the other trade hubs',
   prices: 'Refreshing Jita prices',
 };
 /** Shown in a tab that was open while the server was updated. Its old code may not understand the new server's answers. */
@@ -423,9 +424,10 @@ function drawWarning() {
   loadWarning.hidden = !lines.length;
   // Changing this is what makes screen readers speak, so it stays the same while a load runs.
   // Loading history doesn't slow the pages, but longer time frames need it.
-  const title = !lines.length ? '' : clock.loads.some((l) => !['history', 'jita'].includes(l.kind))
+  const title = !lines.length ? '' : clock.loads.some((l) => !['history', 'jita', 'hubs'].includes(l.kind))
     ? 'The app may be slow while data loads' : clock.loads.some((l) => l.kind === 'history')
-      ? 'Longer time frames may be missing for now' : 'Jita price history may be missing for now';
+      ? 'Longer time frames may be missing for now' : clock.loads.some((l) => l.kind === 'hubs')
+        ? 'The Margin Finder may lack items outside Jita for now' : 'Jita price history may be missing for now';
   if (loadWarning.firstChild.textContent !== title) loadWarning.firstChild.textContent = title;
   fill(loadTimes, lines.map((line) => h('li', {}, line)));
 }
@@ -537,14 +539,17 @@ const traderSelect = (onchange = show) => me.characters.length > 1 && select('Ch
 const feeText = (n) => `${Number(n.toFixed(3))}%`;
 const loginLink = (c, text = 'Sign in again') => h('a', { href: `/auth/login${c.corpLogin ? '?corp=1' : ''}` }, text);
 
-/** Whose fees the profits on this page count with, and what is still missing to get them right. */
-function feesFrom() {
+/** A station the app has prices for, by its id as a page keeps it */
+const stationNamed = (id, m = me) => m.stations.find((s) => String(s.id) === id);
+
+/** Whose fees the profits on this page count with, and what is still missing to get them right. standingsKnown: with those at that station */
+function feesFrom(station = 'Jita 4-4', standingsKnown = trader().fees.known && trader().fees.faction !== null) {
   const c = trader();
   const change = h('a', { href: '#settings' }, 'Change fees');
   if (!me.fees.fromCharacter) return ['These are the fees from your settings. ', change];
   if (!c.fees.known) return [`These are the fees from your settings, because the app doesn’t know the skills of ${c.name} yet. `, c.fees.needsLogin && !me.demo ? loginLink(c) : change];
-  return [`These are the fees of ${c.name} in Jita 4-4, by skills${c.fees.state === null ? ' only' : ' and standings'}. `,
-    c.fees.state === null && c.fees.needsLogin && !me.demo ? [loginLink(c), ' to count standings too.'] : change];
+  return [`These are the fees of ${c.name} in ${station}, by skills${standingsKnown ? ' and standings' : ' only'}. `,
+    !standingsKnown && c.fees.needsLogin && !me.demo ? [loginLink(c), ' to count standings too.'] : change];
 }
 const feesNote = () => h('p', { class: 'quiet small' }, `Profits count with ${feeText(me.fees.salesTax)} sales tax and, for your own orders, a ${feeText(me.fees.brokerFee)} broker fee. `, feesFrom());
 
@@ -573,19 +578,19 @@ window.addEventListener('hashchange', () => salesPopup.hidePopover());
 
 /**
  * Shows how many of an item are sold a day, and how big the best buy orders are, in the middle of the window. It stays until
- * it is closed, because people switch to the game meanwhile. Returns a way to add how opening the market went.
+ * it is closed, because people switch to the game meanwhile. station: where to look at the buy orders. Returns a way to add how opening the market went.
  */
-function showSales(typeId, name, sold, span) {
+function showSales(typeId, name, sold, span, station) {
   const outcome = h('p', { class: 'small quiet', role: 'status' }, 'Asking EVE to open the market window…');
   const orders = h('div', { role: 'status' }, h('p', { class: 'quiet' }, 'Reading the top buy orders…'));
   fill(salesPopup, h('h2', { id: 'popup-title' }, name), h('p', { class: 'figure' }, sold, h('small', {}, ' sold per day')), h('p', { class: 'quiet' }, span), orders, outcome,
     h('button', { type: 'button', autofocus: true, onclick: () => salesPopup.hidePopover() }, 'Close'));
   salesPopup.showPopover();
-  api(`/items/${typeId}/top-buy-orders`).then(({ average, orders: top }) => {
-    if (!top.length) return fill(orders, h('p', { class: 'quiet' }, 'No buy orders in Jita 4-4 right now.'));
+  api(`/items/${typeId}/top-buy-orders?station=${station.id}`).then(({ average, orders: top }) => {
+    if (!top.length) return fill(orders, h('p', { class: 'quiet' }, `No buy orders in ${station.short} right now.`));
     const largest = top.filter((o) => !o.counted).length;
     fill(orders, h('p', { class: 'figure' }, perDay(average), h('small', {}, ' units per buy order')),
-      h('p', { class: 'quiet' }, top.length === 1 ? 'The only buy order in Jita 4-4' : [`Average of the top ${top.length} buy orders in Jita 4-4`,
+      h('p', { class: 'quiet' }, top.length === 1 ? `The only buy order in ${station.short}` : [`Average of the top ${top.length} buy orders in ${station.short}`,
         largest > 0 && `, without the ${largest === 1 ? 'largest' : `${largest} largest`}`,
         h('small', {}, 'Best price first: ', top.map((o, i) => [i > 0 && ' · ', o.counted ? whole.format(o.units) : h('s', {}, whole.format(o.units))]))]));
   }).catch((err) => { if (me) fill(orders, h('p', { class: 'quiet' }, `Couldn’t read the buy orders. ${err.message}`)); });
@@ -998,13 +1003,14 @@ async function showBlueprints() {
 }
 
 /** Says so while older history is still being read, because longer periods are missing until then. */
-const archiveNote = (a) => a && a.days < a.wanted * 0.95 && h('p', { class: 'small' },
-  `Older market history is still loading${a.oldest ? ` and is complete back to ${a.oldest}` : ''}. Longer time frames appear in the list as their data comes in.`);
+const archiveNote = (a, what = 'Older market history') => a && a.days < a.wanted * 0.95 && h('p', { class: 'small' },
+  `${what} is still loading${a.oldest ? ` and is complete back to ${a.oldest}` : ''}. Longer time frames appear in the list as their data comes in.`);
 
 // ---- Margin Finder ----
 
 // dayProfit is in millions of ISK
-const marginFilter = { text: '', min: '30', max: '100', dayProfit: '10', sales: '10', period: '7' };
+const JITA_STATION = '60003760';
+const marginFilter = { station: JITA_STATION, text: '', min: '30', max: '100', dayProfit: '10', sales: '10', period: '7' };
 const marginSort = { key: 'margin', down: true };
 /** A buy order of 0.01 ISK makes for a margin of billions of percent, which nobody needs every digit of. */
 const marginText = (n) => n >= 1e6 ? `+${short.format(n)}%` : n >= 1000 ? `+${whole.format(n)}%` : percent(n);
@@ -1020,17 +1026,18 @@ const buildSign = (r) => withCard(h('span', { class: 'sign', tabIndex: 0, role: 
   ].filter(Boolean).map(([label, value]) => h('tr', {}, h('td', {}, label), h('td', {}, value))))));
 
 async function showMargins() {
-  const data = await pageData(`/margins?period=${marginFilter.period}`);
+  const data = await pageData(`/margins?station=${marginFilter.station}&period=${marginFilter.period}`);
   const { period, rows } = data;
+  const station = stationNamed(marginFilter.station), inJita = marginFilter.station === JITA_STATION;
   const dayPrice = (r) => r.buy * r.dailyVolume;
   const dayProfit = (r) => r.profit * r.dailyVolume;
-  const salesSpan = period === 1 ? 'On the latest day EVE has published, across The Forge region' : `Average over ${periodName(period)}, across The Forge region`;
+  const salesSpan = `${period === 1 ? 'On the latest day the app has' : `Average over ${periodName(period)}`}, across ${station.region}`;
   const columns = [
     { key: 'name', label: 'Item', value: (r) => r.name, cell: (r) => itemCell(r, r.group) },
     { key: 'game', label: 'In game', text: true, cell: (r) => h('div', { class: 'with-sign' }, h('span', { class: 'sign-place' }, r.build && buildSign(r)),
       marketButton(r.typeId, r.name, 'Open', { class: 'small', 'aria-label': `Open ${r.name} in the in-game market`,
-        onclick: (e) => openMarket(e.currentTarget, r.typeId, r.name, showSales(r.typeId, r.name, perDay(r.dailyVolume), salesSpan)) })) },
-    { key: 'price', label: 'Unit price', help: 'What you pay for one: the highest buy order in Jita 4-4, before the broker fee. Point at a price to see what it sells for.', value: (r) => r.buy,
+        onclick: (e) => openMarket(e.currentTarget, r.typeId, r.name, showSales(r.typeId, r.name, perDay(r.dailyVolume), salesSpan, station)) })) },
+    { key: 'price', label: 'Unit price', help: `What you pay for one: the highest buy order in ${station.short}, before the broker fee. Point at a price to see what it sells for.`, value: (r) => r.buy,
       cell: (r) => h('span', { title: `Lowest sell order: ${isk(r.sell)}` }, isk(r.buy)) },
     { key: 'sales', label: 'Sold per day', help: salesSpan, value: (r) => r.dailyVolume,
       cell: (r) => perDay(r.dailyVolume) },
@@ -1052,9 +1059,9 @@ async function showMargins() {
   };
   // An item someone already trades is no find.
   const matches = () => chosen().filter((r) => !r.ordered);
-  const loading = data.archive && data.archive.days < data.archive.wanted * 0.95;
+  const loading = !station.pricesAt || (data.archive && data.archive.days < data.archive.wanted * 0.95);
   const grid = table(columns, matches(), marginSort, rows.length ? 'Nothing matches these filters.'
-    : loading ? 'Sales history is still loading. Items show here once the app knows how many are sold a day.' : 'The app has no sales history for the items in Jita.');
+    : loading ? `Prices or sales history for ${station.short} are still loading. Items show here once the app has both.` : `The app has no sales history for the items in ${station.short}.`);
   const total = h('p', { class: 'total', role: 'status' });
   const drawTotal = () => {
     const n = matches().length, ordered = chosen().length - n;
@@ -1067,8 +1074,9 @@ async function showMargins() {
   drawTotal();
 
   fill(main,
-    h('h1', {}, 'Margin Finder'),
-    h('p', { class: 'quiet' }, 'What is left when you buy an item with a buy order in Jita 4-4 and sell it there with a sell order, for everything that sells at least once a day.'),
+    h('div', { class: 'page-top' }, h('h1', {}, 'Margin Finder'),
+      h('label', { class: 'station' }, 'Station', select('Station', me.stations.map((s) => [String(s.id), s.name]), marginFilter.station, (v) => { marginFilter.station = v; show(); }))),
+    h('p', { class: 'quiet' }, `What is left when you buy an item with a buy order in ${station.short} and sell it there with a sell order, for everything that sells at least once a day.`),
     h('div', { class: 'filters' },
       h('input', { type: 'search', placeholder: 'Search items', 'aria-label': 'Search items', value: marginFilter.text,
         oninput: (e) => { marginFilter.text = e.target.value; refilter(); } }),
@@ -1077,10 +1085,10 @@ async function showMargins() {
       select('Sold per day', SALES_CHOICES, marginFilter.sales, (v) => { marginFilter.sales = v; refilter(); }),
       periodSelect('Sales period', data, (v) => { marginFilter.period = v; show(); }),
       traderSelect()),
-    total, grid.box, archiveNote(data.archive),
-    h('p', { class: 'quiet small' }, `After a ${feeText(data.brokerFee)} broker fee on both orders and ${feeText(data.salesTax)} sales tax on the sale. Jita prices from ${time(me.pricesAt)}. `, feesFrom()),
-    h('p', { class: 'quiet small' }, h('span', { class: 'sign' }), ' Building this item costs less than the highest buy order, with your build settings. Point at the sign for the numbers.'),
-    h('p', { class: 'quiet small' }, 'Very high margins usually come from a buy order far below what the item is worth, such as 0.01 ISK, or from a lone sell order far above it. The maximum margin hides them. Items with an open buy or sell order on the Market Orders page, at any station, aren’t listed. To see everything, empty the margin and profit fields and pick Sells 1+ a day. Price and profit per day count everything sold across The Forge, so your own share will be smaller. Blueprints aren’t listed, because the app keeps no sales history for them.'));
+    total, grid.box, archiveNote(data.archive, inJita ? undefined : `Sales history for ${station.region}`),
+    h('p', { class: 'quiet small' }, `After a ${feeText(data.brokerFee)} broker fee on both orders and ${feeText(data.salesTax)} sales tax on the sale. Prices in ${station.short} from ${time(station.pricesAt)}. `, feesFrom(station.short, data.standingsKnown)),
+    h('p', { class: 'quiet small' }, h('span', { class: 'sign' }), ` Building this item costs less than the highest buy order, with your build settings${inJita ? '' : ' and materials from Jita'}. Point at the sign for the numbers.`),
+    h('p', { class: 'quiet small' }, `Very high margins usually come from a buy order far below what the item is worth, such as 0.01 ISK, or from a lone sell order far above it. The maximum margin hides them. Items with an open buy or sell order on the Market Orders page, at any station, aren’t listed. To see everything, empty the margin and profit fields and pick Sells 1+ a day. Price and profit per day count everything sold across ${station.region}, so your own share will be smaller. Blueprints aren’t listed, because the app keeps no sales history for them.`));
 }
 
 // ---- Invention: Recommended Jobs ----
@@ -1744,7 +1752,6 @@ const ORDER_NOTES = {
 // How long the server waits before it checks an order again that someone opened in the game
 const OPENED_WAIT_MS = 5 * 60_000;
 
-const JITA_STATION = '60003760';
 const orderFilter = { text: '', side: '', state: '', station: JITA_STATION };
 /** Several orders for one item, one of which has the best price: nothing to do there, so it is only listed when asked for. */
 const isSettled = (o) => o.state === 'best' && o.also.orders > 0;
@@ -1826,12 +1833,14 @@ async function showOrders() {
       cell: (o) => h('div', {}, owners.get(o.owner)?.replace(' (corporation)', ''),
         o.owner.startsWith('corp:') ? h('small', {}, `Placed by ${o.issuer ?? 'someone unknown'}`) : o.forCorporation && h('small', {}, 'For the corporation')) },
   ];
-  // Jita is always there, so the page can start on it.
-  const stations = new Map([[JITA_STATION, 'Jita IV - Moon 4 - Caldari Navy Assembly Plant'], ...rows.map((o) => [String(o.locationId), o.location ?? `Unknown location ${o.locationId}`])]);
+  // The trade hubs are always there, Jita first, with or without orders.
+  const hubs = me.stations.map((s) => String(s.id));
+  const hubRank = (id) => hubs.includes(id) ? hubs.indexOf(id) : hubs.length;
+  const stations = new Map([...me.stations.map((s) => [String(s.id), s.name]), ...rows.map((o) => [String(o.locationId), o.location ?? `Unknown location ${o.locationId}`])]);
   if (!stations.has(orderFilter.station)) orderFilter.station = '';
   const usual = rows.filter((o) => !isSettled(o));
   const ordersAt = Map.groupBy(usual, (o) => String(o.locationId));
-  const stationOptions = [['', `All stations (${whole.format(usual.length)})`], ...[...stations].sort((a, b) => (b[0] === JITA_STATION) - (a[0] === JITA_STATION) || a[1].localeCompare(b[1]))
+  const stationOptions = [['', `All stations (${whole.format(usual.length)})`], ...[...stations].sort((a, b) => hubRank(a[0]) - hubRank(b[0]) || a[1].localeCompare(b[1]))
     .map(([id, name]) => [id, `${name} (${whole.format(ordersAt.get(id)?.length ?? 0)})`])];
   const chosen = () => rows.filter((o) => (!orderFilter.station || String(o.locationId) === orderFilter.station) && (!orderFilter.side || o.buy === (orderFilter.side === 'buy')) && (!orderFilter.state || o.state === orderFilter.state) &&
     `${o.name} ${o.group ?? ''} ${o.location ?? ''} ${o.issuer ?? ''}`.toLowerCase().includes(orderFilter.text.toLowerCase()));
@@ -2359,9 +2368,9 @@ async function showSettings() {
     const standing = (n) => Number(n.toFixed(2));
     fill(feesOf, h('p', {}, !f.known ? `The app doesn’t know the skills of ${c.name} yet. `
       : [h('strong', {}, `${feeText(f.salesTax)} sales tax and ${feeText(f.brokerFee)} broker fee`), ` for ${c.name} in Jita 4-4. `],
-    f.needsLogin && !me.demo && [loginLink(c), f.known && f.state === null ? ' to count standings too.' : ' to keep this up to date.']),
-    f.known && h('p', { class: 'quiet small' }, `Accounting ${f.accounting}, Broker Relations ${f.brokerRelations}, ${f.state === null ? 'standings not known yet and counted as 0'
-      : `standing ${standing(f.state)} with the Caldari State and ${standing(f.navy)} with the Caldari Navy`}. Only the standings themselves count, without what skills such as Connections add.`));
+    f.needsLogin && !me.demo && [loginLink(c), f.known && f.faction === null ? ' to count standings too.' : ' to keep this up to date.']),
+    f.known && h('p', { class: 'quiet small' }, `Accounting ${f.accounting}, Broker Relations ${f.brokerRelations}, ${f.faction === null ? 'standings not known yet and counted as 0'
+      : `standing ${standing(f.faction)} with the Caldari State and ${standing(f.owner)} with the Caldari Navy`}. Only the standings themselves count, without what skills such as Connections add.`));
   };
   drawFees();
   const rigs = [['none', 'No material rig'], ['t1', 'Tech I (2%)'], ['t2', 'Tech II (2.4%)']];

@@ -1,6 +1,8 @@
 import { setMeta, transaction } from './db.js';
 import { JITA_4_4, loadMarket, saveIndustryData, savePrices } from './market.js';
-import { saveHistory } from './history.js';
+import { lastPublishedDay, saveHistory } from './history.js';
+import { saveHubPrices } from './hubs.js';
+import { HUBS } from './stations.js';
 import { loadStaticData, storeStaticData } from './sde.js';
 import { saveAssets } from './sync.js';
 import { createCalculator, readSettings } from './costs.js';
@@ -75,6 +77,21 @@ export const SAMPLE = {
   ],
 };
 
+/** Prices and sales at the other trade hubs: a bit dearer than Jita, with fewer sales */
+function seedHubs(db) {
+  const newest = lastPublishedDay(Date.now()) - 2;
+  HUBS.forEach(({ id, regionId }, n) => {
+    saveHubPrices(db, id, new Map(SAMPLE.prices.map(([type, sell, buy], i) => [type, { sell: sell * (1.06 + 0.02 * ((i + n) % 4)), buy: buy * (0.95 - 0.02 * ((i * 3 + n) % 4)) }])));
+    const addSales = db.prepare('INSERT OR REPLACE INTO hub_sales VALUES (?, ?, ?, ?)'), addFile = db.prepare('INSERT OR REPLACE INTO hub_files VALUES (?, ?, 1)');
+    transaction(db, () => {
+      for (let day = newest - 89; day <= newest; day++) {
+        SAMPLE.prices.forEach(([type, sell], i) => addSales.run(regionId, day, type, Math.round(2e9 / sell ** 1.2 / (4 + 3 * n) * (1.2 + Math.sin(day * 1.7 + i)))));
+        addFile.run(regionId, day);
+      }
+    });
+  });
+}
+
 export function seedSampleMarket(db) {
   storeStaticData(db, SAMPLE);
   savePrices(db, new Map(SAMPLE.prices.map(([id, sell, buy]) =>
@@ -109,6 +126,7 @@ export function seedSampleMarket(db) {
       });
     }
   });
+  seedHubs(db);
   setMeta(db, 'sample_market', 1);
 }
 
@@ -121,7 +139,8 @@ export function seedDemoAccount(db) {
       VALUES (?, ?, ?, ?, ?)`);
     add.run(PILOT, 1, 'Sample Pilot', CORPORATION, 1);
     add.run(CORPMATE, 2, 'Sample Corpmate', CORPORATION, 0);
-    db.prepare('UPDATE characters SET synced_at = ?, order_limit = 45, accounting = 4, broker_relations = 4, state_standing = 3.1, navy_standing = 5.4').run(Date.now());
+    db.prepare('UPDATE characters SET synced_at = ?, order_limit = 45, accounting = 4, broker_relations = 4, state_standing = 3.1, navy_standing = 5.4, hub_standings = ?')
+      .run(Date.now(), JSON.stringify({ 500002: 1.2, 500003: 4.5, 500004: -0.8, 1000086: 2.6 }));
     db.prepare('UPDATE corporations SET synced_at = ?').run(Date.now());
     const place = db.prepare('INSERT OR REPLACE INTO locations VALUES (?, ?, ?)');
     // Two encryption and some science skills, so some inventions lack one
