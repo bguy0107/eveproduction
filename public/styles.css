@@ -197,6 +197,7 @@ form.panel .fields { margin-top: 1rem; }
 .station { display: flex; align-items: center; gap: .6rem; margin-right: auto; }
 .stations { display: flex; flex-wrap: wrap; gap: .4rem 1rem; margin-right: auto; }
 .stations .station { margin-right: 0; }
+.heading + .stations { margin-top: .75rem; }
 .stations .station select { max-width: min(20.5rem, 60vw); }
 .station select { max-width: min(29rem, 60vw); }
 .refresh { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .75rem; }

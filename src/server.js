@@ -367,27 +367,42 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
       standingsKnown: Boolean(character) && (characterFees(character, station).faction ?? null) !== null };
   }
 
+  /**
+   * What someone's items cost to build with materials from the station they picked and sell for at another, or the same one.
+   * calculatorWith makes a calculator like that with other settings, borrowed has the materials that count at Jita prices.
+   */
+  function placesFor(req, { data, prices: jita, owned, settings }) {
+    const { station, prices, ...fees } = tradingAt(req, data, settings);
+    // Whoever sells at a hub is taken to live there, so materials come from the same place unless they pick another.
+    const from = tradingAt(req, data, settings, req.query.materials ? 'materials' : 'station');
+    const nearby = from.station === JITA ? jita : { ...jita, ...materialPricesAt(from.prices, jita.prices, settings.materialPrice) };
+    const calculatorWith = (changes) => createCalculator(data, nearby, { ...settings, brokerFee: from.brokerFee, ...changes }, owned, { prices, ...fees });
+    return { station, prices, fees, calculatorWith, borrowed: nearby.borrowed ?? new Set(),
+      picked: { station: station.id, materialsAt: from.station.id, ...fees, materialFee: settings.materialPrice === 'buy' ? from.brokerFee : null } };
+  }
+
   /** As periodsFor, for a trade hub besides Jita. */
   function hubPeriodsFor(req, { regionId }) {
     const { periods, archive } = hubTrades.span(regionId, config.hubDays);
     return { periods, period: closestPeriod(periods, PERIODS.includes(Number(req.query.period)) ? Number(req.query.period) : 30), archive };
   }
 
+  /** How many of one item are sold a day in the region of a trade hub besides Jita, or null while nothing is known. */
+  function regionSales(req, station, typeId) {
+    const { periods, period } = hubPeriodsFor(req, station);
+    return periods.length ? { period, dailyVolume: hubTrades.traded(station.regionId, period).get(typeId)?.dailyVolume ?? 0 } : null;
+  }
+
   api.get('/blueprints', async (req, res) => {
     const asked = context(req);
-    const { data, holdings, owned, settings, calculator } = asked;
-    const { station, prices, ...fees } = tradingAt(req, data, settings);
-    // Whoever sells at a hub is taken to live there, so materials come from the same place unless they pick another.
-    const from = tradingAt(req, data, settings, req.query.materials ? 'materials' : 'station');
-    const nearby = from.station === JITA ? asked.prices : { ...asked.prices, ...materialPricesAt(from.prices, asked.prices.prices, settings.materialPrice) };
-    const selling = station === JITA && from.station === JITA ? calculator
-      : createCalculator(data, nearby, { ...settings, brokerFee: from.brokerFee }, owned, { prices, ...fees });
+    const { data, holdings, owned } = asked;
+    const { station, prices, picked, calculatorWith } = placesFor(req, asked);
+    const calculator = calculatorWith({});
     const span = station === JITA ? periodsFor(req, data, 30) : hubPeriodsFor(req, station);
     const sales = station === JITA ? await salesFor(asked, span.period) : hubSales(asked, station, prices, span.period);
     await sendPacked(req, res, {
-      station: station.id, materials: from.station.id, ...fees, materialFee: settings.materialPrice === 'buy' ? from.brokerFee : null,
-      facilities: calculator.facilities, ...span,
-      rows: blueprintRows(data, selling, owned, holdings.assets, holdings.blueprints, sales),
+      ...picked, facilities: calculator.facilities, ...span,
+      rows: blueprintRows(data, calculator, owned, holdings.assets, holdings.blueprints, sales),
     });
   });
 
@@ -552,9 +567,10 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
 
   api.get('/queue', async (req, res) => {
     const asked = context(req);
-    const { data, prices, holdings, owned, settings } = asked;
+    const { data, holdings } = asked;
+    const { station, prices, picked, borrowed, calculatorWith } = placesFor(req, asked);
     // The plan itself decides which parts to make.
-    const calculatorIn = (systems) => createCalculator(data, prices, { ...settings, buildComponents: false, includeInvention: true, ...systems }, owned);
+    const calculatorIn = (systems) => calculatorWith({ buildComponents: false, includeInvention: true, ...systems });
     const calculator = calculatorIn({});
     const stock = createStock();
     if (req.query.stock !== '0') {
@@ -565,14 +581,15 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     const queue = queuedJobs(db, req.user.id);
     const { places, blueprints } = buildPlaces(req, data);
     const planned = planQueue(data, calculatorIn, queue, { stock, places, buyReactions: req.query.reactions === 'buy', makeAll: req.query.parts === 'make', usable: holdings.blueprints, everything: blueprints });
-    const sales = queue.length ? await salesFor(asked, 30) : null;
+    const sales = !queue.length ? null : station === JITA ? await salesFor(asked, 30) : hubSales(asked, station, prices, hubPeriodsFor(req, station).period);
     const jobs = planned.map(({ result, ...job }) => {
       const buildCost = job.total === null ? null : job.total / result.units;
       const { name, jita, estimate, usualPrice, profit, margin, dailyVolume } = saleFigures(data,
         { ...result, buildCost, ...calculator.profitAt(result.jita, buildCost) }, calculator, sales);
       return { ...job, typeId: result.productId, name, units: result.units, buildCost, jita, estimate, usualPrice, profit, margin, dailyVolume };
     });
-    await sendPacked(req, res, { jobs, shopping: shoppingList(jobs), places: Object.fromEntries(places), facilities: calculator.facilities });
+    const atJita = new Set(jobs.flatMap((j) => [...j.buying, ...j.parts]).map((b) => b.typeId).filter((id) => borrowed.has(id)));
+    await sendPacked(req, res, { ...picked, borrowed: [...atJita], jobs, shopping: shoppingList(jobs), places: Object.fromEntries(places), facilities: calculator.facilities });
   });
 
   api.post('/queue', (req, res) => {
@@ -638,7 +655,10 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
   }
 
   api.get('/items/:typeId', (req, res) => {
-    const { data, prices, holdings, settings, calculator } = context(req);
+    const asked = context(req);
+    const { data, holdings } = asked;
+    const { station, prices, fees, picked, calculatorWith } = placesFor(req, asked);
+    const calculator = calculatorWith({});
     const typeId = Number(req.params.typeId);
     const recipe = data.recipeByProduct.get(typeId);
     if (!recipe && !isListed(data.types.get(typeId))) throw new HttpError(404, 'There is no page for this item.');
@@ -647,18 +667,20 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     for (const a of holdings.assets) stock.set(a.type_id, (stock.get(a.type_id) ?? 0) + a.quantity);
     const name = (id) => data.types.get(id)?.name ?? `Type ${id}`;
     const onMarket = Boolean(data.types.get(typeId)?.marketGroupId);
-    const changes = jitaChanges(db, typeId, HEADLINE_PERIODS, prices.prices.get(typeId)?.sell, Date.now());
-    const { buy = null, sell = null } = prices.prices.get(typeId) ?? {};
+    const changes = jitaChanges(db, typeId, HEADLINE_PERIODS, asked.prices.prices.get(typeId)?.sell, Date.now());
+    const { buy = null, sell = null } = prices.get(typeId) ?? {};
     // As in the Margin Finder. The margin is missing when either kind of order is.
-    const trade = { buy, sell, ...(buy && sell && tradeMargin({ buy, sell }, settings)) };
+    const trade = { buy, sell, ...(buy && sell && tradeMargin({ buy, sell }, fees)) };
+    // The page has a history of its own for Jita.
+    const shared = { ...picked, name: name(typeId), onMarket, changes, trade, held: stock.get(typeId) ?? 0, sales: station === JITA ? null : regionSales(req, station, typeId) };
     if (!result || result.blueprint.source === 'none') {
-      return res.json({ kind: null, name: name(typeId), onMarket, changes, trade, held: stock.get(typeId) ?? 0, ...calculator.jitaPrice(typeId) });
+      return res.json({ kind: null, ...shared, ...calculator.jitaPrice(typeId) });
     }
     const mine = usableBlueprints(req);
     const toBuy = blueprintToBuy(data, typeId, mine, market().unsold);
     const volumes = result.materials.map((m) => data.types.get(m.typeId)?.volume ?? null);
     res.json({
-      ...result, name: name(typeId), onMarket, changes, trade, held: stock.get(typeId) ?? 0,
+      ...result, ...shared, borrowed: result.borrowed.map((id) => ({ typeId: id, name: name(id) })),
       facility: calculator.facilities[result.kind],
       materialVolume: volumes.includes(null) ? null : result.materials.reduce((sum, m, i) => sum + m.quantity * volumes[i], 0),
       blueprints: placedPrints(req, data, holdings.blueprints, typeId),

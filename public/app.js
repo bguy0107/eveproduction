@@ -188,6 +188,7 @@ async function show() {
     const latest = await api('/me');
     if (mine !== opened) return;
     me = latest;
+    checkPlaces();
     startTimers(me, page);
     drawNavigation(page);
     if (PAGES[page]) setTitle(PAGES[page]);
@@ -336,7 +337,7 @@ let clock = null; // { page, shown, latest, ahead, prices, assets, loads, askedA
 /** Pages whose data has a timer of its own */
 const READ_FOR = { queue: 'queue', wishlist: 'wishlist', jobs: 'jobs', contracts: 'contracts', contract: 'contracts', orders: 'orders', dashboard: 'dashboard', margins: 'margins' };
 /** The stations picked on a page that has prices for several */
-const stationsOn = (page) => page === 'margins' ? [marginFilter.station] : page === 'blueprints' ? [printFilter.station, printFilter.materials] : [];
+const stationsOn = (page) => page === 'margins' ? [marginFilter.station] : ['blueprints', 'item', 'queue'].includes(page) ? [pickedAt.station, pickedAt.materials] : [];
 /** Tells whether the server has read anything since that the page shows. */
 const dataVersion = (m, page) => JSON.stringify([m.fees, stationsOn(page).map((id) => stationNamed(id, m).pricesAt), READ_FOR[page] ? m[`${READ_FOR[page]}Version`] : [m.pricesAt, [...m.characters, ...m.corporations].map((x) => [x.id, x.syncedAt])]]);
 
@@ -547,6 +548,37 @@ const stationNamed = (id, m = me) => m.stations.find((s) => String(s.id) === id)
 /** Lets someone pick one of those stations, and loads the page again. */
 const stationSelect = (label, value, onchange) => h('label', { class: 'station' }, label,
   select(label, me.stations.map((s) => [String(s.id), s.name]), value, (v) => { onchange(v); show(); }));
+
+const JITA_STATION = '60003760';
+/**
+ * Where someone sells what they build and gets the materials, on every page about building. The browser remembers it, because
+ * items open in a new tab. An open tab keeps its own, so its numbers don't change behind someone's back.
+ */
+const SELL_AT = 'sell-at', MATERIALS_FROM = 'materials-from';
+const pickedAt = { station: localStorage.getItem(SELL_AT) ?? JITA_STATION, materials: localStorage.getItem(MATERIALS_FROM) ?? JITA_STATION };
+/** Goes back to Jita for a station the app doesn't have. */
+const checkPlaces = () => { for (const key of ['station', 'materials']) if (!stationNamed(pickedAt[key])) pickedAt[key] = JITA_STATION; };
+const pickPlaces = (picked) => {
+  Object.assign(pickedAt, picked);
+  localStorage.setItem(SELL_AT, pickedAt.station);
+  localStorage.setItem(MATERIALS_FROM, pickedAt.materials);
+};
+const placesAsked = () => `station=${pickedAt.station}&materials=${pickedAt.materials}`;
+/** Materials come along until someone picks another place for those. */
+const sellAt = (v) => pickPlaces({ station: v, ...(pickedAt.materials === pickedAt.station && { materials: v }) });
+const placeSelects = () => h('div', { class: 'stations' },
+  stationSelect('Sell at', pickedAt.station, sellAt),
+  stationSelect('Materials from', pickedAt.materials, (v) => pickPlaces({ materials: v })));
+/** Those two stations, what to call the first in a price, and which one has no prices yet */
+function pickedPlaces() {
+  const station = stationNamed(pickedAt.station), from = stationNamed(pickedAt.materials);
+  return { station, from, place: pickedAt.station === JITA_STATION ? 'Jita' : station.short, unread: [station, from].find((s) => !s.pricesAt) };
+}
+const materialsNote = ({ materialFee }, from) => `Materials count at the prices in ${from.short}${pickedAt.materials === JITA_STATION ? '' : ', or in Jita when nobody trades them there'}${
+  materialFee === null ? '' : `, with a ${feeText(materialFee)} broker fee for your own buy orders`}.`;
+const pricesFrom = ({ station, from }) => [...new Set([station, from])].map((s) => `Prices in ${s.short} from ${time(s.pricesAt)}`).join('. ');
+/** For pages that have something to show before the prices of a station are in */
+const unreadNote = ({ station, from, unread }) => unread && h('p', { class: 'caution', role: 'status' }, `Prices in ${unread.short} are still loading. Until then this page counts with ${[!from.pricesAt && 'Jita prices for materials', !station.pricesAt && 'EVE-wide averages for sales'].filter(Boolean).join(' and ')}. It updates by itself.`);
 
 /** Whose fees the profits on this page count with, and what is still missing to get them right. standingsKnown: with those at that station */
 function feesFrom(station = 'Jita 4-4', standingsKnown = trader().fees.known && trader().fees.faction !== null) {
@@ -932,8 +964,7 @@ async function showAssets() {
 const perDay = (n) => n === null || n === undefined ? '–' : n >= 1e6 ? short.format(n) : n >= 10 ? whole.format(n) : n === 0 ? '0' : n < 0.1 ? 'under 0.1' : n.toFixed(1);
 
 const SALES_CHOICES = [['1', 'Sells 1+ a day'], ['10', 'Sells 10+ a day'], ['100', 'Sells 100+ a day'], ['1000', 'Sells 1,000+ a day']];
-const JITA_STATION = '60003760';
-let printFilter = { station: JITA_STATION, materials: JITA_STATION, text: '', source: '', ready: false, sales: '1', period: '30' };
+let printFilter = { text: '', source: '', ready: false, sales: '1', period: '30' };
 
 const PERIODS = [['1', '1 day'], ['3', '3 days'], ['7', '7 days'], ['30', '30 days'], ['60', '60 days'], ['90', '90 days'], ['180', '180 days'], ['365', '1 year'], ['730', '2 years'], ['1095', '3 years']];
 const periodName = (days) => PERIODS.find(([d]) => d === String(days))[1];
@@ -946,10 +977,10 @@ const periodSelect = (label, { periods, period }, onchange) =>
 const printSort = { key: 'profit', down: true };
 
 async function showBlueprints() {
-  const data = await pageData(`/blueprints?owner=${owner}&station=${printFilter.station}&materials=${printFilter.materials}&period=${printFilter.period}`);
+  const data = await pageData(`/blueprints?owner=${owner}&${placesAsked()}&period=${printFilter.period}`);
   const { period } = data;
-  const station = stationNamed(printFilter.station), from = stationNamed(printFilter.materials);
-  const inJita = printFilter.station === JITA_STATION, place = inJita ? 'Jita' : station.short;
+  // Without a station's prices everything would seem to be missing there.
+  const { station, from, place, unread } = pickedPlaces();
   const prints = (r) => [
     r.originals && `${r.originals} original${r.originals > 1 ? 's' : ''}`,
     r.copies && `${r.copies} cop${r.copies > 1 ? 'ies' : 'y'}, ${whole.format(r.copyRuns)} runs`,
@@ -980,8 +1011,6 @@ async function showBlueprints() {
     { key: 'change', label: `Price vs ${comparedWith(period)}`, help: `${period <= 7 ? lastPeriod(period) : 'Last 7 days'} against ${comparedWith(period)}`, value: (r) => r.changePct,
       cell: (r) => h('span', { class: r.changePct < 0 ? 'bad' : r.changePct > 0 ? 'good' : '', title: `Average ${isk(r.periodAverage)}` }, percent(r.changePct)) },
   ];
-  // Without a station's prices everything would seem to be missing there.
-  const unread = [station, from].find((s) => !s.pricesAt);
   const matches = () => unread ? [] : data.rows.filter((r) => (!printFilter.ready || r.buildableRuns > 0) &&
     (!printFilter.source || source(r) === printFilter.source) &&
     // The server already leaves out what sells less than once a day. The rest without a figure is still loading.
@@ -998,12 +1027,7 @@ async function showBlueprints() {
   drawTotal();
 
   fill(main, 
-    h('div', { class: 'page-top' }, h('h1', {}, 'What To Build'), h('div', { class: 'stations' },
-      stationSelect('Sell at', printFilter.station, (v) => {
-        if (printFilter.materials === printFilter.station) printFilter.materials = v; // until someone picks another place for those
-        printFilter.station = v;
-      }),
-      stationSelect('Materials from', printFilter.materials, (v) => { printFilter.materials = v; }))),
+    h('div', { class: 'page-top' }, h('h1', {}, 'What To Build'), placeSelects()),
     h('p', { class: 'quiet' }, 'Profit on every item in EVE that can be built and sells at least once a day over the chosen period, and how many runs your materials already cover for the blueprints you own. Each row is checked on its own, so two rows can count the same materials. The price of a blueprint original you don’t own yet isn’t included.'),
     h('div', { class: 'filters' },
       h('input', { type: 'search', placeholder: 'Search items', 'aria-label': 'Search items', value: printFilter.text,
@@ -1017,11 +1041,10 @@ async function showBlueprints() {
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: printFilter.ready,
         onchange: (e) => { printFilter.ready = e.target.checked; refilter(); } }), 'Only what I can build now'),
       traderSelect()),
-    total, grid.box, archiveNote(data.archive, inJita ? undefined : `Sales history for ${station.region}`),
-    h('p', { class: 'quiet small' }, `Materials count at the prices in ${from.short}${printFilter.materials === JITA_STATION ? '' : ', or in Jita when nobody trades them there'}${
-      data.materialFee === null ? '' : `, with a ${feeText(data.materialFee)} broker fee for your own buy orders`}. What it costs to move anything isn’t included.`),
+    total, grid.box, archiveNote(data.archive, place === 'Jita' ? undefined : `Sales history for ${station.region}`),
+    h('p', { class: 'quiet small' }, `${materialsNote(data, from)} What it costs to move anything isn’t included.`),
     feesNote(data, station.short, data.standingsKnown),
-    assumptions(data.facilities, undefined, [...new Set([station, from])].map((s) => `Prices in ${s.short} from ${time(s.pricesAt)}`).join('. ')));
+    assumptions(data.facilities, undefined, pricesFrom({ station, from })));
 }
 
 /** Says so while older history is still being read, because longer periods are missing until then. */
@@ -1239,6 +1262,7 @@ const volumeToBuy = (items) => {
   const unknown = items.filter((i) => i.volume === null).length;
   return [h('strong', {}, cubic(items.reduce((sum, i) => sum + (i.volume ?? 0), 0))), unknown > 0 && ` without ${plural(unknown, 'item')} of unknown volume`];
 };
+const AT_JITA = 'At Jita price';
 const volumeCell = (i) => h('td', {}, i.volume === null ? '–' : i.volume ? cubic(i.volume) : h('span', { class: 'quiet' }, '–'));
 const headRow = (...labels) => h('thead', {}, h('tr', {}, labels.map((label, i) => h('th', { scope: 'col', class: i === 0 && 'text' }, label))));
 
@@ -1247,9 +1271,9 @@ const elsewhereCell = ({ elsewhere }, places) => h('td', {}, !elsewhere.length ?
   : withCard(h('span', { class: 'more-places', tabIndex: 0, 'aria-describedby': 'hover-card' }, whole.format(elsewhere.reduce((sum, e) => sum + e.units, 0))),
     () => h('table', {}, h('tbody', {}, elsewhere.map((e) => h('tr', {}, h('td', {}, places[e.location] ?? 'In space or an unknown place'), h('td', {}, whole.format(e.units))))))));
 
-/** at: the place that was checked, if it wasn't everywhere */
-const buyTable = (items, at, places) => h('div', { class: 'scroll' }, h('table', {}, headRow('Material', 'Needed', ...(at ? ['There', 'Elsewhere'] : ['You have']), 'To buy', 'Volume to buy', 'Each', 'Total'),
-  h('tbody', {}, items.map((b) => h('tr', {}, h('td', {}, itemCell(b, b.forInvention && 'For inventing')), h('td', {}, whole.format(b.needed)),
+/** at: the place that was checked, if it wasn't everywhere. atJita: what counts at the Jita price */
+const buyTable = (items, at, places, atJita) => h('div', { class: 'scroll' }, h('table', {}, headRow('Material', 'Needed', ...(at ? ['There', 'Elsewhere'] : ['You have']), 'To buy', 'Volume to buy', 'Each', 'Total'),
+  h('tbody', {}, items.map((b) => h('tr', {}, h('td', {}, itemCell(b, [b.forInvention && 'For inventing', atJita.has(b.typeId) && AT_JITA].filter(Boolean).join(' · '))), h('td', {}, whole.format(b.needed)),
     h('td', {}, whole.format(b.held)), at && elsewhereCell(b, places), h('td', {}, b.buy ? h('strong', {}, whole.format(b.buy)) : h('span', { class: 'good' }, 'Have it all')), volumeCell(b),
     h('td', {}, isk(b.each)), h('td', {}, isk(b.total)))))));
 
@@ -1265,7 +1289,7 @@ function getBlueprint(b) {
     ];
   }
   return [{ market: `Buy the original ${b.name}. Its price isn’t included.`, contract: `Buy a copy of the ${b.name} from a public contract. The cheapest price is included.`,
-    invention: `Invent the ${b.name}. Something it takes has no Jita price right now, so the cost isn’t known.` }[b.source] ?? `Find a copy of the ${b.name}. Neither the market nor a public contract sells one right now.`];
+    invention: `Invent the ${b.name}. Something it takes has no price right now, so the cost isn’t known.` }[b.source] ?? `Find a copy of the ${b.name}. Neither the market nor a public contract sells one right now.`];
 }
 
 const cautionSign = () => h('span', { class: 'sign', 'aria-hidden': 'true' });
@@ -1297,7 +1321,8 @@ function feesFor(job) {
   return `Job fees are for ${index(reactions ? reaction : manufacturing)}.${why}${!reactions && job.makes.some((m) => m.kind === 'reaction') ? ` Its reactions are for ${index(reaction)}, from your settings.` : ''}`;
 }
 
-function queuePanel(job, change, places) {
+/** place: what to call the station it is sold at. atJita: the materials that count at the Jita price */
+function queuePanel(job, change, places, place, atJita) {
   const at = job.location;
   const shipping = job.costs.shipping ? whole.format(job.costs.shipping) : '';
   const has = (step) => job.done.includes(step);
@@ -1316,7 +1341,7 @@ function queuePanel(job, change, places) {
   step(toBuy.length ? 'Buy what you’re missing' : 'Gather the materials', ['buy'], tick('buy', 'Buy what you’re missing'),
     h('div', { class: 'step-line' }, h('p', {}, toBuy.length ? [`${plural(toBuy.length, 'material')} for ${isk(toBuy.reduce((sum, b) => sum + (b.total ?? 0), 0))} ISK, `, volumeToBuy(toBuy), ' to ship.'] : at ? `Everything this takes is at ${at}.` : 'You have everything this takes.'),
       toBuy.length > 0 && copyButton('shopping list', multibuy(toBuy), 'Copy for Multibuy')),
-    fold(`queue-buy/${job.id}`, h('span', {}, `All materials (${job.buying.length})`), `${isk(job.buying.reduce((sum, b) => sum + (b.each ?? 0) * b.needed, 0))} with what you have`, buyTable(job.buying, at, places)));
+    fold(`queue-buy/${job.id}`, h('span', {}, `All materials (${job.buying.length})`), `${isk(job.buying.reduce((sum, b) => sum + (b.each ?? 0) * b.needed, 0))} with what you have`, buyTable(job.buying, at, places, atJita)));
   const away = job.finished ? 0 : toBuy.filter((b) => b.elsewhere.length).length;
   for (const makes of Map.groupBy(job.makes, (m) => `${m.level}/${m.kind}`).values()) {
     const reaction = makes[0].kind === 'reaction';
@@ -1335,7 +1360,7 @@ function queuePanel(job, change, places) {
     job.saved > 0.5 ? `Making parts saves ${isk(job.saved)}` : job.saved < -0.5 ? `Costs ${isk(-job.saved)} more than buying them all` : 'Buying them all is cheapest',
     h('div', { class: 'scroll' }, h('table', {}, headRow('Part', 'To get', 'Buying costs', 'Making costs', 'This job will'),
       h('tbody', {}, job.parts.map((p) => h('tr', {},
-        h('td', {}, itemCell(p, [p.kind === 'reaction' ? 'Reaction' : 'Component', !p.blueprint && h('div', { class: p.worthPrint && 'caution-text', title: p.worthPrint && 'Making this would cost less than buying it, but you don’t have the blueprint' }, noPrint(p.blueprintSource), p.worthPrint && '. Forced to buy item')], { print: !p.blueprint && p.blueprintId })),
+        h('td', {}, itemCell(p, [p.kind === 'reaction' ? 'Reaction' : 'Component', !p.blueprint && h('div', { class: p.worthPrint && 'caution-text', title: p.worthPrint && 'Making this would cost less than buying it, but you don’t have the blueprint' }, noPrint(p.blueprintSource), p.worthPrint && '. Forced to buy item'), atJita.has(p.typeId) && h('div', {}, 'Buying at Jita price')], { print: !p.blueprint && p.blueprintId })),
         h('td', {}, whole.format(p.needed)), partCost(p.buy, p.make), partCost(p.make, p.buy),
         h('td', {}, p.mustBuy ? h('span', { class: 'quiet', title: 'Because “Buy all reactions” is on' }, 'Buy') : select(`Make or buy ${p.name}`, [['', `Best: ${p.best === 'build' ? 'make' : 'buy'}`], ['build', 'Make it'], ['buy', 'Buy it']], p.chosen ?? '',
           (v) => change(job.id, { part: p.typeId, choice: v || null }))))))))); 
@@ -1365,7 +1390,7 @@ function queuePanel(job, change, places) {
     away > 0 && h('p', { class: 'small' }, `You have ${away === 1 ? '1 of the materials' : `${away} of the materials`} to buy at other places. “Elsewhere” in the list of all materials shows how many and where.`),
     job.gone && !job.finished && h('p', { class: 'caution' }, 'This blueprint is no longer among the ones you can see. A copy is gone once its job is delivered.'),
     job.missing.length > 0 && h('p', { class: 'caution' }, `The total isn’t known, because there is no price for ${job.missing.join(', ')}.`),
-    h('dl', { class: 'queue-sums' }, [['Total cost', isk(job.total)], ['Cost each', isk(job.buildCost)], [job.estimate ? 'EVE average each' : 'Jita price each', job.usualPrice === null ? isk(job.jita) : `${isk(job.jita)}, usually ${isk(job.usualPrice)}`],
+    h('dl', { class: 'queue-sums' }, [['Total cost', isk(job.total)], ['Cost each', isk(job.buildCost)], [job.estimate ? 'EVE average each' : `${place} price each`, job.usualPrice === null ? isk(job.jita) : `${isk(job.jita)}, usually ${isk(job.usualPrice)}`],
       ['Profit on the job', money(job.profit === null ? null : job.profit * job.units)], ['Margin', percent(job.margin)], ['Sold per day', perDay(job.dailyVolume)]].map(([label, value]) => h('div', {}, h('dt', {}, label), h('dd', {}, value)))),
     h('div', { class: 'breakdown' }, parts, hint,
       fold(`queue-cost/${job.id}`, h('span', {}, 'What the cost is made of'), isk(job.total), sumList([['Materials, including those you have', isk(job.costs.materials)], ['Job fees', isk(job.costs.fees)],
@@ -1375,7 +1400,9 @@ function queuePanel(job, change, places) {
 }
 
 async function showQueue(place) {
-  const { jobs, shopping, facilities, places } = await forThisPage(api(`/queue?owner=${owner}&stock=${queueView.stock ? 1 : 0}${queueView.buyReactions ? '&reactions=buy' : ''}${queueView.makeAll ? '&parts=make' : ''}`));
+  const data = await forThisPage(api(`/queue?owner=${owner}&${placesAsked()}&stock=${queueView.stock ? 1 : 0}${queueView.buyReactions ? '&reactions=buy' : ''}${queueView.makeAll ? '&parts=make' : ''}`));
+  const { jobs, shopping, facilities, places: built } = data, atJita = new Set(data.borrowed);
+  const { station, from, place: market, unread } = pickedPlaces();
   /** Saves a change and draws the page again where it was. what: null removes the job */
   const change = async (id, what) => {
     try {
@@ -1389,7 +1416,7 @@ async function showQueue(place) {
   const total = shopping.reduce((sum, b) => sum + (b.total ?? 0), 0);
   const before = place && notePlace();
   fill(main,
-    h('h1', {}, 'Build Queue'),
+    h('div', { class: 'page-top' }, h('h1', {}, 'Build Queue'), placeSelects()),
     h('p', { class: 'quiet' }, 'The jobs you plan to run, and every step it takes to finish them. Each part is made or bought, whichever is cheaper.'),
     !jobs.length ? h('div', { class: 'empty' }, 'No jobs yet. Press “Add to build queue” on an item’s page, or “Add to queue” next to a blueprint under ', h('a', { href: '#assets', onclick: () => { assetView = 'blueprints'; } }, 'Assets'), '.') : [
       h('div', { class: 'filters' },
@@ -1397,15 +1424,17 @@ async function showQueue(place) {
         h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: queueView.stock, onchange: (e) => { queueView.stock = e.target.checked; show(); } }), 'Use the materials you have'),
         Object.keys(QUEUE_SWITCHES).map(queueSwitch),
         traderSelect()),
+      unreadNote({ station, from, unread }),
       shopping.length > 0 && h('div', { class: 'breakdown queue-list' },
         h('div', { class: 'step-line' }, h('p', { class: 'total' }, 'Still to buy for the whole queue: ', h('strong', {}, `${isk(total)} ISK`), ', ', volumeToBuy(shopping), ' to ship'), copyButton('shopping list for the whole queue', multibuy(shopping), 'Copy for Multibuy')),
         fold('queue-shopping', h('span', {}, `Shopping list (${shopping.length})`), isk(total), h('div', { class: 'scroll' }, h('table', {}, headRow('Material', 'To buy', 'Volume', 'Each', 'Total'),
-          h('tbody', {}, shopping.map((b) => h('tr', {}, h('td', {}, itemCell(b)), h('td', {}, whole.format(b.buy)), volumeCell(b), h('td', {}, isk(b.each)), h('td', {}, isk(b.total))))))))),
-      jobs.map((job) => queuePanel(job, change, places)),
-      h('datalist', { id: 'build-places' }, Object.values(places).sort((a, b) => a.localeCompare(b)).map((name) => h('option', { value: name }))),
+          h('tbody', {}, shopping.map((b) => h('tr', {}, h('td', {}, itemCell(b, atJita.has(b.typeId) && AT_JITA)), h('td', {}, whole.format(b.buy)), volumeCell(b), h('td', {}, isk(b.each)), h('td', {}, isk(b.total))))))))),
+      jobs.map((job) => queuePanel(job, change, built, market, atJita)),
+      h('datalist', { id: 'build-places' }, Object.values(built).sort((a, b) => a.localeCompare(b)).map((name) => h('option', { value: name }))),
       h('p', { class: 'quiet small' }, 'The copied shopping lists can be pasted into Multibuy in the game. Making a part counts whole runs, so what is left over from the last one is part of its cost. Parts whose blueprint you don’t have are bought, unless you choose to make them.'),
-      h('p', { class: 'quiet small' }, 'Materials only count when they are at the place a job is built, or anywhere if you leave that empty, together with what your running jobs there will make. Job fees are for the system of that place. The structure, rigs and facility tax come from your settings, and so does the system for reactions that make parts, or for jobs without a place. Jobs higher in the queue get them first. The volume to ship is only for what is still to buy, with ships packaged. The shipping cost you fill in is for the whole job, and is part of its cost, profit and margin. What you have still counts as a cost, at its Jita price. Times leave out skills, structures and rigs, which make jobs faster.'),
-      feesNote(), assumptions(facilities, 'In your settings: building in')]);
+      h('p', { class: 'quiet small' }, 'Materials only count when they are at the place a job is built, or anywhere if you leave that empty, together with what your running jobs there will make. Job fees are for the system of that place. The structure, rigs and facility tax come from your settings, and so does the system for reactions that make parts, or for jobs without a place. Jobs higher in the queue get them first. The volume to ship is only for what is still to buy, with ships packaged. The shipping cost you fill in is for the whole job, and is part of its cost, profit and margin. What you have still counts as a cost, at the same price as what you buy. Times leave out skills, structures and rigs, which make jobs faster.'),
+      h('p', { class: 'quiet small' }, `${materialsNote(data, from)} Sold per day is for all of ${station.region}.`),
+      feesNote(data, station.short, data.standingsKnown), assumptions(facilities, 'In your settings: building in', pricesFrom({ station, from }))]);
   if (before) restorePlace(before);
 }
 
@@ -2203,15 +2232,19 @@ const skillsSummary = ({ known, skills }) => {
   return !known ? 'Levels not known yet' : tooLow ? `${tooLow} missing` : 'You have them all';
 };
 
+/** The sales in the region of a station besides Jita, which the market history below doesn't cover */
+const soldThere = ({ sales }, { region }) => sales ? [[`Sold per day in ${region}, over ${periodName(sales.period)}`, perDay(sales.dailyVolume)]] : [];
+
 /** What building it costs, line by line. The materials and blueprints are folded into their lines. */
-function buildBreakdown(d, whose) {
+function buildBreakdown(d, whose, { station, from, place }) {
+  const atJita = new Set(d.borrowed.map((b) => b.typeId));
   const print = {
     owned: ['Blueprint', 'You own it'],
     market: ['Blueprint', 'Not included: you’d need to buy the original'],
     contract: ['Blueprint copies, at the cheapest contract price', isk(d.blueprint.perRun * d.runs)],
     unknown: ['Blueprint copy', 'Not included: no contract sells one right now'],
     'invention-ignored': ['Invention', 'Not included, by your settings'],
-    invention: ['Invention', d.blueprint.unknown ? 'Not included: a datacore or relic has no Jita price' : isk(d.blueprint.perRun * d.runs)],
+    invention: ['Invention', d.blueprint.unknown ? 'Not included: a datacore or relic has no price' : isk(d.blueprint.perRun * d.runs)],
   }[d.blueprint.source];
   const count = d.blueprints.reduce((sum, b) => sum + b.count, 0);
   const copies = d.copies && wishable(copyList(d.productId, d.copies), { typeId: d.blueprintId, name: 'this blueprint' });
@@ -2224,10 +2257,11 @@ function buildBreakdown(d, whose) {
     h('div', { class: 'scroll' }, h('table', {},
       h('thead', {}, h('tr', {}, ['Material', 'Needed', 'You have', 'Each', 'Total'].map((t) => h('th', { scope: 'col' }, t)))),
       h('tbody', {}, d.materials.map((m) => h('tr', {},
-        h('td', {}, itemCell(m, m.build && 'Cheaper to build, priced that way', { whose, newTab: false })),
+        h('td', {}, itemCell(m, m.build ? 'Cheaper to build, priced that way' : atJita.has(m.typeId) && AT_JITA, { whose, newTab: false })),
         h('td', {}, whole.format(m.quantity)),
         h('td', { class: m.held < m.quantity ? 'quiet' : '' }, whole.format(m.held)),
         h('td', {}, isk(m.each)), h('td', {}, isk(m.total)))))))),
+    d.borrowed.length > 0 && h('p', { class: 'quiet small' }, `At the Jita price, because nobody trades ${d.borrowed.length === 1 ? 'it' : 'them'} in ${from.short}: ${d.borrowed.map((b) => b.name).join(', ')}.`),
     d.inventionSkills && fold(`skills/${d.productId}`, h('span', {}, `Invention skills (${d.inventionSkills.skills.length})`), skillsSummary(d.inventionSkills), inventionSkillList(d.inventionSkills)),
     sumList([
       [`Job fees in ${d.facility.system}`, isk(d.jobFee)],
@@ -2242,9 +2276,10 @@ function buildBreakdown(d, whose) {
     sumList([
       ['Total', isk(d.total), true],
       ['Build cost for one', isk(d.buildCost)],
-      [d.estimate ? 'Average price across EVE (none for sale in Jita)' : 'Jita price for one', isk(d.jita)],
+      [d.estimate ? `Average price across EVE (none for sale in ${place})` : `${place} price for one`, isk(d.jita)],
       ['Profit for one, after fees', signed(d.profit)],
-    ]), feesNote());
+      ...soldThere(d, station),
+    ]), h('p', { class: 'quiet small' }, materialsNote(d, from)), feesNote(d, station.short, d.standingsKnown));
 }
 
 /** The way EVE shows security: one decimal, and never 0.0 for low security. */
@@ -2329,19 +2364,20 @@ const priceMoves = (changes) => changes.map(({ period, changePct }) => h('span',
     : `Lowest sell price in Jita IV-4 now, against ${periodName(period)} ago`,
 }, `${periodName(period)} `, h('strong', { class: changePct > 0 ? 'good' : changePct < 0 && 'bad' }, percent(changePct))));
 
-/** What is left of buying an item with an own buy order in Jita and selling it with an own sell order, for under its name. */
-const tradeLine = ({ buy, sell, margin, profit }) => h('div', { class: 'moves' },
-  h('span', { title: 'Highest buy order in Jita IV-4' }, 'Buy ', h('strong', {}, buy ? isk(buy) : 'no orders')),
-  h('span', { title: 'Lowest sell order in Jita IV-4' }, 'Sell ', h('strong', {}, sell ? isk(sell) : 'no orders')),
+/** What is left of buying an item with an own buy order at a station and selling it with an own sell order, for under its name. */
+const tradeLine = ({ trade: { buy, sell, margin, profit }, brokerFee, salesTax }, { short }) => h('div', { class: 'moves' },
+  h('span', {}, short),
+  h('span', { title: `Highest buy order in ${short}` }, 'Buy ', h('strong', {}, buy ? isk(buy) : 'no orders')),
+  h('span', { title: `Lowest sell order in ${short}` }, 'Sell ', h('strong', {}, sell ? isk(sell) : 'no orders')),
   margin !== undefined && h('span', { title: `What is left when you buy with a buy order and sell with a sell order, as a share of what buying costs. After a ${
-    feeText(me.fees.brokerFee)} broker fee on both orders and ${feeText(me.fees.salesTax)} sales tax${me.fees.fromCharacter && trader().fees.known ? `, the fees of ${trader().name}` : ', the fees from your settings'}.` },
+    feeText(brokerFee)} broker fee on both orders and ${feeText(salesTax)} sales tax${me.fees.fromCharacter && trader().fees.known ? `, the fees of ${trader().name}` : ', the fees from your settings'}.` },
   'Margin after fees ', h('strong', { class: margin > 0 ? 'good' : margin < 0 && 'bad' }, marginText(margin)), ` (${signed(profit)} each)`));
 
 async function showItem(typeId, asked) {
   // A link from a corpmate may name a character or corporation that this person can't see.
   const whose = ownerOptions().some(([value]) => value === asked) ? asked : 'all';
   let d;
-  try { d = await pageData(`/items/${typeId}?owner=${whose}`); } catch (err) {
+  try { d = await pageData(`/items/${typeId}?owner=${whose}&${placesAsked()}`); } catch (err) {
     if (updating) throw err; // what the page shows is still better than the message
     if (me && !(err instanceof LeftPage)) {
       setTitle('Item', ITEM_TAB);
@@ -2350,19 +2386,23 @@ async function showItem(typeId, asked) {
     return;
   }
   setTitle(d.name, `${d.name} · ${ITEM_TAB}`);
+  const picked = pickedPlaces(), { station, place } = picked;
   const job = d.kind && `${d.kind === 'reaction' ? 'Reaction' : `ME ${d.me}`}, ${d.runs} run${d.runs > 1 ? 's' : ''}, makes ${whole.format(d.units)}`;
   fill(main, backLink(),
     wishable(h('div', { class: 'heading' }, icon(typeId),
       h('div', {}, h('div', { class: 'name' }, h('h1', {}, d.name),
-        h('div', { class: 'moves' }, h('span', {}, 'Jita'), priceMoves(d.changes))), d.onMarket && tradeLine(d.trade), h('p', { class: 'quiet small' }, job ?? 'Can’t be built')),
+        h('div', { class: 'moves' }, h('span', {}, 'Jita'), priceMoves(d.changes))), d.onMarket && station.pricesAt && tradeLine(d, station), h('p', { class: 'quiet small' }, job ?? 'Can’t be built')),
       d.onMarket && h('div', { class: 'in-game' }, traderSelect(), marketButton(typeId, d.name, 'Open market in game'))),
     { typeId: Number(typeId), name: d.name }, d.kind && !d.blueprints.length && { typeId: d.blueprintId, name: 'its blueprint' }),
-    d.kind ? buildBreakdown(d, whose) : sumList([
-      d.estimate ? ['Average price across EVE (none for sale in Jita)', isk(d.jita)] : ['Jita sell price', isk(d.sell)],
-      ['Jita buy price', isk(d.buy)],
+    d.kind ? placeSelects() : d.onMarket && h('div', { class: 'stations' }, stationSelect('Prices at', pickedAt.station, sellAt)),
+    unreadNote(picked),
+    d.kind ? buildBreakdown(d, whose, picked) : sumList([
+      d.estimate ? [`Average price across EVE (none for sale in ${place})`, isk(d.jita)] : [`${place} sell price`, isk(d.sell)],
+      [`${place} buy price`, isk(d.buy)],
+      ...soldThere(d, station),
       ['You have', whole.format(d.held)],
     ]),
-    !d.kind && d.onMarket && feesNote(),
+    !d.kind && d.onMarket && feesNote(d, station.short, d.standingsKnown),
     historySection(typeId, d.units));
 }
 

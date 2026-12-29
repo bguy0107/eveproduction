@@ -205,13 +205,14 @@ than 10 times the item's usual price that month, its profit counts with the usua
 **Sell at** and **Materials from** pick two of the trade hubs, both Jita 4-4 at first. Materials follow the station you sell at until you pick another
 one for them. The price, broker fee, sales and price change of the finished item are those where you sell, and materials, datacores included, count at the
 prices where you buy them. A material nobody trades there counts at its Jita price, and the build cost says how many do. Only the best price counts, not how many units are for sale at it, which matters more at the smaller hubs. Moving
-things between stations isn't included. Outside The Forge, sales and price changes go back 90 days. An item's page and the Build Queue keep using Jita prices.
+things between stations isn't included. Outside The Forge, sales and price changes go back 90 days. An item's page
+and the Build Queue have the same two lists. The browser remembers what you pick for all three, so an item you open or queue from this list costs and sells for the same there.
 
 Items nobody is selling in Jita, such as capital ships, use the average price across EVE and are marked with `~`.
 
 ## Trading fees
 
-Profits and margins count with the fees the character picked under **Trading as** pays in Jita 4-4, or on the Margin Finder and What To Build at the station you pick. With one character there is nothing to pick. The browser remembers it.
+Profits and margins count with the fees the character picked under **Trading as** pays in Jita 4-4, or at the station you pick on the Margin Finder, What To Build, the Build Queue and an item's page. With one character there is nothing to pick. The browser remembers it.
 
 - Sales tax: `7.5% × (1 − 11% × Accounting)`
 - Broker fee: `3% − 0.3% × Broker Relations − 0.03% × standing with the Caldari State − 0.02% × standing with the Caldari Navy`. At the other trade hubs, the standings that count are
@@ -227,11 +228,11 @@ On all other pages the fees are for Jita, also for sales on the Dashboard that h
 ## Margin Finder
 
 The margin is what is left when you buy with a buy order at the highest buy price at the station you pick, and sell there with a sell order at the lowest sell price:
-`sell × (1 − sales tax − broker fee) − buy × (1 + broker fee)`, as a share of what buying costs, broker fee included. The fees are [those of the character you trade with](#trading-fees). An item's page shows the margin in Jita 4-4 under its name.
+`sell × (1 − sales tax − broker fee) − buy × (1 + broker fee)`, as a share of what buying costs, broker fee included. The fees are [those of the character you trade with](#trading-fees). An item's page shows the margin at the station it says to sell at under the item's name.
 
 - **Station** starts on Jita 4-4. The others are Amarr VIII (Oris) - Emperor Family Academy, Dodixie IX - Moon 20 - Federation Navy Assembly Plant,
   Rens VI - Moon 8 - Brutor Tribe Treasury and Hek VIII - Moon 12 - Boundless Creation Factory. Buying at one and selling at another isn't covered. Their prices are read right after Jita's.
-  What To Build has the same choice, and all other pages keep using Jita prices.
+  The choice here is separate from the one that [What To Build, the Build Queue and item pages](#how-costs-are-worked-out) share. All other pages use Jita prices.
 - **Sold per day** covers the station's region (The Forge, Domain, Sinq Laison, Heimatar or Metropolis), over the period you pick. Items below 1 a day, and items whose sales history hasn't loaded yet, are left out.
 - **Very high margins** usually come from a 0.01 ISK buy order or a lone overpriced sell order. The maximum margin hides them.
 - **Unit price** is the highest buy order. Price and profit per day are the unit price and the profit each, times sold per day. They
@@ -267,6 +268,8 @@ Everyone has a queue of their own. A blueprint you add is a job.
 - **Adding a job:** press **Add to queue** next to a blueprint, on the item's page or on the Assets page under **Blueprints**. A copy can be queued once. Of
   several alike in one place, the one with the most runs goes first. Without the blueprint, the item's page has **Add to build queue**, and getting the
   blueprint becomes the first step: buying it, or copying and inventing with the decryptor that makes the job cheapest.
+- **Sell at** and **Materials from** pick two trade hubs for the whole queue, and are the same as on What To Build. The shopping list has the prices where you buy, and marks
+  what nobody trades there and counts at its Jita price. "Sold per day" is for the region you sell in.
 - **Steps** are in the order they can be done: get the blueprint, buy what is missing, run reactions and build components, and build the item. Parts in one step can be
   made at the same time. Ticking a step only marks it. Once the last one is ticked, the job no longer needs any materials.
 - **Make or buy:** each component and reaction is made when that costs less than buying it, for the amount this job needs and all the way down. Only whole runs
@@ -289,7 +292,7 @@ Everyone has a queue of their own. A blueprint you add is a job.
   unless that is in high security, where reactions can't be run. Without a place, or when the name doesn't start with a system, the systems from Settings count.
   The structure, rigs and facility tax are always those from Settings, with the rigs as strong as they are at that place's security.
 - **What you have** at that place is used first, together with what your running jobs there will make. Jobs higher in the queue get it first. It still counts as a cost
-  at its Jita price. EVE updates assets about once an hour, so something you just bought or delivered can take that long to count.
+  at the price of buying it. EVE updates assets about once an hour, so something you just bought or delivered can take that long to count.
 - **Shipping cost** is what you expect to pay to move things for a job, in ISK. Type it in full or short, like 25,000,000 or 25m. It is for the whole job, so check it
   when you change the runs. It counts in the job's total cost, cost each, profit and margin.
 - **Volume to ship** is the m³ of what is still to buy, for each job and for the whole queue, with ships packaged.
@@ -413,7 +416,8 @@ isn't something to ship. Items in Deliveries don't count.
 ## Market history
 
 Sales history covers The Forge, the region around Jita, because EVE doesn't offer it per station. An item's page shows
-[what is known about Jita IV-4 itself](#jita-iv-4-prices-and-sales) next to it. "Sold per day" counts days
+[what is known about Jita IV-4 itself](#jita-iv-4-prices-and-sales) next to it. Both stay the same whichever
+station you pick at the top of that page, and so do the price changes next to the item's name, but for another trade hub the page adds the units sold per day in its region. "Sold per day" counts days
 without sales as zero. EVE publishes one figure per day, at about 11:05 UTC the next day, so "Latest day" is the last
 full day, not the last 24 hours.
 

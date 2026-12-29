@@ -273,10 +273,10 @@ test('every item has a page, with a cost breakdown when it can be built', async 
   assert.equal(rifter.materials.find((m) => m.typeId === 34).held, 500);
   const units = rifter.materials.reduce((sum, m) => sum + m.quantity, 0);
   assert.ok(Math.abs(rifter.materialVolume - units * 0.01) < 1e-6);
-  const { changes, trade, ...tritanium } = await pilot.get('/items/34');
+  const { changes, trade, station, materialsAt, materialFee, standingsKnown, salesTax, brokerFee, ...tritanium } = await pilot.get('/items/34');
   assert.deepEqual(changes.map((c) => [c.period, typeof c.changePct]), [[3, 'number'], [7, 'number'], [30, 'number'], [90, 'number']]);
   assert.deepEqual(tritanium,
-    { kind: null, name: 'Tritanium', onMarket: true, held: 500, sell: 4.2, buy: 3.9, estimate: false, jita: 4.2 });
+    { kind: null, name: 'Tritanium', onMarket: true, held: 500, sell: 4.2, buy: 3.9, estimate: false, jita: 4.2, sales: null });
   // Blueprints and items that don't exist have none
   for (const id of [691, 999_999]) {
     assert.equal((await pilot.send(`/api/items/${id}`)).status, 404);
@@ -372,8 +372,8 @@ test('What To Build sells at one trade hub and buys materials at another', async
   const sells = (station, type) => db.prepare('SELECT sell FROM hub_prices WHERE station_id = ? AND type_id = ?').get(station, type).sell;
 
   const jita = await rifter(), split = await rifter(`?station=${AMARR}&materials=60003760&period=7`);
-  assert.deepEqual([jita.station, jita.materials, jita.jita], [STATION, STATION, 720_000]);
-  assert.deepEqual([split.station, split.materials, split.period, split.jita], [AMARR, STATION, 7, sells(AMARR, 587)]);
+  assert.deepEqual([jita.station, jita.materialsAt, jita.jita], [STATION, STATION, 720_000]);
+  assert.deepEqual([split.station, split.materialsAt, split.period, split.jita], [AMARR, STATION, 7, sells(AMARR, 587)]);
   assert.equal(split.buildCost, jita.buildCost);
   near(split.profit, sells(AMARR, 587) * 0.94 - jita.buildCost);
   const { sold } = db.prepare('SELECT SUM(volume) AS sold FROM hub_sales WHERE region_id = 10000043 AND type_id = 587 AND day > (SELECT MAX(day) FROM hub_files) - 7').get();
@@ -381,7 +381,7 @@ test('What To Build sells at one trade hub and buys materials at another', async
 
   // Materials come from where things are sold, unless another place is picked
   const amarr = await rifter(`?station=${AMARR}`), hek = await rifter(`?materials=${HEK}`);
-  assert.deepEqual([amarr.materials, hek.station, hek.materials, hek.jita], [AMARR, STATION, HEK, 720_000]);
+  assert.deepEqual([amarr.materialsAt, hek.station, hek.materialsAt, hek.jita], [AMARR, STATION, HEK, 720_000]);
   assert.ok(amarr.buildCost > jita.buildCost && hek.buildCost > jita.buildCost && amarr.buildCost !== hek.buildCost);
   assert.deepEqual(amarr.borrowed, []);
 
@@ -394,6 +394,49 @@ test('What To Build sells at one trade hub and buys materials at another', async
   db.exec('DELETE FROM hub_sales WHERE region_id = 10000042 AND type_id = 587');
   assert.ok(!(await pilot.get(`/blueprints?station=${HEK}`)).rows.some((r) => r.typeId === 587));
   assert.equal((await pilot.send('/api/blueprints?materials=1')).status, 400);
+});
+
+test('an item page and the Build Queue sell at one trade hub and buy materials at another', async (t) => {
+  const AMARR = 60008494, HEK = 60005686;
+  const { db, browser } = await startApp(t);
+  const pilot = browser();
+  await pilot.signIn('1-basic');
+  await pilot.send('/api/settings', { method: 'PUT', body: JSON.stringify({ characterFees: false, salesTax: 4, brokerFee: 2 }) });
+  const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6 * Math.abs(b), `${a} is not ${b}`);
+  const at = (station, type) => db.prepare('SELECT sell, buy FROM hub_prices WHERE station_id = ? AND type_id = ?').get(station, type);
+  const rifter = (query = '') => pilot.get(`/items/587${query}`);
+  const each = (materials, type) => materials.find((m) => m.typeId === type).each;
+
+  const jita = await rifter(), split = await rifter(`?station=${AMARR}&materials=${HEK}`);
+  assert.deepEqual([jita.station, jita.materialsAt, jita.jita, jita.sales, jita.borrowed], [STATION, STATION, 720_000, null, []]);
+  const { sell, buy } = at(AMARR, 587);
+  assert.deepEqual([split.station, split.materialsAt, split.jita, split.trade.sell, split.trade.buy], [AMARR, HEK, sell, sell, buy]);
+  near(split.trade.profit, sell * 0.94 - buy * 1.02);
+  near(split.profit, sell * 0.94 - split.buildCost);
+  assert.equal(each(split.materials, 34), at(HEK, 34).sell);
+  assert.ok(split.sales.dailyVolume > 0);
+  assert.deepEqual(split.changes, jita.changes); // those are Jita's
+  // The same numbers as on What To Build
+  const row = (await pilot.get(`/blueprints?station=${AMARR}&materials=${HEK}`)).rows.find((r) => r.typeId === 587);
+  assert.deepEqual([row.buildCost, row.jita, row.profit, row.dailyVolume], [split.buildCost, split.jita, split.profit, split.sales.dailyVolume]);
+  // Something that can't be built has the prices of the station too
+  assert.equal((await pilot.get(`/items/34?station=${AMARR}`)).sell, at(AMARR, 34).sell);
+
+  assert.equal((await pilot.send('/api/queue', { method: 'POST', body: JSON.stringify({ blueprintId: 691 }) })).status, 200);
+  const queue = (query) => pilot.get(`/queue?stock=0${query}`);
+  const home = await queue(''), far = await queue(`&station=${AMARR}&materials=${HEK}`);
+  assert.deepEqual([home.station, home.borrowed, home.jobs[0].jita], [STATION, [], 720_000]);
+  assert.deepEqual([far.station, far.materialsAt, far.jobs[0].jita, far.borrowed], [AMARR, HEK, sell, []]);
+  assert.deepEqual([each(far.jobs[0].buying, 34), each(far.shopping, 34)], [at(HEK, 34).sell, at(HEK, 34).sell]);
+  near(far.jobs[0].profit, sell * 0.94 - far.jobs[0].buildCost);
+  assert.equal(far.jobs[0].dailyVolume, split.sales.dailyVolume);
+
+  // What nobody trades there counts at the Jita price, and both pages say so
+  db.prepare('UPDATE hub_prices SET sell = NULL WHERE station_id = ? AND type_id = 34').run(HEK);
+  assert.deepEqual((await rifter(`?materials=${HEK}`)).borrowed, [{ typeId: 34, name: 'Tritanium' }]);
+  const lacking = await queue(`&materials=${HEK}`);
+  assert.deepEqual([lacking.borrowed, each(lacking.shopping, 34)], [[34], each(home.shopping, 34)]);
+  for (const path of ['items/587', 'queue']) assert.equal((await pilot.send(`/api/${path}?station=1`)).status, 400);
 });
 
 test('trading fees follow skills and unmodified standings', () => {
