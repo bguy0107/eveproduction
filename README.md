@@ -11,7 +11,7 @@ each item costs to build, and compares that with current Jita 4-4 prices.
 - **Jobs**: the industry jobs of your characters and corporation that are running, paused or ready to deliver. The menu shows
   how many are ready, and tiles at the top count the running ones by activity.
 - **What To Build**: profit on every item in the game that can be built, how many runs your materials already cover for the
-  blueprints you own, and whether it sells enough to be worth building. Compare prices and sales over 1 day
+  blueprints you own, and whether it sells enough to be worth building. Pick the trade hub to sell at and the one to buy materials at. Compare prices and sales over 1 day
   to 3 years. Only time frames this server has the data for are listed, so longer ones turn up as its history grows.
 - **Build Queue**: the jobs you plan to run. Add a blueprint from an item's page, or from **Blueprints** on the Assets page, and get every step it
   takes, whether to make or buy each component and reaction, and a shopping list to paste into the game's Multibuy.
@@ -198,15 +198,20 @@ Keep `.env` with the backup: the EVE logins in the database can only be read wit
 - Profit: Jita price, minus sales tax and broker fee, minus build cost. The price of a blueprint original isn't included.
   Items that need a copy nobody sells show no profit, only what that copy may cost at most.
 
-What To Build lists every item the market trades that has a real recipe and sells at least 1 a day in The Forge over the
-period you pick, whether or not you own the blueprint. Items whose sales history hasn't loaded yet stay in the list. When the cheapest Jita sell order asks more
+What To Build lists every item the market trades that has a real recipe and sells at least 1 a day in the region you sell in over the
+period you pick, whether or not you own the blueprint. Items whose sales history hasn't loaded yet stay in the list. When the cheapest sell order where you sell asks more
 than 10 times the item's usual price that month, its profit counts with the usual price.
+
+**Sell at** and **Materials from** pick two of the trade hubs, both Jita 4-4 at first. Materials follow the station you sell at until you pick another
+one for them. The price, broker fee, sales and price change of the finished item are those where you sell, and materials, datacores included, count at the
+prices where you buy them. A material nobody trades there counts at its Jita price, and the build cost says how many do. Only the best price counts, not how many units are for sale at it, which matters more at the smaller hubs. Moving
+things between stations isn't included. Outside The Forge, sales and price changes go back 90 days. An item's page and the Build Queue keep using Jita prices.
 
 Items nobody is selling in Jita, such as capital ships, use the average price across EVE and are marked with `~`.
 
 ## Trading fees
 
-Profits and margins count with the fees the character picked under **Trading as** pays in Jita 4-4, or on the Margin Finder at the station you pick. With one character there is nothing to pick. The browser remembers it.
+Profits and margins count with the fees the character picked under **Trading as** pays in Jita 4-4, or on the Margin Finder and What To Build at the station you pick. With one character there is nothing to pick. The browser remembers it.
 
 - Sales tax: `7.5% × (1 − 11% × Accounting)`
 - Broker fee: `3% − 0.3% × Broker Relations − 0.03% × standing with the Caldari State − 0.02% × standing with the Caldari Navy`. At the other trade hubs, the standings that count are
@@ -217,7 +222,7 @@ Standings count without what Connections or Diplomacy add, and bad ones raise th
 subscription. Both are read once an hour. Until a character has signed in again for standings, they count as 0, and until its skills are known, the fees in
 Settings count. To always use those, turn off "Use this character's skills and standings" there.
 
-Everywhere else the fees are for Jita, also for sales on the Dashboard that happened elsewhere. Changing the price of an order costs a fee too, which isn't counted.
+On all other pages the fees are for Jita, also for sales on the Dashboard that happened elsewhere. Changing the price of an order costs a fee too, which isn't counted.
 
 ## Margin Finder
 
@@ -226,7 +231,7 @@ The margin is what is left when you buy with a buy order at the highest buy pric
 
 - **Station** starts on Jita 4-4. The others are Amarr VIII (Oris) - Emperor Family Academy, Dodixie IX - Moon 20 - Federation Navy Assembly Plant,
   Rens VI - Moon 8 - Brutor Tribe Treasury and Hek VIII - Moon 12 - Boundless Creation Factory. Buying at one and selling at another isn't covered. Their prices are read right after Jita's.
-  All other pages keep using Jita prices.
+  What To Build has the same choice, and all other pages keep using Jita prices.
 - **Sold per day** covers the station's region (The Forge, Domain, Sinq Laison, Heimatar or Metropolis), over the period you pick. Items below 1 a day, and items whose sales history hasn't loaded yet, are left out.
 - **Very high margins** usually come from a 0.01 ISK buy order or a lone overpriced sell order. The maximum margin hides them.
 - **Unit price** is the highest buy order. Price and profit per day are the unit price and the profit each, times sold per day. They

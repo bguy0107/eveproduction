@@ -136,7 +136,7 @@ async function forThisPage(promise) {
 
 /** Loads the data of a page, or reuses what it had. */
 async function pageData(path) {
-  const version = `${dataVersion(me)}/${me.contractsVersion}/${me.marginsVersion}`;
+  const version = `${dataVersion(me)}/${me.contractsVersion}/${me.marginsVersion}/${me.stations.map((s) => s.pricesAt)}`;
   const known = kept.get(path);
   if (!updating && known?.version === version && Date.now() - known.at < KEEP_MS) return known.data;
   const data = await forThisPage(api(path));
@@ -335,8 +335,10 @@ let clock = null; // { page, shown, latest, ahead, prices, assets, loads, askedA
 
 /** Pages whose data has a timer of its own */
 const READ_FOR = { queue: 'queue', wishlist: 'wishlist', jobs: 'jobs', contracts: 'contracts', contract: 'contracts', orders: 'orders', dashboard: 'dashboard', margins: 'margins' };
+/** The stations picked on a page that has prices for several */
+const stationsOn = (page) => page === 'margins' ? [marginFilter.station] : page === 'blueprints' ? [printFilter.station, printFilter.materials] : [];
 /** Tells whether the server has read anything since that the page shows. */
-const dataVersion = (m, page) => JSON.stringify([m.fees, page === 'margins' && stationNamed(marginFilter.station, m).pricesAt, READ_FOR[page] ? m[`${READ_FOR[page]}Version`] : [m.pricesAt, [...m.characters, ...m.corporations].map((x) => [x.id, x.syncedAt])]]);
+const dataVersion = (m, page) => JSON.stringify([m.fees, stationsOn(page).map((id) => stationNamed(id, m).pricesAt), READ_FOR[page] ? m[`${READ_FOR[page]}Version`] : [m.pricesAt, [...m.characters, ...m.corporations].map((x) => [x.id, x.syncedAt])]]);
 
 /** Turns the waiting times from the server into moments on this computer's clock, which may run ahead or behind. */
 function setClock(m) {
@@ -542,6 +544,10 @@ const loginLink = (c, text = 'Sign in again') => h('a', { href: `/auth/login${c.
 /** A station the app has prices for, by its id as a page keeps it */
 const stationNamed = (id, m = me) => m.stations.find((s) => String(s.id) === id);
 
+/** Lets someone pick one of those stations, and loads the page again. */
+const stationSelect = (label, value, onchange) => h('label', { class: 'station' }, label,
+  select(label, me.stations.map((s) => [String(s.id), s.name]), value, (v) => { onchange(v); show(); }));
+
 /** Whose fees the profits on this page count with, and what is still missing to get them right. standingsKnown: with those at that station */
 function feesFrom(station = 'Jita 4-4', standingsKnown = trader().fees.known && trader().fees.faction !== null) {
   const c = trader();
@@ -551,7 +557,7 @@ function feesFrom(station = 'Jita 4-4', standingsKnown = trader().fees.known && 
   return [`These are the fees of ${c.name} in ${station}, by skills${standingsKnown ? ' and standings' : ' only'}. `,
     !standingsKnown && c.fees.needsLogin && !me.demo ? [loginLink(c), ' to count standings too.'] : change];
 }
-const feesNote = () => h('p', { class: 'quiet small' }, `Profits count with ${feeText(me.fees.salesTax)} sales tax and, for your own orders, a ${feeText(me.fees.brokerFee)} broker fee. `, feesFrom());
+const feesNote = ({ salesTax, brokerFee } = me.fees, ...at) => h('p', { class: 'quiet small' }, `Profits count with ${feeText(salesTax)} sales tax and, for your own orders, a ${feeText(brokerFee)} broker fee. `, feesFrom(...at));
 
 /**
  * say: shows how it went, at the bottom of the window unless the button has a better place for it
@@ -648,9 +654,9 @@ const itemCell = (row, note, { whose = owner, newTab = true, print } = {}) => wi
   h('div', {}, h('a', { href: `#item/${row.typeId}${whose === 'all' ? '' : `/${whose}`}`, target: newTab && '_blank' }, row.name),
     note && h('small', {}, note))), row, print && { typeId: print, name: 'its blueprint' });
 
-/** A Jita price, marked when it is only the EVE-wide average. */
-const priceCell = (row) => row.estimate
-  ? h('span', { title: 'Nobody is selling this in Jita. This is the average price across EVE.' }, `~${isk(row.jita)}`)
+/** A price, marked when it is only the EVE-wide average. */
+const priceCell = (row, place = 'Jita') => row.estimate
+  ? h('span', { title: `Nobody is selling this in ${place}. This is the average price across EVE.` }, `~${isk(row.jita)}`)
   : isk(row.jita ?? row.sell);
 const worth = (row) => {
   const each = row.usualPrice ?? row.sell ?? (row.estimate ? row.jita : null);
@@ -685,8 +691,8 @@ const verdictCell = (row) => {
     h('span', { class: `verdict ${v.toLowerCase()}` }, v), h('small', {}, `${saving(row).toFixed(1)}% less`));
 };
 
-const assumptions = (f, lead = 'Building in') => h('p', { class: 'quiet small' },
-  `${lead} ${f.manufacturing.system} (cost index ${(f.manufacturing.index * 100).toFixed(2)}%), reactions in ${f.reaction.system} (${(f.reaction.index * 100).toFixed(2)}%). Jita prices from ${time(me.pricesAt)}. `,
+const assumptions = (f, lead = 'Building in', prices = `Jita prices from ${time(me.pricesAt)}`) => h('p', { class: 'quiet small' },
+  `${lead} ${f.manufacturing.system} (cost index ${(f.manufacturing.index * 100).toFixed(2)}%), reactions in ${f.reaction.system} (${(f.reaction.index * 100).toFixed(2)}%). ${prices}. `,
   h('a', { href: '#settings' }, 'Change settings'));
 
 /** How much more or less everything in a row is worth than it was at the start of the period. */
@@ -926,7 +932,8 @@ async function showAssets() {
 const perDay = (n) => n === null || n === undefined ? '–' : n >= 1e6 ? short.format(n) : n >= 10 ? whole.format(n) : n === 0 ? '0' : n < 0.1 ? 'under 0.1' : n.toFixed(1);
 
 const SALES_CHOICES = [['1', 'Sells 1+ a day'], ['10', 'Sells 10+ a day'], ['100', 'Sells 100+ a day'], ['1000', 'Sells 1,000+ a day']];
-let printFilter = { text: '', source: '', ready: false, sales: '1', period: '30' };
+const JITA_STATION = '60003760';
+let printFilter = { station: JITA_STATION, materials: JITA_STATION, text: '', source: '', ready: false, sales: '1', period: '30' };
 
 const PERIODS = [['1', '1 day'], ['3', '3 days'], ['7', '7 days'], ['30', '30 days'], ['60', '60 days'], ['90', '90 days'], ['180', '180 days'], ['365', '1 year'], ['730', '2 years'], ['1095', '3 years']];
 const periodName = (days) => PERIODS.find(([d]) => d === String(days))[1];
@@ -939,8 +946,10 @@ const periodSelect = (label, { periods, period }, onchange) =>
 const printSort = { key: 'profit', down: true };
 
 async function showBlueprints() {
-  const data = await pageData(`/blueprints?owner=${owner}&period=${printFilter.period}`);
+  const data = await pageData(`/blueprints?owner=${owner}&station=${printFilter.station}&materials=${printFilter.materials}&period=${printFilter.period}`);
   const { period } = data;
+  const station = stationNamed(printFilter.station), from = stationNamed(printFilter.materials);
+  const inJita = printFilter.station === JITA_STATION, place = inJita ? 'Jita' : station.short;
   const prints = (r) => [
     r.originals && `${r.originals} original${r.originals > 1 ? 's' : ''}`,
     r.copies && `${r.copies} cop${r.copies > 1 ? 'ies' : 'y'}, ${whole.format(r.copyRuns)} runs`,
@@ -950,32 +959,36 @@ async function showBlueprints() {
   const SOURCES = { market: 'Blueprint original for sale', invention: 'Blueprint from invention', contract: 'Blueprint copy from a contract', unknown: 'Needs a blueprint copy' };
   // What a copy costs isn't known, so neither is the profit.
   const needsCopy = (r) => source(r) === 'unknown';
-  const usual = 'The Jita price is more than 10 times what people have paid this month, so the profit counts with the usual price.';
+  const usual = `The ${place} price is more than 10 times what people have paid this month, so the profit counts with the usual price.`;
   const columns = [
     { key: 'name', label: 'Item', value: (r) => r.name, cell: (r) => itemCell(r, r.owned ? prints(r) : SOURCES[source(r)], { print: !r.owned && r.blueprintId }) },
     { key: 'ready', label: 'Can build now', help: 'Runs covered by the materials you hold', value: (r) => r.buildableRuns,
       cell: (r) => !r.owned ? h('span', { class: 'quiet' }, 'No blueprint') : r.buildableRuns ? `${whole.format(r.buildableRuns)} run${r.buildableRuns > 1 ? 's' : ''}` : h('span', { class: 'quiet' }, 'Short of materials') },
-    { key: 'cost', label: 'Build cost', help: 'For one unit', value: (r) => r.buildCost, cell: costCell },
-    { key: 'jita', label: 'Jita price', help: 'For one unit', value: (r) => r.jita,
-      cell: (r) => r.usualPrice === null ? priceCell(r) : h('div', { title: usual }, isk(r.jita), h('small', {}, `usually ${isk(r.usualPrice)}`)) },
+    { key: 'cost', label: 'Build cost', help: `For one unit, with materials from ${from.short}`, value: (r) => r.buildCost,
+      cell: (r) => !r.borrowed.length || r.buildCost === null ? costCell(r) : h('div', {}, costCell(r),
+        h('small', { title: `Not for sale in ${from.short}, so at the Jita price: ${r.borrowed.join(', ')}` }, `${r.borrowed.length} at Jita price`)) },
+    { key: 'jita', label: `${place} price`, help: 'What one unit sells for', value: (r) => r.jita,
+      cell: (r) => r.usualPrice === null ? priceCell(r, place) : h('div', { title: usual }, isk(r.jita), h('small', {}, `usually ${isk(r.usualPrice)}`)) },
     { key: 'profit', label: 'Profit each', help: 'After sales tax and broker fee', value: (r) => needsCopy(r) ? null : r.profit,
       cell: (r) => !needsCopy(r) || r.profit === null || r.profit <= 0 ? h('span', { class: r.profit < 0 ? 'bad' : '' }, signed(r.profit))
         : h('div', { class: 'quiet', title: 'Neither the market nor a public contract sells this blueprint right now. If you find a copy, building only pays when the copy costs less than this for each item it makes.' },
           'Depends on the copy', h('small', {}, `if under ${isk(r.profit)} each`)) },
     { key: 'margin', label: 'Margin', help: 'Profit as a share of build cost', value: (r) => needsCopy(r) ? null : r.margin,
       cell: (r) => needsCopy(r) ? '–' : h('span', { class: r.margin < 0 ? 'bad' : r.margin > 0 ? 'good' : '' }, percent(r.margin)) },
-    { key: 'sales', label: 'Sold per day', help: period === 1 ? 'On the latest day EVE has published, across The Forge region' : `Average over ${periodName(period)}, across The Forge region`, value: (r) => r.dailyVolume,
+    { key: 'sales', label: 'Sold per day', help: `${period === 1 ? 'On the latest day the app has' : `Average over ${periodName(period)}`}, across ${station.region}`, value: (r) => r.dailyVolume,
       cell: (r) => perDay(r.dailyVolume) },
     { key: 'change', label: `Price vs ${comparedWith(period)}`, help: `${period <= 7 ? lastPeriod(period) : 'Last 7 days'} against ${comparedWith(period)}`, value: (r) => r.changePct,
       cell: (r) => h('span', { class: r.changePct < 0 ? 'bad' : r.changePct > 0 ? 'good' : '', title: `Average ${isk(r.periodAverage)}` }, percent(r.changePct)) },
   ];
-  const matches = () => data.rows.filter((r) => (!printFilter.ready || r.buildableRuns > 0) &&
+  // Without a station's prices everything would seem to be missing there.
+  const unread = [station, from].find((s) => !s.pricesAt);
+  const matches = () => unread ? [] : data.rows.filter((r) => (!printFilter.ready || r.buildableRuns > 0) &&
     (!printFilter.source || source(r) === printFilter.source) &&
     // The server already leaves out what sells less than once a day. The rest without a figure is still loading.
     (printFilter.sales === '1' || r.dailyVolume >= Number(printFilter.sales)) &&
     `${r.name} ${r.group}`.toLowerCase().includes(printFilter.text.toLowerCase()));
   const grid = table(columns, matches(), printSort,
-    'Nothing matches these filters.');
+    unread ? `Prices in ${unread.short} are still loading. This page updates by itself.` : 'Nothing matches these filters.');
   const total = h('p', { class: 'total', role: 'status' });
   const drawTotal = () => {
     const n = matches().length;
@@ -985,7 +998,12 @@ async function showBlueprints() {
   drawTotal();
 
   fill(main, 
-    h('h1', {}, 'What To Build'),
+    h('div', { class: 'page-top' }, h('h1', {}, 'What To Build'), h('div', { class: 'stations' },
+      stationSelect('Sell at', printFilter.station, (v) => {
+        if (printFilter.materials === printFilter.station) printFilter.materials = v; // until someone picks another place for those
+        printFilter.station = v;
+      }),
+      stationSelect('Materials from', printFilter.materials, (v) => { printFilter.materials = v; }))),
     h('p', { class: 'quiet' }, 'Profit on every item in EVE that can be built and sells at least once a day over the chosen period, and how many runs your materials already cover for the blueprints you own. Each row is checked on its own, so two rows can count the same materials. The price of a blueprint original you don’t own yet isn’t included.'),
     h('div', { class: 'filters' },
       h('input', { type: 'search', placeholder: 'Search items', 'aria-label': 'Search items', value: printFilter.text,
@@ -999,7 +1017,11 @@ async function showBlueprints() {
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: printFilter.ready,
         onchange: (e) => { printFilter.ready = e.target.checked; refilter(); } }), 'Only what I can build now'),
       traderSelect()),
-    total, grid.box, archiveNote(data.archive), feesNote(), assumptions(data.facilities));
+    total, grid.box, archiveNote(data.archive, inJita ? undefined : `Sales history for ${station.region}`),
+    h('p', { class: 'quiet small' }, `Materials count at the prices in ${from.short}${printFilter.materials === JITA_STATION ? '' : ', or in Jita when nobody trades them there'}${
+      data.materialFee === null ? '' : `, with a ${feeText(data.materialFee)} broker fee for your own buy orders`}. What it costs to move anything isn’t included.`),
+    feesNote(data, station.short, data.standingsKnown),
+    assumptions(data.facilities, undefined, [...new Set([station, from])].map((s) => `Prices in ${s.short} from ${time(s.pricesAt)}`).join('. ')));
 }
 
 /** Says so while older history is still being read, because longer periods are missing until then. */
@@ -1009,7 +1031,6 @@ const archiveNote = (a, what = 'Older market history') => a && a.days < a.wanted
 // ---- Margin Finder ----
 
 // dayProfit is in millions of ISK
-const JITA_STATION = '60003760';
 const marginFilter = { station: JITA_STATION, text: '', min: '30', max: '100', dayProfit: '10', sales: '10', period: '7' };
 const marginSort = { key: 'margin', down: true };
 /** A buy order of 0.01 ISK makes for a margin of billions of percent, which nobody needs every digit of. */
@@ -1075,7 +1096,7 @@ async function showMargins() {
 
   fill(main,
     h('div', { class: 'page-top' }, h('h1', {}, 'Margin Finder'),
-      h('label', { class: 'station' }, 'Station', select('Station', me.stations.map((s) => [String(s.id), s.name]), marginFilter.station, (v) => { marginFilter.station = v; show(); }))),
+      stationSelect('Station', marginFilter.station, (v) => { marginFilter.station = v; })),
     h('p', { class: 'quiet' }, `What is left when you buy an item with a buy order in ${station.short} and sell it there with a sell order, for everything that sells at least once a day.`),
     h('div', { class: 'filters' },
       h('input', { type: 'search', placeholder: 'Search items', 'aria-label': 'Search items', value: marginFilter.text,

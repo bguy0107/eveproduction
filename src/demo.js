@@ -82,10 +82,10 @@ function seedHubs(db) {
   const newest = lastPublishedDay(Date.now()) - 2;
   HUBS.forEach(({ id, regionId }, n) => {
     saveHubPrices(db, id, new Map(SAMPLE.prices.map(([type, sell, buy], i) => [type, { sell: sell * (1.06 + 0.02 * ((i + n) % 4)), buy: buy * (0.95 - 0.02 * ((i * 3 + n) % 4)) }])));
-    const addSales = db.prepare('INSERT OR REPLACE INTO hub_sales VALUES (?, ?, ?, ?)'), addFile = db.prepare('INSERT OR REPLACE INTO hub_files VALUES (?, ?, 1)');
+    const addSales = db.prepare('INSERT OR REPLACE INTO hub_sales VALUES (?, ?, ?, ?, ?)'), addFile = db.prepare('INSERT OR REPLACE INTO hub_files VALUES (?, ?, 1)');
     transaction(db, () => {
       for (let day = newest - 89; day <= newest; day++) {
-        SAMPLE.prices.forEach(([type, sell], i) => addSales.run(regionId, day, type, Math.round(2e9 / sell ** 1.2 / (4 + 3 * n) * (1.2 + Math.sin(day * 1.7 + i)))));
+        SAMPLE.prices.forEach(([type, sell], i) => addSales.run(regionId, day, type, Math.round(2e9 / sell ** 1.2 / (4 + 3 * n) * (1.2 + Math.sin(day * 1.7 + i))), sell * (1 + 0.05 * Math.sin(day / 9 + i + n))));
         addFile.run(regionId, day);
       }
     });

@@ -53,11 +53,11 @@ CREATE TABLE IF NOT EXISTS jita_sales_days (day INTEGER PRIMARY KEY, minutes REA
 -- The Jita orders as last read, packed, so the estimate goes on where it was after a restart. Only ever one row.
 CREATE TABLE IF NOT EXISTS jita_reading (id INTEGER PRIMARY KEY CHECK (id = 1), at INTEGER NOT NULL, orders BLOB NOT NULL);
 
--- The best prices at the trade hubs besides Jita, and how many of each item sold there per day, for the whole region. Then the archive files read for that.
+-- The best prices at the trade hubs besides Jita, and how many of each item sold there per day and at what average price, for the whole region. Then the archive files read for that.
 CREATE TABLE IF NOT EXISTS hub_prices (
   station_id INTEGER, type_id INTEGER, sell REAL, buy REAL, PRIMARY KEY (station_id, type_id)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS hub_sales (
-  region_id INTEGER, day INTEGER, type_id INTEGER, volume INTEGER NOT NULL, PRIMARY KEY (region_id, day, type_id)) WITHOUT ROWID;
+  region_id INTEGER, day INTEGER, type_id INTEGER, volume INTEGER NOT NULL, average REAL, PRIMARY KEY (region_id, day, type_id)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS hub_files (region_id INTEGER, day INTEGER, total INTEGER NOT NULL, PRIMARY KEY (region_id, day)) WITHOUT ROWID;
 
 -- People
@@ -212,13 +212,15 @@ export function openDb(file) {
     ['characters', 'order_limit', 'INTEGER'],
     ['characters', 'accounting', 'INTEGER'], ['characters', 'broker_relations', 'INTEGER'],
     ['build_queue', 'location', 'TEXT'], ['build_queue', 'shipping', 'REAL NOT NULL DEFAULT 0'],
-    ['characters', 'skill_levels', 'TEXT'], ['characters', 'state_standing', 'REAL'], ['characters', 'navy_standing', 'REAL'], ['characters', 'hub_standings', 'TEXT']];
+    ['characters', 'skill_levels', 'TEXT'], ['characters', 'state_standing', 'REAL'], ['characters', 'navy_standing', 'REAL'], ['characters', 'hub_standings', 'TEXT'],
+    ['hub_sales', 'average', 'REAL']];
   for (const [table, column, type] of added) {
     const columns = db.prepare('SELECT name FROM pragma_table_info(?)').all(table).map((c) => c.name);
     if (columns.includes(column)) continue;
     db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
     // Reads everything again soon, instead of leaving containers out until it is due.
     if (column === 'container_id') db.exec('UPDATE characters SET sync_after = 0; UPDATE corporations SET sync_after = 0');
+    if (column === 'average') db.exec('DELETE FROM hub_files');
     if (column === 'hangar') db.exec('UPDATE corporations SET sync_after = 0');
   }
   db.exec('CREATE INDEX IF NOT EXISTS assets_hangar ON assets (hangar, owner)');

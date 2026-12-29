@@ -83,7 +83,7 @@ export function saleFigures(data, result, calculator, { traded, usualPrices }) {
 
 /**
  * One row per blueprint type held, with how many runs the held materials cover, and one for every other item that can
- * be built. Items known to sell less than MIN_DAILY_SALES are left out. usualPrices: for items whose Jita price is far above what people pay, what they do pay.
+ * be built. Items known to sell less than MIN_DAILY_SALES are left out. usualPrices: for items whose price is far above what people pay, what they do pay.
  */
 export function blueprintRows(data, calculator, owned, assets, blueprints, { traded = new Map(), usualPrices = new Map() } = {}) {
   const stock = new Map();
@@ -98,7 +98,7 @@ export function blueprintRows(data, calculator, owned, assets, blueprints, { tra
   const row = (recipe, more) => {
     const result = calculator.evaluate(recipe);
     return {
-      ...saleFigures(data, result, calculator, { traded, usualPrices }), me: result.me, blueprintId: recipe.blueprintId,
+      ...saleFigures(data, result, calculator, { traded, usualPrices }), me: result.me, blueprintId: recipe.blueprintId, borrowed: result.borrowed.map((id) => data.types.get(id)?.name ?? `Type ${id}`),
       blueprintSource: result.blueprint.source, blueprintUnknown: Boolean(result.blueprint.unknown),
       ...more,
     };

@@ -29,9 +29,9 @@ export async function parseArchive(lines, regionId, typeIds) {
   return rows;
 }
 
-/** Picks only how many were sold, in several regions. */
+/** Picks how many were sold in several regions, and at what average price. */
 export async function parseSales(lines, regionIds, typeIds) {
   const rows = [];
-  for await (const { regionId, typeId, day, volume } of readRows(lines, regionIds, typeIds)) rows.push({ regionId, typeId, day, volume });
+  for await (const { regionId, typeId, day, volume, average } of readRows(lines, regionIds, typeIds)) rows.push({ regionId, typeId, day, volume, average });
   return rows;
 }

@@ -33,7 +33,7 @@ export function loadConfig({ demo = false } = {}) {
     // How far back to fill in market history from EVE Ref's archives. 0 turns that off.
     historyDays: demo ? 0 : Math.min(Math.max(Number(env.HISTORY_DAYS ?? 1095) || 0, 0), 3650),
     // How far back to keep sales at the other trade hubs. Three years of four more regions would take hundreds of MB.
-    hubDays: demo ? 7 : Math.min(90, Number(env.HISTORY_DAYS ?? 1095) || 0),
+    hubDays: demo ? 14 : Math.min(90, Number(env.HISTORY_DAYS ?? 1095) || 0),
     // How many days of Jita prices and sales to keep. Left empty, nothing is deleted.
     jitaKeepDays: Math.max(Math.floor(Number(env.JITA_HISTORY_DAYS)) || 0, 0) || Infinity,
     dbFile: path.join(ROOT, 'data', demo ? 'demo.sqlite' : 'app.sqlite'),

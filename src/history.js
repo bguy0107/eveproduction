@@ -15,8 +15,8 @@ const PATIENCE_MS = 5000;
 // Slow sellers don't trade every day. A price this many days old still counts as the price at that time.
 const LAST_TRADE_DAYS = 14;
 // What an item usually trades for is the middle price of the days traded in this many days, if there are enough.
-const USUAL_DAYS = 30;
-const USUAL_MIN_TRADES = 5;
+export const USUAL_DAYS = 30;
+export const USUAL_MIN_TRADES = 5;
 // A day further from the usual price than this many times is taken for a stray sale.
 export const STRAY_FACTOR = 2;
 

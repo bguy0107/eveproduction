@@ -9,7 +9,7 @@ import { copiesForSale } from './blueprint-copies.js';
 import { blueprintToBuy } from './blueprint-sales.js';
 import { loadMarket, topBuyOrders } from './market.js';
 import { createCalculator, readSettings } from './costs.js';
-import { bestBlueprints, blueprintPlaces, blueprintRows, isListed, itemRows, readOwned, saleFigures } from './inventory.js';
+import { bestBlueprints, blueprintPlaces, blueprintRows, buildableTypes, isListed, itemRows, readOwned, saleFigures } from './inventory.js';
 import {
   archiveProgress, availablePeriods, closestPeriod, compare, createSharedTrades, historyPending, overpriced, PERIODS, priceChanges, tradeReader, typesToFollow,
 } from './history.js';
@@ -17,7 +17,7 @@ import { jitaChanges, JITA_DAYS, jitaItem } from './jita-history.js';
 import { NotAllowedError } from './accounts.js';
 import { LoginExpiredError, loginScopes } from './sso.js';
 import { characterFees } from './fees.js';
-import { createHubTrades, hubPrices, hubPricesAt } from './hubs.js';
+import { createHubTrades, hubPrices, hubPricesAt, materialPricesAt } from './hubs.js';
 import { JITA, STATIONS } from './stations.js';
 import { marginRows, tradeMargin } from './margins.js';
 import { inventionJobs } from './invention.js';
@@ -189,10 +189,10 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
       ?? characters.find((c) => config.demo || accounts.canOpenWindows(c)) ?? characters[0];
   }
 
-  /** The station someone trades at: ?station=, or Jita. */
-  function stationOf(req) {
-    if (!req.query.station) return JITA;
-    const station = STATIONS.find((s) => s.id === Number(req.query.station));
+  /** The station someone trades at: ?station= or another key, or Jita. */
+  function stationOf(req, key = 'station') {
+    if (!req.query[key]) return JITA;
+    const station = STATIONS.find((s) => s.id === Number(req.query[key]));
     if (!station) throw new HttpError(400, 'The app doesn’t have prices for this station.');
     return station;
   }
@@ -346,14 +346,48 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     return { traded, usualPrices: await sharedTrades.overpriced(data, prices.prices, now) };
   }
 
+  /** The same for a trade hub besides Jita, by the sales in its region. */
+  function hubSales({ data, owned }, { regionId }, prices, period) {
+    const known = hubTrades.traded(regionId, period), usualPrices = hubTrades.overpriced(regionId, prices);
+    if (!hubTrades.span(regionId).periods.length) return { traded: known, usualPrices }; // nothing is known yet, so nothing is left out
+    const makes = new Set([...buildableTypes(data), ...[...owned.keys()].map((id) => data.recipes.get(id)?.productId).filter(Boolean)]);
+    const traded = new Map([...makes].map((id) => [id, known.get(id) ?? { dailyVolume: 0 }]));
+    // Those that rarely trade there have no usual price of that region, but may have one in The Forge.
+    const others = [...makes].filter((id) => known.get(id)?.dailyVolume >= 1 && !usualPrices.has(id) && prices.get(id)?.sell);
+    for (const [id, usual] of overpriced(db, others, Date.now(), prices)) usualPrices.set(id, usual);
+    return { traded, usualPrices };
+  }
+
+  /** A station someone picked, with its prices and what their character pays there: { station, prices, salesTax, brokerFee, standingsKnown } */
+  function tradingAt(req, data, settings, key = 'station') {
+    const station = stationOf(req, key);
+    const character = tradingCharacter(req);
+    const { salesTax, brokerFee } = station === JITA ? settings : pricingOf(req, data.systems, station);
+    return { station, prices: station === JITA ? market().prices : hubPrices(db, station.id), salesTax, brokerFee,
+      standingsKnown: Boolean(character) && (characterFees(character, station).faction ?? null) !== null };
+  }
+
+  /** As periodsFor, for a trade hub besides Jita. */
+  function hubPeriodsFor(req, { regionId }) {
+    const { periods, archive } = hubTrades.span(regionId, config.hubDays);
+    return { periods, period: closestPeriod(periods, PERIODS.includes(Number(req.query.period)) ? Number(req.query.period) : 30), archive };
+  }
+
   api.get('/blueprints', async (req, res) => {
     const asked = context(req);
-    const { data, holdings, owned, calculator } = asked;
-    const span = periodsFor(req, data, 30);
+    const { data, holdings, owned, settings, calculator } = asked;
+    const { station, prices, ...fees } = tradingAt(req, data, settings);
+    // Whoever sells at a hub is taken to live there, so materials come from the same place unless they pick another.
+    const from = tradingAt(req, data, settings, req.query.materials ? 'materials' : 'station');
+    const nearby = from.station === JITA ? asked.prices : { ...asked.prices, ...materialPricesAt(from.prices, asked.prices.prices, settings.materialPrice) };
+    const selling = station === JITA && from.station === JITA ? calculator
+      : createCalculator(data, nearby, { ...settings, brokerFee: from.brokerFee }, owned, { prices, ...fees });
+    const span = station === JITA ? periodsFor(req, data, 30) : hubPeriodsFor(req, station);
+    const sales = station === JITA ? await salesFor(asked, span.period) : hubSales(asked, station, prices, span.period);
     await sendPacked(req, res, {
-      facilities: calculator.facilities,
-      ...span,
-      rows: blueprintRows(data, calculator, owned, holdings.assets, holdings.blueprints, await salesFor(asked, span.period)),
+      station: station.id, materials: from.station.id, ...fees, materialFee: settings.materialPrice === 'buy' ? from.brokerFee : null,
+      facilities: calculator.facilities, ...span,
+      rows: blueprintRows(data, selling, owned, holdings.assets, holdings.blueprints, sales),
     });
   });
 
@@ -369,24 +403,20 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
   });
 
   api.get('/margins', async (req, res) => {
-    const { data, prices, settings, calculator } = context(req);
-    const station = stationOf(req);
+    const { data, settings, calculator } = context(req);
+    // The calculator goes on with Jita's prices and fees, because that is where materials are bought.
+    const { station, prices, ...fees } = tradingAt(req, data, settings);
     const visible = visibleOwners(req.user.id);
     const ordered = itemsOrdered(comparedOrders(db, visible, visible, Date.now()), station.id);
-    const character = tradingCharacter(req);
-    const about = { station: station.id, standingsKnown: Boolean(character) && (characterFees(character, station).faction ?? null) !== null };
-    // The calculator goes on with Jita's prices and fees, because that is where materials are bought.
-    const { salesTax, brokerFee } = station === JITA ? settings : pricingOf(req, data.systems, station);
-    const send = (span, stationPrices, traded) => sendPacked(req, res, {
-      ...span, ...about, salesTax, brokerFee, rows: marginRows(data, stationPrices, traded, { salesTax, brokerFee }, calculator, ordered),
+    const send = (span, traded) => sendPacked(req, res, {
+      ...span, station: station.id, ...fees, rows: marginRows(data, prices, traded, fees, calculator, ordered),
     });
     if (station === JITA) {
       const span = periodsFor(req, data, 30);
-      return send(span, prices.prices, await sharedTrades.compare(data, span.period, Date.now(), { everything: true }));
+      return send(span, await sharedTrades.compare(data, span.period, Date.now(), { everything: true }));
     }
-    const { periods, archive } = hubTrades.span(station.regionId, config.hubDays);
-    const period = closestPeriod(periods, PERIODS.includes(Number(req.query.period)) ? Number(req.query.period) : 30);
-    await send({ periods, period, archive }, hubPrices(db, station.id), hubTrades.traded(station.regionId, period));
+    const span = hubPeriodsFor(req, station);
+    await send(span, hubTrades.traded(station.regionId, span.period));
   });
 
   api.get('/jobs', (req, res) => {

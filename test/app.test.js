@@ -361,6 +361,41 @@ test('the Margin Finder shows another trade hub with its own prices, sales and b
   assert.deepEqual([without.brokerFee, without.standingsKnown], [1.5, false]);
 });
 
+test('What To Build sells at one trade hub and buys materials at another', async (t) => {
+  const AMARR = 60008494, HEK = 60005686;
+  const { db, browser } = await startApp(t);
+  const pilot = browser();
+  await pilot.signIn('1-basic');
+  await pilot.send('/api/settings', { method: 'PUT', body: JSON.stringify({ characterFees: false, salesTax: 4, brokerFee: 2 }) });
+  const rifter = async (query = '') => { const d = await pilot.get(`/blueprints${query}`); return { ...d, ...d.rows.find((r) => r.typeId === 587) }; };
+  const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6 * Math.abs(b), `${a} is not ${b}`);
+  const sells = (station, type) => db.prepare('SELECT sell FROM hub_prices WHERE station_id = ? AND type_id = ?').get(station, type).sell;
+
+  const jita = await rifter(), split = await rifter(`?station=${AMARR}&materials=60003760&period=7`);
+  assert.deepEqual([jita.station, jita.materials, jita.jita], [STATION, STATION, 720_000]);
+  assert.deepEqual([split.station, split.materials, split.period, split.jita], [AMARR, STATION, 7, sells(AMARR, 587)]);
+  assert.equal(split.buildCost, jita.buildCost);
+  near(split.profit, sells(AMARR, 587) * 0.94 - jita.buildCost);
+  const { sold } = db.prepare('SELECT SUM(volume) AS sold FROM hub_sales WHERE region_id = 10000043 AND type_id = 587 AND day > (SELECT MAX(day) FROM hub_files) - 7').get();
+  near(split.dailyVolume, sold / 7);
+
+  // Materials come from where things are sold, unless another place is picked
+  const amarr = await rifter(`?station=${AMARR}`), hek = await rifter(`?materials=${HEK}`);
+  assert.deepEqual([amarr.materials, hek.station, hek.materials, hek.jita], [AMARR, STATION, HEK, 720_000]);
+  assert.ok(amarr.buildCost > jita.buildCost && hek.buildCost > jita.buildCost && amarr.buildCost !== hek.buildCost);
+  assert.deepEqual(amarr.borrowed, []);
+
+  // A material nobody sells there counts at the Jita price, and the row says which
+  db.prepare('UPDATE hub_prices SET sell = NULL WHERE station_id = ? AND type_id = 34').run(AMARR);
+  const lacking = await rifter(`?station=${AMARR}`);
+  assert.deepEqual(lacking.borrowed, ['Tritanium']);
+  assert.ok(lacking.buildCost < amarr.buildCost && lacking.buildCost > jita.buildCost);
+  // Items that didn't sell in the region are left out
+  db.exec('DELETE FROM hub_sales WHERE region_id = 10000042 AND type_id = 587');
+  assert.ok(!(await pilot.get(`/blueprints?station=${HEK}`)).rows.some((r) => r.typeId === 587));
+  assert.equal((await pilot.send('/api/blueprints?materials=1')).status, 400);
+});
+
 test('trading fees follow skills and unmodified standings', () => {
   const fees = (accounting, brokerRelations, faction, owner) => Object.values(tradingFees({ accounting, brokerRelations, faction, owner }));
   assert.deepEqual(fees(0, 0, 0, 0), [7.5, 3]);

@@ -1,10 +1,10 @@
 import { getMeta, setMeta, transaction } from './db.js';
-import { ARCHIVE_SETTLE_DAYS, createArchiveReader, lastPublishedDay, PERIODS, toDate, toDay, writeSlowly } from './history.js';
+import { ARCHIVE_SETTLE_DAYS, createArchiveReader, lastPublishedDay, median, PERIODS, STRAY_ASK_FACTOR, toDate, toDay, USUAL_DAYS, USUAL_MIN_TRADES, writeSlowly } from './history.js';
 import { createOrderBook } from './market.js';
 import { HUBS } from './stations.js';
 
 /*
- * Prices and sales at the trade hubs besides Jita, for the Margin Finder. They have tables and jobs of their own, so nothing that
+ * Prices and sales at the trade hubs besides Jita, for the Margin Finder and What To Build. They have tables and jobs of their own, so nothing that
  * goes wrong here can hold up Jita's prices or its sales estimate.
  */
 
@@ -51,6 +51,20 @@ export async function updateHubPrices(db, esi, { freshMs = 0, now = Date.now } =
 export const hubPrices = (db, stationId) =>
   new Map(db.prepare('SELECT type_id, sell, buy FROM hub_prices WHERE station_id = ?').all(stationId).map((p) => [p.type_id, p]));
 
+/**
+ * What materials cost at a hub, for the build cost calculator: { prices, borrowed }. What nobody sells there, or nobody buys, counts at
+ * Jita's price instead, because one missing material would leave the cost of everything made with it unknown. Those are in borrowed.
+ */
+export function materialPricesAt(hub, jita, side) {
+  const prices = new Map(hub), borrowed = new Set();
+  for (const [id, p] of jita) {
+    if ((hub.get(id)?.[side] ?? null) !== null || p[side] === null) continue;
+    prices.set(id, p);
+    borrowed.add(id);
+  }
+  return { prices, borrowed };
+}
+
 // ---- Sales ----
 
 const REGION_IDS = [...new Set(HUBS.map((s) => s.regionId))];
@@ -66,8 +80,8 @@ export function missingHubDays(db, totals, wanted, now) {
 
 /** Saves archive files: [{ day, total, rows }]. As with the other archives, a day only counts once all of it is there. */
 export async function saveHubSales(db, files, gapMs) {
-  const add = db.prepare('INSERT OR REPLACE INTO hub_sales VALUES (?, ?, ?, ?)');
-  await writeSlowly(db, files.flatMap((f) => f.rows), (r) => add.run(r.regionId, r.day, r.typeId, r.volume), gapMs,
+  const add = db.prepare('INSERT OR REPLACE INTO hub_sales VALUES (?, ?, ?, ?, ?)');
+  await writeSlowly(db, files.flatMap((f) => f.rows), (r) => add.run(r.regionId, r.day, r.typeId, r.volume, r.average), gapMs,
     (a, b) => a.regionId - b.regionId || a.day - b.day || a.typeId - b.typeId);
   transaction(db, () => {
     const done = db.prepare('INSERT OR REPLACE INTO hub_files VALUES (?, ?, ?)');
@@ -106,32 +120,61 @@ export async function importHubSales(db, { typeIds, wanted, contact, dbFile, now
 
 /** Reads how much each item sells in a hub's region. The archives change about once a day, so each answer is kept until they do. */
 export function createHubTrades(db) {
-  const kept = new Map(); // `${region}/${period}` -> { version, traded }
+  const kept = new Map(); // what was worked out -> { version, value }
+  const files = (regionId) => db.prepare(`SELECT MIN(day) AS oldest, MAX(day) AS newest, COUNT(*) AS days, TOTAL(total) AS size
+    FROM hub_files WHERE region_id = ?`).get(regionId);
+  function once(key, { newest, days, size }, work) {
+    const version = `${newest}/${days}/${size}`;
+    if (kept.get(key)?.version !== version) kept.set(key, { version, value: work() });
+    return kept.get(key).value;
+  }
 
   /**
    * How far the sales of a region go: { periods, archive }, for offering only the periods they cover.
    * wanted: how many days this server fills in
    */
   function span(regionId, wanted) {
-    const { days, oldest, newest } = db.prepare('SELECT COUNT(*) AS days, MIN(day) AS oldest, MAX(day) AS newest FROM hub_files WHERE region_id = ?').get(regionId);
+    const { days, oldest, newest } = files(regionId);
     return { periods: days ? PERIODS.filter((p) => oldest <= newest - p + 1) : [],
       archive: wanted ? { days, oldest: days ? toDate(oldest) : null, wanted } : null };
   }
 
-  /** What sold over the last `period` archived days: type -> { dailyVolume }. Items that didn't sell at all aren't in it. */
+  /**
+   * How items traded over the last `period` archived days: type -> { dailyVolume, average, changePct }, with the same meaning as from
+   * compare() for The Forge. Items that didn't sell in that time aren't in it.
+   */
   function traded(regionId, period) {
-    const { newest, files, size } = db.prepare('SELECT MAX(day) AS newest, COUNT(*) AS files, TOTAL(total) AS size FROM hub_files WHERE region_id = ?').get(regionId);
-    const key = `${regionId}/${period}`, version = `${newest}/${files}/${size}`;
-    if (kept.get(key)?.version !== version) {
-      const start = newest - period + 1;
+    const known = files(regionId);
+    return once(`${regionId}/${period}`, known, () => {
+      const start = known.newest - period + 1;
       // A day that isn't there isn't counted as one without sales.
-      const { days } = db.prepare('SELECT COUNT(*) AS days FROM hub_files WHERE region_id = ? AND day BETWEEN ? AND ?').get(regionId, start, newest);
-      const rows = db.prepare('SELECT type_id, SUM(volume) AS volume FROM hub_sales WHERE region_id = ? AND day BETWEEN ? AND ? GROUP BY type_id')
-        .all(regionId, start, newest);
-      kept.set(key, { version, traded: new Map(rows.map((r) => [r.type_id, { dailyVolume: r.volume / days }])) });
-    }
-    return kept.get(key).traded;
+      const { days } = db.prepare('SELECT COUNT(*) AS days FROM hub_files WHERE region_id = ? AND day BETWEEN ? AND ?').get(regionId, start, known.newest);
+      const short = period <= 7;
+      const recent = short ? start : known.newest - 6;
+      const base = short ? [start - period, start - 1] : [start, known.newest];
+      const rows = db.prepare(`SELECT type_id, SUM(volume) FILTER (WHERE day >= ?1) AS volume,
+          SUM(average * volume) FILTER (WHERE day >= ?1) / SUM(volume) FILTER (WHERE day >= ?1) AS average,
+          SUM(average * volume) FILTER (WHERE day >= ?2) / SUM(volume) FILTER (WHERE day >= ?2) AS recent,
+          SUM(average * volume) FILTER (WHERE day BETWEEN ?3 AND ?4) / SUM(volume) FILTER (WHERE day BETWEEN ?3 AND ?4) AS base
+        FROM hub_sales WHERE region_id = ?5 AND day BETWEEN ?6 AND ?7 AND volume > 0 GROUP BY type_id`)
+        .all(start, recent, ...base, regionId, Math.min(start, base[0]), known.newest);
+      return new Map(rows.filter((r) => r.volume).map((r) => [r.type_id, { dailyVolume: r.volume / days, average: r.average,
+        changePct: r.recent && r.base ? (r.recent / r.base - 1) * 100 : null }]));
+    });
   }
 
-  return { span, traded };
+  /** What each item usually trades for in a region: the middle price of the last month, for items traded on enough days */
+  function usual(regionId) {
+    const known = files(regionId);
+    return once(`${regionId}/usual`, known, () => {
+      const rows = db.prepare('SELECT type_id, average FROM hub_sales WHERE region_id = ? AND day > ? AND volume > 0 AND average IS NOT NULL').all(regionId, known.newest - USUAL_DAYS);
+      return new Map([...Map.groupBy(rows, (r) => r.type_id)].filter(([, days]) => days.length >= USUAL_MIN_TRADES)
+        .map(([id, days]) => [id, median(days.map((d) => d.average))]));
+    });
+  }
+
+  /** The usual price of items whose lowest sell price at a hub is far above anything people pay. The rest are left out. */
+  const overpriced = (regionId, prices) => new Map([...usual(regionId)].filter(([id, price]) => prices.get(id)?.sell > price * STRAY_ASK_FACTOR));
+
+  return { span, traded, overpriced };
 }

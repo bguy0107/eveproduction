@@ -90,10 +90,13 @@ function rigMultiplier(system, kind) {
  * @param market   { prices: Map(type -> {sell, buy}), adjusted: Map, averages: Map, indices: Map('system:activity' -> n),
  *                   unsold: Set(blueprint types nobody sells),
  *                   copies: Map(blueprint type -> { perRun, me }), the cheapest copy in public contracts }
+ *                 borrowed: Set(types whose price is Jita's because nobody trades them at the station the other prices are from), see materialPricesAt()
  * @param settings from readSettings(). skillLevels: { type: level } of the character who invents, or left out to use inventionSkill
  * @param owned    Map(blueprint type -> { me, te, original, runs }), the blueprints to assume
+ * @param sale     { prices, salesTax, brokerFee } of the station where what is built is sold, when that isn't where materials are bought.
+ *                 The `jita` price in every answer is the one at that station.
  */
-export function createCalculator(data, market, settings, owned = new Map()) {
+export function createCalculator(data, market, settings, owned = new Map(), sale = { prices: market.prices, salesTax: settings.salesTax, brokerFee: settings.brokerFee }) {
   const buildSystem = data.systems.get(settings.buildSystemId);
   const reactionSystem = data.systems.get(settings.reactionSystemId);
   const structure = STRUCTURES[settings.structure];
@@ -274,23 +277,34 @@ export function createCalculator(data, market, settings, owned = new Map()) {
     return Math.max(1, runs);
   }
 
-  /** What one unit trades for in Jita, on the side the person chose for products. */
+  /** What one unit trades for where it is sold, on the side the person chose for products. */
   function jitaPrice(typeId) {
-    const sell = price(typeId, 'sell');
-    const buy = price(typeId, 'buy');
-    // With nobody selling in Jita, a stray buy order says little, so use the EVE-wide average.
+    const { sell = null, buy = null } = sale.prices.get(typeId) ?? {};
+    // With nobody selling there, a stray buy order says little, so use the EVE-wide average.
     const estimate = sell === null && market.averages.has(typeId);
     const jita = estimate ? market.averages.get(typeId) : settings.productPrice === 'sell' ? sell : buy;
     return { sell, buy, estimate, jita };
   }
 
   // Selling straight to a buy order has no broker fee.
-  const fees = settings.salesTax + (settings.productPrice === 'sell' ? settings.brokerFee : 0);
+  const fees = sale.salesTax + (settings.productPrice === 'sell' ? sale.brokerFee : 0);
   /** What is left of a price after fees and the build cost, for one unit. */
   const profitAt = (jita, buildCost) => {
     const profit = jita === null || buildCost === null ? null : jita * (1 - fees / 100) - buildCost;
     return { profit, margin: profit !== null && buildCost > 0 ? (profit / buildCost) * 100 : null };
   };
+
+  /** Adds everything that is bought to make this, down to the parts of parts, and counts with a price from Jita for lack of a nearer one. */
+  function borrowedIn(materials, print, found = new Set(), seen = new Set()) {
+    if (!market.borrowed?.size) return found;
+    for (const { typeID } of [...materials, ...(print?.source === 'invention' && !print.unknown ? data.inventions.get(print.blueprintId).find((o) => o.sourceId === print.sourceId).materials : [])]) {
+      if (seen.has(typeID)) continue;
+      seen.add(typeID);
+      if (materialCost(typeID).build) borrowedIn(data.recipeByProduct.get(typeID).materials, null, found, seen);
+      else if (market.borrowed.has(typeID)) found.add(typeID);
+    }
+    return found;
+  }
 
   /** Full cost breakdown for a recipe, compared with Jita. */
   function evaluate(recipe, own = owned.get(recipe.blueprintId), runs = runsFor(recipe)) {
@@ -315,7 +329,7 @@ export function createCalculator(data, market, settings, owned = new Map()) {
     return {
       kind: recipe.kind, blueprintId: recipe.blueprintId, productId: recipe.productId,
       runs, units, me, materials, materialTotal, jobFee, blueprint: print,
-      total: missing.length ? null : total, buildCost, missing, jita, estimate, sell, buy,
+      total: missing.length ? null : total, buildCost, missing, jita, estimate, sell, buy, borrowed: [...borrowedIn(recipe.materials, { ...print, blueprintId: recipe.blueprintId })],
       difference: comparable ? jita - buildCost : null,
       differencePct: comparable && jita > 0 ? ((jita - buildCost) / jita) * 100 : null,
       ...profitAt(jita, buildCost),
