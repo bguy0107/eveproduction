@@ -1442,6 +1442,7 @@ async function showWishlist() {
     { key: 'remove', label: '', cell: (r) => h('button', { type: 'button', class: 'small', 'aria-label': `Remove ${r.name} from the Wish List`, onclick: () => change(r.typeId, null) }, 'Remove') },
   ];
   const grid = table(columns, rows, wishSort, '');
+  grid.box.classList.add('tight');
   // Nothing brings the list back, so it takes a second press.
   let sure = false;
   const removeAll = h('button', { type: 'button', class: 'small', onclick: () => {

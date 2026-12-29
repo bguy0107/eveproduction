@@ -202,7 +202,7 @@ form.panel .fields { margin-top: 1rem; }
 .heading > img + div { flex: 1 1 12rem; }
 .in-game { display: flex; flex-wrap: wrap; gap: .6rem; margin-left: auto; }
 td button.small { padding: .15rem .6rem; }
-td .units { width: 8rem; padding: .2rem .5rem; text-align: right; }
+td .units { width: 6.5rem; padding: .2rem .5rem; text-align: right; }
 .wish-total { margin-bottom: .75rem; }
 .item-menu { position: fixed; inset: auto; margin: 0; padding: .3rem; min-width: 12rem; max-width: min(26rem, calc(100vw - 16px)); color: var(--text); background: var(--panel); border: 1px solid var(--quiet); border-radius: 8px; box-shadow: 0 6px 20px rgb(0 0 0 / .3); }
 .item-menu > * { display: block; width: 100%; padding: .45rem .7rem; border: 0; border-radius: 5px; background: none; color: inherit; font: inherit; text-align: left; text-decoration: none; }
