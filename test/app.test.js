@@ -1748,4 +1748,9 @@ test('everyone has a Wish List of their own, for items and blueprints', async (t
   assert.equal((await list(director)).length, 2);
   await send(director, 'DELETE', '/wishlist/34');
   assert.deepEqual((await list(director)).map((r) => r.typeId), [691]);
+  await send(director, 'POST', '/wishlist', { typeId: 34 });
+  await send(member, 'DELETE', '/wishlist');
+  assert.equal((await list(director)).length, 2);
+  assert.equal((await send(director, 'DELETE', '/wishlist'))[0], 200);
+  assert.deepEqual([await list(director), (await director.get('/me')).wishes], [[], 0]);
 });

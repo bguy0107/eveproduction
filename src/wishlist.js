@@ -23,6 +23,7 @@ export function changeWish(db, userId, typeId, quantity) {
 }
 
 export const removeWish = (db, userId, typeId) => db.prepare('DELETE FROM wish_list WHERE user_id = ? AND type_id = ?').run(userId, typeId);
+export const clearWishes = (db, userId) => db.prepare('DELETE FROM wish_list WHERE user_id = ?').run(userId);
 
 /**
  * One row per thing on the list, with what it costs and how many this person has.

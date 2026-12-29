@@ -20,7 +20,7 @@ import { characterFees } from './fees.js';
 import { marginRows } from './margins.js';
 import { inventionJobs } from './invention.js';
 import { addToQueue, changeJob, createStock, planQueue, QueueError, queuedJobs, removeJob, shoppingList, unfinishedJobs } from './queue.js';
-import { addWish, changeWish, removeWish, WishError, wishes, wishRows } from './wishlist.js';
+import { addWish, changeWish, clearWishes, removeWish, WishError, wishes, wishRows } from './wishlist.js';
 import { JOBS, jobRows, jobWaits } from './jobs.js';
 import { contractDetails, contractRows, CONTRACTS, openContracts } from './contracts.js';
 import { comparedOrders, itemsBuying, orderCounts, orderOpened, orderRows, ORDERS } from './orders.js';
@@ -556,6 +556,11 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
 
   api.put('/wishlist/:typeId', (req, res) => {
     changeWishes(() => changeWish(db, req.user.id, Number(req.params.typeId), req.body?.quantity));
+    res.json({ ok: true });
+  });
+
+  api.delete('/wishlist', (req, res) => {
+    clearWishes(db, req.user.id);
     res.json({ ok: true });
   });
 

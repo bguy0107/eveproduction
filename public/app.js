@@ -1414,9 +1414,10 @@ const wishSort = { key: 'added', down: true };
 async function showWishlist() {
   const { rows } = await forThisPage(api('/wishlist'));
   /** Saves a change and draws the page again where it was. quantity: null takes it off the list */
-  const change = async (typeId, quantity) => {
+  const change = (typeId, quantity) => save(`/wishlist/${typeId}`, quantity === null ? { method: 'DELETE' } : { method: 'PUT', body: JSON.stringify({ quantity }) });
+  const save = async (path, options) => {
     try {
-      await api(`/wishlist/${typeId}`, quantity === null ? { method: 'DELETE' } : { method: 'PUT', body: JSON.stringify({ quantity }) });
+      await api(path, options);
       notice.hidePopover(); // what it said about the last try
     } catch (err) { if (me) notify(err.message); }
     const place = notePlace();
@@ -1441,6 +1442,14 @@ async function showWishlist() {
     { key: 'remove', label: '', cell: (r) => h('button', { type: 'button', class: 'small', 'aria-label': `Remove ${r.name} from the Wish List`, onclick: () => change(r.typeId, null) }, 'Remove') },
   ];
   const grid = table(columns, rows, wishSort, '');
+  // Nothing brings the list back, so it takes a second press.
+  let sure = false;
+  const removeAll = h('button', { type: 'button', class: 'small', onclick: () => {
+    if (sure) return save('/wishlist', { method: 'DELETE' });
+    sure = true;
+    removeAll.textContent = `Press again to remove ${rows.length === 1 ? 'it' : `all ${whole.format(rows.length)}`}`;
+    setTimeout(() => { sure = false; removeAll.textContent = 'Remove all'; }, 5000);
+  } }, 'Remove all');
   const unpriced = rows.filter((r) => r.total === null).length;
   const forGame = rows.filter((r) => r.onMarket).map((r) => ({ name: r.name, buy: r.quantity }));
   fill(main,
@@ -1450,7 +1459,7 @@ async function showWishlist() {
       h('div', { class: 'filters' }, traderSelect()),
       h('div', { class: 'step-line wish-total' }, h('p', { class: 'total', role: 'status' }, h('strong', {}, plural(rows.length, 'item')), ' for ', h('strong', {}, `${isk(rows.reduce((sum, r) => sum + (r.total ?? 0), 0))} ISK`),
         unpriced > 0 && `, leaving out ${whole.format(unpriced)} without a price`, ', ', volumeToBuy(rows), ' to ship'),
-      forGame.length > 0 && copyButton('Wish List', multibuy(forGame), 'Copy for Multibuy')),
+      forGame.length > 0 && copyButton('Wish List', multibuy(forGame), 'Copy for Multibuy'), removeAll),
       grid.box,
       h('p', { class: 'quiet small' }, `The copied list can be pasted into Multibuy in the game. Adding something again raises its number by one. Things stay here until you remove them, also after you bought them. Jita prices from ${time(me.pricesAt)}. A price with ~ is the average across EVE, for things without a price in Jita.`)]);
 }

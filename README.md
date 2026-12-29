@@ -285,7 +285,7 @@ Everyone has a list of their own. Right-click an item or blueprint, or anywhere 
 - **Prices** are for one unit in Jita 4-4, from sell or buy orders as you picked for materials in Settings. Without one, the average across EVE is shown with a ~. Many blueprint originals
   are only sold by NPCs elsewhere. The item's page lists where.
 - **Copy for Multibuy** leaves out things the market doesn't trade, such as faction blueprint copies.
-- Things stay on the list until you remove them, also after you bought them.
+- Things stay on the list until you remove them, also after you bought them. **Remove all** empties the list, and asks for a second press first.
 - **The browser's own menu** still opens when you right-click anything else, a field or selected text.
 
 ## Times
