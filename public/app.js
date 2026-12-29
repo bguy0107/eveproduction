@@ -1391,7 +1391,8 @@ function queuePanel(job, change, places, place, atJita) {
     job.gone && !job.finished && h('p', { class: 'caution' }, 'This blueprint is no longer among the ones you can see. A copy is gone once its job is delivered.'),
     job.missing.length > 0 && h('p', { class: 'caution' }, `The total isn’t known, because there is no price for ${job.missing.join(', ')}.`),
     h('dl', { class: 'queue-sums' }, [['Total cost', isk(job.total)], ['Cost each', isk(job.buildCost)], [job.estimate ? 'EVE average each' : `${place} price each`, job.usualPrice === null ? isk(job.jita) : `${isk(job.jita)}, usually ${isk(job.usualPrice)}`],
-      ['Profit on the job', money(job.profit === null ? null : job.profit * job.units)], ['Margin', percent(job.margin)], ['Sold per day', perDay(job.dailyVolume)]].map(([label, value]) => h('div', {}, h('dt', {}, label), h('dd', {}, value)))),
+      ['Profit on the job', money(job.profit === null ? null : job.profit * job.units)], ['Margin', percent(job.margin)], ['Sold per day', perDay(job.dailyVolume)],
+      ['End product volume', b.volume === null ? '–' : cubic(b.volume)]].map(([label, value]) => h('div', {}, h('dt', {}, label), h('dd', {}, value)))),
     h('div', { class: 'breakdown' }, parts, hint,
       fold(`queue-cost/${job.id}`, h('span', {}, 'What the cost is made of'), isk(job.total), sumList([['Materials, including those you have', isk(job.costs.materials)], ['Job fees', isk(job.costs.fees)],
         ...[['Copying blueprints to invent from, on average', job.costs.copying], ['Invention, on average', job.costs.invention], ['Blueprint copies from public contracts', job.costs.contracts], ['Shipping', job.costs.shipping]]

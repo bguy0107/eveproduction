@@ -295,6 +295,7 @@ Everyone has a queue of their own. A blueprint you add is a job.
   at the price of buying it. EVE updates assets about once an hour, so something you just bought or delivered can take that long to count.
 - **Shipping cost** is what you expect to pay to move things for a job, in ISK. Type it in full or short, like 25,000,000 or 25m. It is for the whole job, so check it
   when you change the runs. It counts in the job's total cost, cost each, profit and margin.
+- **End product volume** is the m³ of everything the job makes, for all its runs, with ships packaged.
 - **Volume to ship** is the m³ of what is still to buy, for each job and for the whole queue, with ships packaged.
 - **Times** are for the runs and the blueprint's TE. Skills, structures and rigs make jobs faster, and aren't counted.
 - **Not included:** the price of blueprint originals, and shipping you haven't filled in.

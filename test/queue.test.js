@@ -223,3 +223,13 @@ test('a job lists the blueprints it needs that are not there', () => {
   assert.deepEqual(lacking([job(WOLF_BP)], []), [own, ['blueprint', 'invent', 'market', 0]]);
   assert.deepEqual(lacking([job(RIFTER_BP)], []), [['blueprint', 'build', 'market', 0]]);
 });
+
+test('the volume of what a job makes counts all its runs, with ships packaged', () => {
+  const wolf = print(WOLF_BP, 4, 2), formula = print(FORMULA);
+  const volume = (blueprint, runs) => plan([job(blueprint, { runs })], [blueprint])[0].build;
+  assert.deepEqual([volume(wolf, 1).volume, volume(wolf, 4).volume], [2500, 10_000]);
+  // A reaction makes many units each run
+  const { units, volume: made } = volume(formula, 2);
+  assert.ok(units > 2);
+  near(made, units * data.types.get(COMPOSITE).volume);
+});

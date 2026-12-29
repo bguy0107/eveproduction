@@ -366,7 +366,7 @@ function planJob(data, calculator, job, stock, prints, { buyReactions, makeAll }
     lacking,
     withBlueprints: { count: better.length, saves: better.reduce((sum, p) => sum + p.buy - p.make, 0) },
     saved: total === null || allBought === null ? null : allBought + costs.shipping - total,
-    build: { typeId: recipe.productId, kind: recipe.kind, runs, units: result.units, me: result.me, fee: result.jobFee, seconds: time(recipe, runs, job.print?.te),
+    build: { typeId: recipe.productId, kind: recipe.kind, runs, units: result.units, volume: volume(recipe.productId, result.units), me: result.me, fee: result.jobFee, seconds: time(recipe, runs, job.print?.te),
       materials: result.materials.map((m) => ({ typeId: m.typeId, name: name(m.typeId), quantity: m.quantity })) },
   };
 }
