@@ -20,8 +20,8 @@ const job = (blueprint, more = {}) => ({ id: item++, blueprint_id: blueprint.typ
 const HERE = 60000001, THERE = 60000002;
 /** Puts units at HERE, or at the places given as { place: units } */
 const stocked = (stock) => { const s = createStock(); for (const [id, n] of stock) for (const [place, units] of typeof n === 'number' ? [[HERE, n]] : Object.entries(n)) s.add(id, Number(place), units); return s; };
-const plan = (queue, blueprints, { stock = new Map(), prices = market.prices, buyReactions, makeAll } = {}) => planQueue(data,
-  createCalculator(data, { ...market, prices }, readSettings({ buildComponents: false }), new Map()), queue, { stock: stocked(stock), places: new Map([[HERE, 'Here Station'], [THERE, 'There Station']]), everything: blueprints, usable: blueprints, buyReactions, makeAll });
+const plan = (queue, blueprints, { stock = new Map(), prices = market.prices, indices = market.indices, reactionSystemId = 30002813, buyReactions, makeAll } = {}) => planQueue(data,
+  (systems) => createCalculator(data, { ...market, prices, indices }, readSettings({ buildComponents: false, reactionSystemId, ...systems }), new Map()), queue, { stock: stocked(stock), places: new Map([[HERE, 'Here Station'], [THERE, 'There Station']]), everything: blueprints, usable: blueprints, buyReactions, makeAll });
 const names = (list) => list.map((x) => x.typeId);
 
 test('parts are made when that is cheaper and the blueprint is there', () => {
@@ -177,4 +177,25 @@ test('shipping is part of what a job costs, but not of what making parts saves',
   assert.equal(shipped.costs.shipping, 5e6);
   near(shipped.total, free.total + 5e6);
   near(shipped.saved, free.saved);
+});
+
+test('job fees are for the system a job is built in', () => {
+  const named = (name) => [...data.systems.values()].find((s) => s.name === name).id;
+  const indices = new Map([['Jita', 0.1], ['Perimeter', 0.02], ['Tama', 0.03]].flatMap(([name, n]) => ['manufacturing', 'reaction', 'copying', 'invention'].map((a) => [`${named(name)}:${a}`, n])));
+  const rifter = print(RIFTER_BP), formula = print(FORMULA);
+  const at = (blueprint, location) => plan([job(blueprint, { location })], [rifter, formula], { indices })[0];
+  const index = (location, kind = 'manufacturing', blueprint = rifter) => { const p = at(blueprint, location); return [p.facilities[kind].system, p.facilities[kind].index, p.systemKnown]; };
+  assert.deepEqual(index('Jita IV - Moon 4 - Caldari Navy Assembly Plant'), ['Jita', 0.1, true]);
+  assert.deepEqual(index('perimeter - My Factory'), ['Perimeter', 0.02, true]);
+  assert.deepEqual(index('Jitaville'), ['Perimeter', 0.02, false]); // the one from the settings
+  assert.deepEqual(index(null), ['Perimeter', 0.02, false]);
+  // 0.25% facility tax and the 4% surcharge come on top
+  near(at(rifter, 'Jita IV').costs.fees / at(rifter, null).costs.fees, 0.1425 / 0.0625);
+  // Parts keep the reaction system from the settings, and nothing reacts in high security
+  assert.deepEqual(index('Jita IV', 'reaction'), ['Tama', 0.03, true]);
+  assert.deepEqual([index('Jita IV', 'reaction', formula)[0], at(formula, 'Jita IV').noReactions], ['Tama', true]);
+  // A reaction they queued itself uses its own place where that is possible
+  const queued = plan([job(formula, { location: 'Tama - Refinery' })], [formula], { indices, reactionSystemId: named('Jita') })[0];
+  assert.deepEqual([queued.facilities.reaction.system, queued.noReactions], ['Tama', false]);
+  assert.equal(plan([job(formula)], [formula], { indices, reactionSystemId: named('Jita') })[0].facilities.reaction.system, 'Jita');
 });

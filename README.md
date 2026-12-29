@@ -261,8 +261,11 @@ Everyone has a queue of their own. A blueprint you add is a job.
   aren't queued themselves. This doesn't depend on "Build components when it's cheaper" in Settings, which is for the other pages.
 - **Build at** is where a job is built. Type part of a station's or structure's name, or pick one from the list that appears. Only what is there counts as something you
   have, and the job says when its blueprint is somewhere else. What you have at other places is still on the list to buy, with how many and where under
-  **Elsewhere**. A new job starts at the place its blueprint is. Leave the field empty to count everything you have. The place doesn't change job fees, which
-  come from the systems in Settings.
+  **Elsewhere**. A new job starts at the place its blueprint is. Leave the field empty to count everything you have.
+- **Job fees** are for the system of that place, with its cost index: for the build, its components, and copying or inventing the blueprint. The app reads the
+  system from the start of the place's name. Reactions that make parts use the reaction system from Settings. A reaction you queued yourself uses its own place,
+  unless that is in high security, where reactions can't be run. Without a place, or when the name doesn't start with a system, the systems from Settings count.
+  The structure, rigs and facility tax are always those from Settings, with the rigs as strong as they are at that place's security.
 - **What you have** at that place is used first, together with what your running jobs there will make. Jobs higher in the queue get it first. It still counts as a cost
   at its Jita price. EVE updates assets about once an hour, so something you just bought or delivered can take that long to count.
 - **Shipping cost** is what you expect to pay to move things for a job, in ISK. Type it in full or short, like 25,000,000 or 25m. It is for the whole job, so check it

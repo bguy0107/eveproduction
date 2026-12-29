@@ -663,8 +663,8 @@ const verdictCell = (row) => {
     h('span', { class: `verdict ${v.toLowerCase()}` }, v), h('small', {}, `${saving(row).toFixed(1)}% less`));
 };
 
-const assumptions = (f) => h('p', { class: 'quiet small' },
-  `Building in ${f.manufacturing.system} (cost index ${(f.manufacturing.index * 100).toFixed(2)}%), reactions in ${f.reaction.system} (${(f.reaction.index * 100).toFixed(2)}%). Jita prices from ${time(me.pricesAt)}. `,
+const assumptions = (f, lead = 'Building in') => h('p', { class: 'quiet small' },
+  `${lead} ${f.manufacturing.system} (cost index ${(f.manufacturing.index * 100).toFixed(2)}%), reactions in ${f.reaction.system} (${(f.reaction.index * 100).toFixed(2)}%). Jita prices from ${time(me.pricesAt)}. `,
   h('a', { href: '#settings' }, 'Change settings'));
 
 /** How much more or less everything in a row is worth than it was at the start of the period. */
@@ -1220,6 +1220,16 @@ function getBlueprint(b) {
     invention: `Invent the ${b.name}. Something it takes has no Jita price right now, so the cost isn’t known.` }[b.source] ?? `Find a copy of the ${b.name}. Neither the market nor a public contract sells one right now.`];
 }
 
+/** Which system's cost index the fees of a job count with, and why when that isn't the one it is built in. */
+function feesFor(job) {
+  const { manufacturing, reaction } = job.facilities;
+  const index = (f) => `${f.system}, cost index ${(f.index * 100).toFixed(2)}%`;
+  const reactions = job.build.kind === 'reaction';
+  const why = job.noReactions ? ` That is the reaction system from your settings, because reactions can’t be run in ${manufacturing.system}.`
+    : job.systemKnown ? '' : job.location ? ` That is from your settings, because the app can’t tell which system “${job.location}” is in. Start the name with the system.` : ' That is from your settings, until you fill in where to build.';
+  return `Job fees are for ${index(reactions ? reaction : manufacturing)}.${why}${!reactions && job.makes.some((m) => m.kind === 'reaction') ? ` Its reactions are for ${index(reaction)}, from your settings.` : ''}`;
+}
+
 function queuePanel(job, change, places) {
   const at = job.location;
   const shipping = job.costs.shipping ? whole.format(job.costs.shipping) : '';
@@ -1283,6 +1293,7 @@ function queuePanel(job, change, places) {
       onchange: (e) => change(job.id, { location: e.target.value }) })),
       h('label', { class: 'check', title: 'For the whole job, however many runs. You can type 25,000,000 or 25m' }, 'Shipping cost', h('input', { type: 'text', class: 'shipping-cost', value: shipping, 'data-saved': shipping, placeholder: '0', maxLength: 30, autocomplete: 'off', 'aria-label': `Shipping cost of ${job.name} in ISK`,
         onchange: (e) => change(job.id, { shipping: e.target.value }) }), 'ISK')),
+    h('p', { class: 'quiet small' }, feesFor(job)),
     !job.placeKnown && !job.finished && h('p', { class: 'caution' }, `You have nothing at “${at}” right now, so everything is on the list to buy. If you do, check the name.`),
     job.printAt && !job.finished && h('p', { class: 'caution' }, `The blueprint is at ${places[job.printAt] ?? 'another place'}, so it has to be moved to ${at}.`),
     away > 0 && h('p', { class: 'small' }, `You have ${away === 1 ? '1 of the materials' : `${away} of the materials`} to buy at other places. “Elsewhere” in the list of all materials shows how many and where.`),
@@ -1326,8 +1337,8 @@ async function showQueue(place) {
       jobs.map((job) => queuePanel(job, change, places)),
       h('datalist', { id: 'build-places' }, Object.values(places).sort((a, b) => a.localeCompare(b)).map((name) => h('option', { value: name }))),
       h('p', { class: 'quiet small' }, 'The copied shopping lists can be pasted into Multibuy in the game. Making a part counts whole runs, so what is left over from the last one is part of its cost. Parts whose blueprint you don’t have are bought, unless you choose to make them.'),
-      h('p', { class: 'quiet small' }, 'Materials only count when they are at the place a job is built, or anywhere if you leave that empty, together with what your running jobs there will make. Job fees come from the systems in your settings, whatever place you fill in. Jobs higher in the queue get them first. The volume to ship is only for what is still to buy, with ships packaged. The shipping cost you fill in is for the whole job, and is part of its cost, profit and margin. What you have still counts as a cost, at its Jita price. Times leave out skills, structures and rigs, which make jobs faster.'),
-      feesNote(), assumptions(facilities)]);
+      h('p', { class: 'quiet small' }, 'Materials only count when they are at the place a job is built, or anywhere if you leave that empty, together with what your running jobs there will make. Job fees are for the system of that place. The structure, rigs and facility tax come from your settings, and so does the system for reactions that make parts, or for jobs without a place. Jobs higher in the queue get them first. The volume to ship is only for what is still to buy, with ships packaged. The shipping cost you fill in is for the whole job, and is part of its cost, profit and margin. What you have still counts as a cost, at its Jita price. Times leave out skills, structures and rigs, which make jobs faster.'),
+      feesNote(), assumptions(facilities, 'In your settings: building in')]);
   if (before) restorePlace(before);
 }
 

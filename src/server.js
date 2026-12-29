@@ -496,7 +496,8 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     const asked = context(req);
     const { data, prices, holdings, owned, settings } = asked;
     // The plan itself decides which parts to make.
-    const calculator = createCalculator(data, prices, { ...settings, buildComponents: false, includeInvention: true }, owned);
+    const calculatorIn = (systems) => createCalculator(data, prices, { ...settings, buildComponents: false, includeInvention: true, ...systems }, owned);
+    const calculator = calculatorIn({});
     const stock = createStock();
     if (req.query.stock !== '0') {
       for (const a of holdings.assets) stock.add(a.type_id, a.location, a.quantity);
@@ -505,7 +506,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     }
     const queue = queuedJobs(db, req.user.id);
     const { places, blueprints } = buildPlaces(req, data);
-    const planned = planQueue(data, calculator, queue, { stock, places, buyReactions: req.query.reactions === 'buy', makeAll: req.query.parts === 'make', usable: holdings.blueprints, everything: blueprints });
+    const planned = planQueue(data, calculatorIn, queue, { stock, places, buyReactions: req.query.reactions === 'buy', makeAll: req.query.parts === 'make', usable: holdings.blueprints, everything: blueprints });
     const sales = queue.length ? await salesFor(asked, 30) : null;
     const jobs = planned.map(({ result, ...job }) => {
       const buildCost = job.total === null ? null : job.total / result.units;

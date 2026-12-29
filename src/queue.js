@@ -341,9 +341,31 @@ function planJob(data, calculator, job, stock, prints, { buyReactions, makeAll }
   };
 }
 
+// Reactions only run where security shows as 0.4 or less.
+const HIGH_SECURITY = 0.45;
+
+/**
+ * Finds the system a place is in by its name. EVE starts the name of every station and structure with it, like
+ * "Jita IV - Moon 4 - …" or "Perimeter - …". Returns undefined for a name that starts with anything else.
+ */
+function systemFinder(data) {
+  const systems = new Map([...data.systems.values()].map((s) => [plain(s.name), s]));
+  return (place) => {
+    const words = plain(place).split(/\s+/);
+    // The longest first, because the name of a system can be more than one word.
+    for (let n = words.length; n > 0; n--) {
+      const system = systems.get(words.slice(0, n).join(' '));
+      if (system) return system;
+    }
+  };
+}
+
 /**
  * Plans every queued job, oldest first. They share what someone has: what one job uses, the next can't.
- * @param calculator with buildComponents off, because the plan decides that itself, and includeInvention on
+ * Job fees are those of the system a job is built in. The parts from reactions keep the reaction system of the settings, as
+ * they are mostly made elsewhere.
+ * @param calculatorIn gives a calculator with these settings changed: buildSystemId and reactionSystemId. It has buildComponents
+ *                   off, because the plan decides that itself, and includeInvention on
  * @param stock      from createStock(), what they have or are making, which is used up here
  * @param places     Map(location -> name) of the places they have something
  * @param everything all blueprints they can see, to find the queued ones in
@@ -351,8 +373,14 @@ function planJob(data, calculator, job, stock, prints, { buyReactions, makeAll }
  * @param buyReactions buys the parts that come from reactions. A queued reaction itself is still run.
  * @param makeAll makes every part that is cheaper to make, also when its blueprint is missing
  */
-export function planQueue(data, calculator, queue, { stock, places, everything, usable, buyReactions = false, makeAll = false }) {
+export function planQueue(data, calculatorIn, queue, { stock, places, everything, usable, buyReactions = false, makeAll = false }) {
   const named = new Map([...places].map(([id, name]) => [plain(name), id]));
+  const systemOf = systemFinder(data), calculators = new Map();
+  const calculatorFor = (system, reacts) => {
+    const key = system ? `${system.id}/${reacts}` : '';
+    if (!calculators.has(key)) calculators.set(key, calculatorIn(!system ? {} : reacts ? { buildSystemId: system.id, reactionSystemId: system.id } : { buildSystemId: system.id }));
+    return calculators.get(key);
+  };
   const items = new Map(everything.map((b) => [b.item_id, b]));
   const taken = new Set(queue.filter((j) => !isFinished(j)).map((j) => j.item_id));
   const prints = usablePrints(usable.filter((b) => b.runs === -1 || !taken.has(b.item_id)));
@@ -363,9 +391,14 @@ export function planQueue(data, calculator, queue, { stock, places, everything, 
     const job = { blueprintId: j.blueprint_id, runs: j.runs, choices: j.choices, shipping: j.shipping, print,
       // A place where they have nothing doesn't count as anywhere.
       at: j.location === null ? undefined : named.get(plain(j.location)) ?? NOWHERE };
+    const system = j.location === null ? undefined : systemOf(j.location);
+    const isReaction = data.recipes.get(j.blueprint_id).kind === 'reaction';
+    const reactsHere = isReaction && system?.security < HIGH_SECURITY;
+    const calculator = calculatorFor(system, reactsHere);
     // A finished job takes nothing away from the others.
     const plan = planJob(data, calculator, job, finished ? createStock() : stock, finished ? structuredClone(prints) : prints, { buyReactions, makeAll });
     return { id: j.id, blueprintId: j.blueprint_id, finished, done: j.done, copyRuns: j.copy_runs, mostRuns: j.copy_runs ?? MAX_RUNS, print, location: j.location, placeKnown: job.at !== NOWHERE,
+      facilities: calculator.facilities, systemKnown: Boolean(system), noReactions: isReaction && Boolean(system) && !reactsHere,
       printAt: live && job.at !== undefined && live.location !== job.at ? live.location : null, gone: j.item_id !== null && !live, ...plan };
   });
 }
