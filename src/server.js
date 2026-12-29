@@ -570,6 +570,20 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     res.json({ ok: true });
   });
 
+  /**
+   * The skills someone needs to invent a blueprint, with the levels of the character they trade with. level is null while
+   * those aren't known. Null for blueprints that aren't invented.
+   */
+  function skillsToInvent(req, data, blueprintId, sourceId) {
+    const ways = data.inventions.get(blueprintId) ?? [];
+    const { skills } = ways.find((w) => w.sourceId === sourceId) ?? ways[0] ?? {};
+    if (!skills?.length) return null;
+    const character = tradingCharacter(req);
+    const levels = character?.skill_levels ? JSON.parse(character.skill_levels) : null;
+    return { character: character?.name ?? null, known: Boolean(levels),
+      skills: skills.map(({ id, name, level: needed, perLevel }) => ({ typeId: id, name, needed, level: levels && (levels[id] ?? 0), perLevel })) };
+  }
+
   api.get('/items/:typeId', (req, res) => {
     const { data, prices, holdings, calculator } = context(req);
     const typeId = Number(req.params.typeId);
@@ -594,6 +608,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
       blueprints: placedPrints(req, data, holdings.blueprints, typeId),
       buyBlueprint: toBuy && { typeId: toBuy.typeId, name: name(toBuy.typeId), invent: toBuy.invent },
       copies: blueprintCopies(data, recipe.blueprintId, mine),
+      inventionSkills: skillsToInvent(req, data, recipe.blueprintId, result.blueprint.sourceId),
       materials: result.materials.map((m) => ({ ...m, name: name(m.typeId), held: stock.get(m.typeId) ?? 0 })),
     });
   });

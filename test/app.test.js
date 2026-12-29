@@ -393,6 +393,22 @@ test('inventing counts with the skills of the character someone trades with', as
   assert.equal((await pilot.get('/invention')).inventor, null);
 });
 
+test('an item page lists the skills to invent its blueprint, with the levels of the character', async (t) => {
+  const { db, data, browser } = await startApp(t);
+  const pilot = browser();
+  await pilot.signIn('1-basic');
+  const skillsOf = async (typeId) => (await pilot.get(`/items/${typeId}`)).inventionSkills;
+  assert.equal(await skillsOf(11371), null); // the sample blueprints don't say
+  data.inventions.get(11372)[0].skills = [{ id: 21791, name: 'Minmatar Encryption Methods', level: 1, perLevel: 1 / 40 }, { id: 22242, name: 'Capital Ship Construction', level: 1, perLevel: 0 }];
+  db.exec(`UPDATE characters SET skill_levels = '{"21791":4}' WHERE id = 1`);
+  const known = await skillsOf(11371);
+  assert.deepEqual([known.character, known.known, known.skills.map((s) => [s.name, s.needed, s.level])],
+    ['Director', true, [['Minmatar Encryption Methods', 1, 4], ['Capital Ship Construction', 1, 0]]]);
+  db.exec('UPDATE characters SET skill_levels = NULL WHERE id = 1');
+  assert.deepEqual((await skillsOf(11371)).skills.map((s) => s.level), [null, null]);
+  assert.equal(await skillsOf(587), null); // Tech I isn't invented
+});
+
 test('the Margin Finder warns when building costs less than the highest buy order', async (t) => {
   const { db, browser } = await startApp(t);
   const pilot = browser();

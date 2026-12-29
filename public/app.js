@@ -2137,6 +2137,24 @@ const fold = (key, label, value, list) => h('details', { open: unfolded.has(key)
   ontoggle: (e) => unfolded[e.target.open ? 'add' : 'delete'](key) },
 h('summary', {}, label, value !== null && h('span', {}, value)), list);
 
+/** The skills to invent the blueprint of an item, next to what the character someone trades with has. */
+function inventionSkillList({ character, known, skills }) {
+  const tooLow = skills.filter((s) => known && s.level < s.needed).length;
+  const bonus = (n) => `+${(n * 100).toFixed(1)}%`;
+  return [h('div', { class: 'scroll' }, h('table', {},
+    h('thead', {}, h('tr', {}, ['Skill', 'Needed', known ? character : 'Your level', 'Adds to chance'].map((t) => h('th', { scope: 'col' }, t)))),
+    h('tbody', {}, skills.map((s) => h('tr', {},
+      h('td', {}, s.name), h('td', {}, s.needed),
+      h('td', { class: !known ? 'quiet' : s.level < s.needed ? 'bad' : '' }, known ? s.level : '–'),
+      h('td', { class: 'quiet' }, !s.perLevel ? 'Nothing' : known ? bonus(s.level * s.perLevel) : `${bonus(s.perLevel)} a level`)))))),
+  h('p', { class: 'quiet small skill-note' }, !known ? [`The app doesn’t know the skills of ${character} yet. `, trader().fees.needsLogin && !me.demo && loginLink(trader())]
+    : tooLow ? `${character} can’t start this invention yet.` : `${character} can start this invention. Higher levels only raise the chance, as a share of the base chance.`)];
+}
+const skillsSummary = ({ known, skills }) => {
+  const tooLow = skills.filter((s) => s.level < s.needed).length;
+  return !known ? 'Levels not known yet' : tooLow ? `${tooLow} missing` : 'You have them all';
+};
+
 /** What building it costs, line by line. The materials and blueprints are folded into their lines. */
 function buildBreakdown(d, whose) {
   const print = {
@@ -2162,6 +2180,7 @@ function buildBreakdown(d, whose) {
         h('td', {}, whole.format(m.quantity)),
         h('td', { class: m.held < m.quantity ? 'quiet' : '' }, whole.format(m.held)),
         h('td', {}, isk(m.each)), h('td', {}, isk(m.total)))))))),
+    d.inventionSkills && fold(`skills/${d.productId}`, h('span', {}, `Invention skills (${d.inventionSkills.skills.length})`), skillsSummary(d.inventionSkills), inventionSkillList(d.inventionSkills)),
     sumList([
       [`Job fees in ${d.facility.system}`, isk(d.jobFee)],
       ...(count && d.blueprint.source === 'owned' ? [] : [print]),

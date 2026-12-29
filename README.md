@@ -187,6 +187,7 @@ Keep `.env` with the backup: the EVE logins in the database can only be read wit
 - Tech II and III: datacores, relics, copying and invention fees, averaged over failed attempts.
   The chance is `base × (1 + 2.5% × encryption skill + 3.33% × each science skill) × decryptor`, with the active skill levels of the character under
   [**Trading as**](#trading-fees). Until its skills are known, or with "Use this character's invention skills" turned off in Settings, it uses the level there.
+  An item's page lists the skills to invent its blueprint, with the level needed and the level that character has.
 - Blueprints: an item only counts as cheaper to build if you own its blueprint, or can buy or invent it.
   The app checks once a week that originals are really for sale. For blueprints that only come as copies, such as faction
   ones, the cost includes the cheapest copy in public contracts, per run. When there is none it says "Needs a blueprint", with the most
