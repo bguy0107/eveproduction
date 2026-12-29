@@ -1164,7 +1164,9 @@ function queueCell(row, name) {
 /** Brings the counts in the menu up to date. If this fails, the next round of the timers does it. */
 const refreshMenu = () => api('/me').then((m) => { setClock(m); drawTimers(); }).catch(() => {});
 
-const queueView = { stock: true };
+/** Where this browser remembers that every reaction is to be bought. */
+const BUY_REACTIONS = 'queue-buy-reactions';
+const queueView = { stock: true, buyReactions: localStorage.getItem(BUY_REACTIONS) === '1' };
 const queueSeen = new Set(); // the jobs that were drawn before, so a new one can start unfolded
 const buildTime = (seconds) => seconds === null ? null : jobTimeLeft(seconds * 1000);
 const PRINT_SOURCES = { market: 'needs a blueprint original', contract: 'needs a blueprint copy from a contract', unknown: 'needs a blueprint that nobody sells right now', invention: 'needs an invented blueprint copy' };
@@ -1233,7 +1235,7 @@ function queuePanel(job, change) {
       h('tbody', {}, job.parts.map((p) => h('tr', {},
         h('td', {}, itemCell(p, [p.kind === 'reaction' ? 'Reaction' : 'Component', !p.blueprint && `, ${PRINT_SOURCES[p.blueprintSource] ?? 'needs a blueprint'}`])),
         h('td', {}, whole.format(p.needed)), partCost(p.buy, p.make), partCost(p.make, p.buy),
-        h('td', {}, select(`Make or buy ${p.name}`, [['', `Best: ${p.best === 'build' ? 'make' : 'buy'}`], ['build', 'Make it'], ['buy', 'Buy it']], p.chosen ?? '',
+        h('td', {}, p.mustBuy ? h('span', { class: 'quiet', title: 'Because “Buy all reactions” is on' }, 'Buy') : select(`Make or buy ${p.name}`, [['', `Best: ${p.best === 'build' ? 'make' : 'buy'}`], ['build', 'Make it'], ['buy', 'Buy it']], p.chosen ?? '',
           (v) => change(job.id, { part: p.typeId, choice: v || null }))))))))); 
 
   const { count: worthIt, saves } = job.withBlueprints;
@@ -1261,7 +1263,7 @@ function queuePanel(job, change) {
 }
 
 async function showQueue(place) {
-  const { jobs, shopping, facilities } = await forThisPage(api(`/queue?owner=${owner}&stock=${queueView.stock ? 1 : 0}`));
+  const { jobs, shopping, facilities } = await forThisPage(api(`/queue?owner=${owner}&stock=${queueView.stock ? 1 : 0}${queueView.buyReactions ? '&reactions=buy' : ''}`));
   /** Saves a change and draws the page again where it was. what: null removes the job */
   const change = async (id, what) => {
     try {
@@ -1280,6 +1282,11 @@ async function showQueue(place) {
       h('div', { class: 'filters' },
         select('Whose materials and blueprints', ownerOptions(), owner, (v) => { owner = v; assetFilter.location = ''; show(); }),
         h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: queueView.stock, onchange: (e) => { queueView.stock = e.target.checked; show(); } }), 'Use the materials you have'),
+        h('label', { class: 'check', title: 'Buys everything that comes from a reaction, even where running it would be cheaper' }, h('input', { type: 'checkbox', checked: queueView.buyReactions, onchange: (e) => {
+          queueView.buyReactions = e.target.checked;
+          if (e.target.checked) localStorage.setItem(BUY_REACTIONS, '1'); else localStorage.removeItem(BUY_REACTIONS);
+          show();
+        } }), 'Buy all reactions'),
         traderSelect()),
       shopping.length > 0 && h('div', { class: 'breakdown queue-list' },
         h('div', { class: 'step-line' }, h('p', { class: 'total' }, 'Still to buy for the whole queue: ', h('strong', {}, `${isk(total)} ISK`), ', ', volumeToBuy(shopping), ' to ship'), copyButton('shopping list for the whole queue', multibuy(shopping), 'Copy for Multibuy')),

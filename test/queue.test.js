@@ -17,8 +17,8 @@ let item = 1;
 const print = (type_id, runs = -1, me = 0) => ({ item_id: item++, type_id, runs, me, te: 0, quantity: 1 });
 const job = (blueprint, more = {}) => ({ id: item++, blueprint_id: blueprint.type_id ?? blueprint, item_id: blueprint.item_id ?? null, me: blueprint.me ?? null, te: 0,
   copy_runs: blueprint.runs > 0 ? blueprint.runs : null, runs: 1, choices: {}, done: [], ...more });
-const plan = (queue, blueprints, { stock = new Map(), prices = market.prices } = {}) => planQueue(data,
-  createCalculator(data, { ...market, prices }, readSettings({ buildComponents: false }), new Map()), queue, { stock, everything: blueprints, usable: blueprints });
+const plan = (queue, blueprints, { stock = new Map(), prices = market.prices, buyReactions } = {}) => planQueue(data,
+  createCalculator(data, { ...market, prices }, readSettings({ buildComponents: false }), new Map()), queue, { stock, everything: blueprints, usable: blueprints, buyReactions });
 const names = (list) => list.map((x) => x.typeId);
 
 test('parts are made when that is cheaper and the blueprint is there', () => {
@@ -115,4 +115,19 @@ test('a material without a price leaves the total unknown', () => {
   const [p] = plan([job(rifter)], [rifter], { prices });
   assert.equal(p.total, null);
   assert.deepEqual(p.missing, ['Mexallon']);
+});
+
+test('all reactions can be bought, whatever is cheaper or was chosen', () => {
+  const plate = print(PLATE_BP), formula = print(FORMULA);
+  const queue = () => [job(plate, { runs: 250 }), job(plate, { choices: { [COMPOSITE]: 'build' } }), job(formula)];
+  const made = (jobs) => jobs.map((j) => names(j.makes));
+  assert.deepEqual(made(plan(queue(), [plate, formula])), [[COMPOSITE], [COMPOSITE], []]);
+  const bought = plan(queue(), [plate, formula], { buyReactions: true });
+  assert.deepEqual(made(bought), [[], [], []]);
+  assert.equal(bought[0].buying.find((b) => b.typeId === COMPOSITE).buy, 10_000);
+  assert.equal(bought[0].withBlueprints.count, 0);
+  assert.equal(bought[2].build.typeId, COMPOSITE); // a queued reaction is still run
+  // Components are still made
+  const wolf = print(WOLF_BP, 4, 2);
+  assert.deepEqual(names(plan([job(wolf, { runs: 4 })], [wolf, plate, formula], { buyReactions: true })[0].makes), [PLATE]);
 });

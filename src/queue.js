@@ -118,8 +118,9 @@ function bestInvention(data, calculator, recipe, runs) {
  * @param job    { print: { me, te } or null when they still have to get it, blueprintId, runs, choices }
  * @param stock  Map(type -> units). What the job uses is taken out, so the next one can't count it again.
  * @param prints from usablePrints(). The runs of copies are taken out too.
+ * @param buyReactions buys every part that comes from a reaction, whatever it costs or was chosen for it
  */
-function planJob(data, calculator, job, stock, prints) {
+function planJob(data, calculator, job, stock, prints, buyReactions) {
   const recipe = data.recipes.get(job.blueprintId);
   const { runs, choices } = job;
   const name = (id) => data.types.get(id)?.name ?? `Type ${id}`;
@@ -164,9 +165,10 @@ function planJob(data, calculator, job, stock, prints) {
         make += cost;
       }
     }
-    const best = make !== null && (buy === null || (made.print && make < buy)) ? 'build' : 'buy';
-    const chosen = made ? choices[typeId] ?? best : 'buy';
-    const result = { made, buy, make, best, chosen, cost: chosen === 'build' ? make : buy };
+    const mustBuy = buyReactions && made?.recipe.kind === 'reaction';
+    const best = !mustBuy && make !== null && (buy === null || (made.print && make < buy)) ? 'build' : 'buy';
+    const chosen = made && !mustBuy ? choices[typeId] ?? best : 'buy';
+    const result = { made, mustBuy, buy, make, best, chosen, cost: chosen === 'build' ? make : buy };
     weighed.set(key, result);
     return result;
   }
@@ -187,8 +189,8 @@ function planJob(data, calculator, job, stock, prints) {
     const each = calculator.materialPrice(typeId);
     const choice = rest && canMake ? weigh(typeId, rest) : null;
     if (choice?.made) {
-      const { made, buy, make, best, chosen } = choice;
-      parts.push({ typeId, name: name(typeId), kind: made.recipe.kind, needed: rest, buy, make, best, chosen: choices[typeId] ?? null, does: chosen,
+      const { made, mustBuy, buy, make, best, chosen } = choice;
+      parts.push({ typeId, name: name(typeId), kind: made.recipe.kind, needed: rest, buy, make, best, chosen: choices[typeId] ?? null, does: chosen, mustBuy,
         blueprint: Boolean(made.print), blueprintSource: made.result.blueprint.source });
     }
     const make = choice?.chosen === 'build';
@@ -257,7 +259,7 @@ function planJob(data, calculator, job, stock, prints) {
 
   const total = missing.length ? null : costs.materials + costs.fees + costs.blueprint;
   // Bought only because the blueprint isn't there. What making them would save shows whether it is worth getting.
-  const better = parts.filter((p) => p.does === 'buy' && !p.blueprint && p.make !== null && p.buy !== null && p.make < p.buy);
+  const better = parts.filter((p) => p.does === 'buy' && !p.mustBuy && !p.blueprint && p.make !== null && p.buy !== null && p.make < p.buy);
   const allBought = result.missing.length || result.blueprint.unknown ? null : result.total;
   return {
     result, blueprint, buying: buying.sort((a, b) => (b.total ?? Infinity) - (a.total ?? Infinity) || a.name.localeCompare(b.name)), parts, makes, costs, total, missing,
@@ -274,8 +276,9 @@ function planJob(data, calculator, job, stock, prints) {
  * @param stock      Map(type -> units) of what they have or are making, which is used up here
  * @param everything all blueprints they can see, to find the queued ones in
  * @param usable     the blueprints to make parts with
+ * @param buyReactions buys the parts that come from reactions. A queued reaction itself is still run.
  */
-export function planQueue(data, calculator, queue, { stock, everything, usable }) {
+export function planQueue(data, calculator, queue, { stock, everything, usable, buyReactions = false }) {
   const items = new Map(everything.map((b) => [b.item_id, b]));
   const taken = new Set(queue.filter((j) => !isFinished(j)).map((j) => j.item_id));
   const prints = usablePrints(usable.filter((b) => b.runs === -1 || !taken.has(b.item_id)));
@@ -285,7 +288,7 @@ export function planQueue(data, calculator, queue, { stock, everything, usable }
     const finished = isFinished(j);
     const job = { blueprintId: j.blueprint_id, runs: j.runs, choices: j.choices, print };
     // A finished job takes nothing away from the others.
-    const plan = planJob(data, calculator, job, finished ? new Map() : stock, finished ? structuredClone(prints) : prints);
+    const plan = planJob(data, calculator, job, finished ? new Map() : stock, finished ? structuredClone(prints) : prints, buyReactions);
     return { id: j.id, blueprintId: j.blueprint_id, finished, done: j.done, copyRuns: j.copy_runs, mostRuns: j.copy_runs ?? MAX_RUNS, print, gone: j.item_id !== null && !live, ...plan };
   });
 }
