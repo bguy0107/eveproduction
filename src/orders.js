@@ -368,8 +368,8 @@ export function orderCounts(db, characters, visible, now) {
     limit: c.order_limit, needsLogin: c.order_limit === null && !(c.refresh_token && c.scopes.split(' ').includes(SKILLS_SCOPE)) }));
 }
 
-/** The items these orders are buying, at any station. */
-export const itemsBuying = (orders) => new Set(orders.filter((o) => o.buy).map((o) => o.typeId));
+/** The items these orders buy or sell, at any station. */
+export const itemsOrdered = (orders) => new Set(orders.map((o) => o.typeId));
 
 /** What the page lists, with names. */
 export function orderRows(db, { types, systems }, owners, visible, now) {

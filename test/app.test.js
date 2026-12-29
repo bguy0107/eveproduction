@@ -465,18 +465,18 @@ test('the size of the ten highest buy orders in Jita 4-4 leaves out the largest'
   assert.equal((await pilot.send('/api/items/587/top-buy-orders')).status, 503);
 });
 
-test('the Margin Finder marks what someone already has a buy order for', async (t) => {
+test('the Margin Finder marks what someone already has an order for', async (t) => {
   const { db, browser } = await startApp(t);
   const director = browser(), member = browser();
   await director.signIn('1-basic');
   await member.signIn('2-basic');
-  const buying = async (who) => (await who.get('/margins')).rows.filter((r) => r.buying).map((r) => r.typeId);
-  assert.deepEqual(await buying(director), [34]); // not the Rifter, which they only sell
-  assert.deepEqual(await buying(member), []); // someone else's personal order
+  const ordered = async (who) => (await who.get('/margins')).rows.filter((r) => r.ordered).map((r) => r.typeId).sort((a, b) => a - b);
+  assert.deepEqual(await ordered(director), [34, 587, 11545]); // whether they buy or sell it
+  assert.deepEqual(await ordered(member), []); // someone else's personal order
   const version = async () => (await director.get('/me')).marginsVersion;
   const before = await version();
-  db.prepare("DELETE FROM market_orders WHERE data ->> '$.is_buy_order' = 1").run();
-  assert.deepEqual(await buying(director), []);
+  db.prepare("DELETE FROM market_orders WHERE data ->> '$.type_id' = 587").run();
+  assert.deepEqual(await ordered(director), [34, 11545]);
   assert.notEqual(await version(), before); // so an open page shows it again
 });
 

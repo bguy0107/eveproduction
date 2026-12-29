@@ -25,15 +25,15 @@ function cheaperBuild(recipe, calculator, buy) {
 /**
  * One row for each item with both a buy and a sell order in Jita 4-4 that is known to sell often enough.
  * traded: how each item traded, from compare(). Items that aren't in it are left out.
- * buying: the items this person already has a buy order for
+ * ordered: the items this person already has a buy or sell order for
  */
-export function marginRows(data, prices, traded, settings, calculator, buying = new Set()) {
+export function marginRows(data, prices, traded, settings, calculator, ordered = new Set()) {
   const rows = [];
   for (const [typeId, { dailyVolume }] of traded) {
     const { buy, sell } = prices.get(typeId) ?? {};
     if (!buy || !sell || dailyVolume === null || dailyVolume < MIN_DAILY_SALES) continue;
     const { name, group } = data.types.get(typeId);
-    rows.push({ typeId, name, group, buy, sell, ...tradeMargin({ buy, sell }, settings), dailyVolume, buying: buying.has(typeId),
+    rows.push({ typeId, name, group, buy, sell, ...tradeMargin({ buy, sell }, settings), dailyVolume, ordered: ordered.has(typeId),
       build: cheaperBuild(data.recipeByProduct.get(typeId), calculator, buy) });
   }
   return rows.sort((a, b) => b.margin - a.margin);
