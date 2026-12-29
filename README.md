@@ -257,6 +257,7 @@ Everyone has a queue of their own. A blueprint you add is a job.
   aren't queued themselves. This doesn't depend on "Build components when it's cheaper" in Settings, which is for the other pages.
 - **What you have** is used first, wherever it is, together with what your running jobs will make. Jobs higher in the queue get it first. It still counts as a cost
   at its Jita price. EVE updates assets about once an hour, so something you just bought or delivered can take that long to count.
+- **Volume to ship** is the m³ of what is still to buy, for each job and for the whole queue, with ships packaged.
 - **Times** are for the runs and the blueprint's TE. Skills, structures and rigs make jobs faster, and aren't counted.
 - **Not included:** the price of blueprint originals, and hauling.
 

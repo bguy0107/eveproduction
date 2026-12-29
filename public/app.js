@@ -1169,11 +1169,17 @@ const queueSeen = new Set(); // the jobs that were drawn before, so a new one ca
 const buildTime = (seconds) => seconds === null ? null : jobTimeLeft(seconds * 1000);
 const PRINT_SOURCES = { market: 'needs a blueprint original', contract: 'needs a blueprint copy from a contract', unknown: 'needs a blueprint that nobody sells right now', invention: 'needs an invented blueprint copy' };
 const multibuy = (items) => items.filter((i) => i.buy > 0).map((i) => `${i.name} ${i.buy}`).join('\n');
+/** How much room everything to buy takes, for shipping it. */
+const volumeToBuy = (items) => {
+  const unknown = items.filter((i) => i.volume === null).length;
+  return [h('strong', {}, cubic(items.reduce((sum, i) => sum + (i.volume ?? 0), 0))), unknown > 0 && ` without ${plural(unknown, 'item')} of unknown volume`];
+};
+const volumeCell = (i) => h('td', {}, i.volume === null ? '–' : i.volume ? cubic(i.volume) : h('span', { class: 'quiet' }, '–'));
 const headRow = (...labels) => h('thead', {}, h('tr', {}, labels.map((label, i) => h('th', { scope: 'col', class: i === 0 && 'text' }, label))));
 
-const buyTable = (items) => h('div', { class: 'scroll' }, h('table', {}, headRow('Material', 'Needed', 'You have', 'To buy', 'Each', 'Total'),
+const buyTable = (items) => h('div', { class: 'scroll' }, h('table', {}, headRow('Material', 'Needed', 'You have', 'To buy', 'Volume to buy', 'Each', 'Total'),
   h('tbody', {}, items.map((b) => h('tr', {}, h('td', {}, itemCell(b, b.forInvention && 'For inventing')), h('td', {}, whole.format(b.needed)),
-    h('td', {}, whole.format(b.held)), h('td', {}, b.buy ? h('strong', {}, whole.format(b.buy)) : h('span', { class: 'good' }, 'Have it all')),
+    h('td', {}, whole.format(b.held)), h('td', {}, b.buy ? h('strong', {}, whole.format(b.buy)) : h('span', { class: 'good' }, 'Have it all')), volumeCell(b),
     h('td', {}, isk(b.each)), h('td', {}, isk(b.total)))))));
 
 /** Says how to get a blueprint someone doesn't have, one line per thing to do. */
@@ -1205,7 +1211,7 @@ function queuePanel(job, change) {
   if (job.blueprint) step('Get the blueprint', ['blueprint'], tick('blueprint', 'Get the blueprint'), getBlueprint(job.blueprint).map((line) => h('p', {}, line)));
   const toBuy = job.buying.filter((b) => b.buy > 0);
   step(toBuy.length ? 'Buy what you’re missing' : 'Gather the materials', ['buy'], tick('buy', 'Buy what you’re missing'),
-    h('div', { class: 'step-line' }, h('p', {}, toBuy.length ? `${plural(toBuy.length, 'material')} for ${isk(toBuy.reduce((sum, b) => sum + (b.total ?? 0), 0))} ISK.` : 'You have everything this takes.'),
+    h('div', { class: 'step-line' }, h('p', {}, toBuy.length ? [`${plural(toBuy.length, 'material')} for ${isk(toBuy.reduce((sum, b) => sum + (b.total ?? 0), 0))} ISK, `, volumeToBuy(toBuy), ' to ship.'] : 'You have everything this takes.'),
       toBuy.length > 0 && copyButton('shopping list', multibuy(toBuy), 'Copy for Multibuy')),
     fold(`queue-buy/${job.id}`, h('span', {}, `All materials (${job.buying.length})`), `${isk(job.buying.reduce((sum, b) => sum + (b.each ?? 0) * b.needed, 0))} with what you have`, buyTable(job.buying)));
   for (const makes of Map.groupBy(job.makes, (m) => `${m.level}/${m.kind}`).values()) {
@@ -1276,12 +1282,12 @@ async function showQueue(place) {
         h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: queueView.stock, onchange: (e) => { queueView.stock = e.target.checked; show(); } }), 'Use the materials you have'),
         traderSelect()),
       shopping.length > 0 && h('div', { class: 'breakdown queue-list' },
-        h('div', { class: 'step-line' }, h('p', { class: 'total' }, 'Still to buy for the whole queue: ', h('strong', {}, `${isk(total)} ISK`)), copyButton('shopping list for the whole queue', multibuy(shopping), 'Copy for Multibuy')),
-        fold('queue-shopping', h('span', {}, `Shopping list (${shopping.length})`), isk(total), h('div', { class: 'scroll' }, h('table', {}, headRow('Material', 'To buy', 'Each', 'Total'),
-          h('tbody', {}, shopping.map((b) => h('tr', {}, h('td', {}, itemCell(b)), h('td', {}, whole.format(b.buy)), h('td', {}, isk(b.each)), h('td', {}, isk(b.total))))))))),
+        h('div', { class: 'step-line' }, h('p', { class: 'total' }, 'Still to buy for the whole queue: ', h('strong', {}, `${isk(total)} ISK`), ', ', volumeToBuy(shopping), ' to ship'), copyButton('shopping list for the whole queue', multibuy(shopping), 'Copy for Multibuy')),
+        fold('queue-shopping', h('span', {}, `Shopping list (${shopping.length})`), isk(total), h('div', { class: 'scroll' }, h('table', {}, headRow('Material', 'To buy', 'Volume', 'Each', 'Total'),
+          h('tbody', {}, shopping.map((b) => h('tr', {}, h('td', {}, itemCell(b)), h('td', {}, whole.format(b.buy)), volumeCell(b), h('td', {}, isk(b.each)), h('td', {}, isk(b.total))))))))),
       jobs.map((job) => queuePanel(job, change)),
       h('p', { class: 'quiet small' }, 'The copied shopping lists can be pasted into Multibuy in the game. Making a part counts whole runs, so what is left over from the last one is part of its cost. Parts whose blueprint you don’t have are bought, unless you choose to make them.'),
-      h('p', { class: 'quiet small' }, 'Materials count wherever they are, together with what your running jobs will make. Jobs higher in the queue get them first. What you have still counts as a cost, at its Jita price. Times leave out skills, structures and rigs, which make jobs faster.'),
+      h('p', { class: 'quiet small' }, 'Materials count wherever they are, together with what your running jobs will make. Jobs higher in the queue get them first. The volume to ship is only for what is still to buy, with ships packaged. What you have still counts as a cost, at its Jita price. Times leave out skills, structures and rigs, which make jobs faster.'),
       feesNote(), assumptions(facilities)]);
   if (before) restorePlace(before);
 }

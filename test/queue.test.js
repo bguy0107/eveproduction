@@ -69,6 +69,9 @@ test('jobs share what someone has, and finished ones take nothing', () => {
   const two = plan([job(rifter), job(rifter)], [rifter], { stock: stock() });
   assert.deepEqual(held(two), [[6000, 0], [2000, 4000]]);
   assert.equal(shoppingList(two).find((b) => b.typeId === PYERITE).buy, 4000);
+  // Only what is still to buy has to be shipped, at 0.01 m³ a unit
+  assert.equal(two[0].buying.find((b) => b.typeId === PYERITE).volume, 0);
+  near(shoppingList(two).find((b) => b.typeId === PYERITE).volume, 40);
   near(two[0].total, two[1].total); // what they have still counts as a cost
   const later = plan([job(rifter, { done: ['build'] }), job(rifter)], [rifter], { stock: stock() });
   assert.deepEqual(held(later), [[0, 6000], [6000, 0]]);

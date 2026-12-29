@@ -123,6 +123,11 @@ function planJob(data, calculator, job, stock, prints) {
   const recipe = data.recipes.get(job.blueprintId);
   const { runs, choices } = job;
   const name = (id) => data.types.get(id)?.name ?? `Type ${id}`;
+  /** m³ of what has to be bought, with ships packaged. Null when EVE's data doesn't tell. */
+  const volume = (id, units) => {
+    const each = data.types.get(id)?.volume ?? null;
+    return !units ? 0 : each === null ? null : each * units;
+  };
   const time = (r, n, te = 0) => r.time ? r.time * n * (1 - te / 100) : null;
 
   const printFor = (blueprintId, needed) => {
@@ -191,7 +196,7 @@ function planJob(data, calculator, job, stock, prints) {
     const priced = make ? held : needed;
     if (priced && each === null) missing.push(name(typeId));
     else costs.materials += priced * (each ?? 0);
-    if (!make) return buying.push({ typeId, name: name(typeId), needed, held, buy: rest, each, total: each === null ? null : each * rest });
+    if (!make) return buying.push({ typeId, name: name(typeId), needed, held, buy: rest, volume: volume(typeId, rest), each, total: each === null ? null : each * rest });
 
     const { made } = choice;
     const own = prints.get(made.recipe.blueprintId);
@@ -228,7 +233,7 @@ function planJob(data, calculator, job, stock, prints) {
       for (const [typeId, quantity] of extra) {
         const needed = quantity * attempts, held = Math.min(stock.get(typeId) ?? 0, needed), each = calculator.materialPrice(typeId);
         if (held) stock.set(typeId, stock.get(typeId) - held);
-        buying.push({ typeId, name: name(typeId), needed, held, buy: needed - held, each, total: each === null ? null : each * (needed - held), forInvention: true });
+        buying.push({ typeId, name: name(typeId), needed, held, buy: needed - held, volume: volume(typeId, needed - held), each, total: each === null ? null : each * (needed - held), forInvention: true });
       }
     }
     if (result.blueprint.unknown) missing.push('the blueprint copy');
@@ -291,8 +296,9 @@ export function shoppingList(jobs) {
   for (const j of jobs) {
     if (j.finished || j.done.includes('buy')) continue;
     for (const b of j.buying.filter((x) => x.buy > 0)) {
-      const sum = items.get(b.typeId) ?? { typeId: b.typeId, name: b.name, each: b.each, buy: 0 };
+      const sum = items.get(b.typeId) ?? { typeId: b.typeId, name: b.name, each: b.each, buy: 0, volume: 0 };
       sum.buy += b.buy;
+      sum.volume = sum.volume === null || b.volume === null ? null : sum.volume + b.volume;
       items.set(b.typeId, sum);
     }
   }
