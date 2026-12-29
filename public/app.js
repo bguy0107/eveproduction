@@ -1169,7 +1169,8 @@ const BUY_REACTIONS = 'queue-buy-reactions';
 const queueView = { stock: true, buyReactions: localStorage.getItem(BUY_REACTIONS) === '1' };
 const queueSeen = new Set(); // the jobs that were drawn before, so a new one can start unfolded
 const buildTime = (seconds) => seconds === null ? null : jobTimeLeft(seconds * 1000);
-const PRINT_SOURCES = { market: 'needs a blueprint original', contract: 'needs a blueprint copy from a contract', unknown: 'needs a blueprint that nobody sells right now', invention: 'needs an invented blueprint copy' };
+const NO_PRINT = { market: 'No blueprint original present', contract: 'No blueprint copy present', unknown: 'No blueprint present, and nobody sells one right now', invention: 'No invented blueprint copy present' };
+const noPrint = (source) => NO_PRINT[source] ?? 'No blueprint present';
 const multibuy = (items) => items.filter((i) => i.buy > 0).map((i) => `${i.name} ${i.buy}`).join('\n');
 /** How much room everything to buy takes, for shipping it. */
 const volumeToBuy = (items) => {
@@ -1221,7 +1222,7 @@ function queuePanel(job, change) {
     step(reaction ? 'Run the reactions' : 'Build the components', makes.map((m) => m.step), null, h('div', { class: 'scroll' }, h('table', {},
       headRow(reaction ? 'Reaction' : 'Component', 'Runs', 'Makes', 'Needed', 'Left over', 'Uses'),
       h('tbody', {}, makes.map((m) => h('tr', { class: has(m.step) && 'done' },
-        h('td', {}, h('div', { class: 'with-tick' }, tick(m.step, m.name), itemCell(m, [facts(m), !m.blueprint && h('span', { class: 'buy' }, `, ${PRINT_SOURCES[m.blueprintSource] ?? 'needs a blueprint'}`)]))),
+        h('td', {}, h('div', { class: 'with-tick' }, tick(m.step, m.name), itemCell(m, [facts(m), !m.blueprint && h('div', { class: 'buy' }, noPrint(m.blueprintSource))]))),
         h('td', {}, whole.format(m.runs)), h('td', {}, whole.format(m.units)), h('td', {}, whole.format(m.needed)), h('td', { class: 'quiet' }, whole.format(m.spare)), h('td', {}, uses(m))))))));
   }
   const b = job.build;
@@ -1233,7 +1234,7 @@ function queuePanel(job, change) {
     job.saved > 0.5 ? `Making parts saves ${isk(job.saved)}` : job.saved < -0.5 ? `Your choices cost ${isk(-job.saved)} more` : 'Buying them all is cheapest',
     h('div', { class: 'scroll' }, h('table', {}, headRow('Part', 'To get', 'Buying costs', 'Making costs', 'This job will'),
       h('tbody', {}, job.parts.map((p) => h('tr', {},
-        h('td', {}, itemCell(p, [p.kind === 'reaction' ? 'Reaction' : 'Component', !p.blueprint && [', ', h('span', { class: p.worthPrint && 'caution-text', title: p.worthPrint && 'Making this would cost less than buying it, but you don’t have the blueprint' }, PRINT_SOURCES[p.blueprintSource] ?? 'needs a blueprint')]])),
+        h('td', {}, itemCell(p, [p.kind === 'reaction' ? 'Reaction' : 'Component', !p.blueprint && h('div', { class: p.worthPrint && 'caution-text', title: p.worthPrint && 'Making this would cost less than buying it, but you don’t have the blueprint' }, noPrint(p.blueprintSource), p.worthPrint && '. Forced to buy item')])),
         h('td', {}, whole.format(p.needed)), partCost(p.buy, p.make), partCost(p.make, p.buy),
         h('td', {}, p.mustBuy ? h('span', { class: 'quiet', title: 'Because “Buy all reactions” is on' }, 'Buy') : select(`Make or buy ${p.name}`, [['', `Best: ${p.best === 'build' ? 'make' : 'buy'}`], ['build', 'Make it'], ['buy', 'Buy it']], p.chosen ?? '',
           (v) => change(job.id, { part: p.typeId, choice: v || null }))))))))); 
