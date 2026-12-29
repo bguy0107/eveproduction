@@ -68,3 +68,31 @@ test('profits count with the usual price when Jita asks far more', () => {
   assert.equal(row.dailyVolume, 3);
   assert.ok(row.jobProfit < normal.jobProfit);
 });
+
+test('the decryptor that makes an item cheapest is picked, and its price and effects count', () => {
+  const withPrices = (list) => ({ ...market, prices: new Map([...market.prices, ...list.map(([id, sell]) => [id, { sell, buy: sell }])]) });
+  const invent = (list) => jobs([print(RIFTER_BP, -1)], { prices: withPrices(list) }).rows[0];
+  const none = invent([]);
+  assert.equal(none.decryptor, null);
+  assert.equal(none.ways.length, 1); // decryptors without a price can't be compared
+
+  const parity = invent([[34204, 1000]]);
+  assert.deepEqual([parity.decryptor, parity.runs, parity.units, parity.me], ['Parity', 4, 4, 3]);
+  near(parity.chance, none.chance * 1.5);
+  near(parity.copyCost, (none.copyCost * none.chance + 1000) / parity.chance);
+  near(parity.jobProfit, parity.profit * 4);
+  assert.deepEqual(parity.ways.map((w) => w.decryptor), ['Parity', null]);
+
+  const dear = invent([[34204, 1e9]]);
+  assert.equal(dear.decryptor, null);
+  assert.deepEqual(dear.ways.map((w) => w.decryptor), [null, 'Parity']);
+});
+
+test('a decryptor never makes the chance more than certain', () => {
+  const inventions = new Map([[WOLF_BP, data.inventions.get(WOLF_BP).map((o) => ({ ...o, probability: 0.9 }))]]);
+  const s = readSettings();
+  const prices = { ...market, prices: new Map(market.prices).set(34202, { sell: 1, buy: 1 }) };
+  const source = { ...data, inventions };
+  const [row] = inventionJobs(source, createCalculator(source, prices, s), s, [print(RIFTER_BP, -1)], { traded: new Map(), usualPrices: new Map() });
+  assert.ok(row.ways.every((w) => w.chance === 1));
+});

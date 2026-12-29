@@ -1,17 +1,35 @@
 import { saleFigures } from './inventory.js';
 
 const BLUEPRINT_CATEGORY = 9;
-// What an invented copy starts with. Decryptors change it, and aren't counted.
-const INVENTED = { me: 2, te: 4 };
+const INVENTED_ME = 2; // without a decryptor
+/** What each decryptor does to an attempt: times the chance, and added to the runs and the ME of the copy. From EVE's item attributes, which the app doesn't download. */
+export const DECRYPTORS = [
+  { id: 34201, name: 'Accelerant', chance: 1.2, runs: 1, me: 2 },
+  { id: 34202, name: 'Attainment', chance: 1.8, runs: 4, me: -1 },
+  { id: 34203, name: 'Augmentation', chance: 0.6, runs: 9, me: -2 },
+  { id: 34204, name: 'Parity', chance: 1.5, runs: 3, me: 1 },
+  { id: 34205, name: 'Process', chance: 1.1, runs: 0, me: 3 },
+  { id: 34206, name: 'Symmetry', chance: 1, runs: 2, me: 1 },
+  { id: 34207, name: 'Optimized Attainment', chance: 1.9, runs: 2, me: 1 },
+  { id: 34208, name: 'Optimized Augmentation', chance: 0.9, runs: 7, me: 2 },
+];
 
 /** The Tech I blueprints a blueprint can be invented from. Tech III comes from relics, so it has none. */
 const sourcesOf = (data, blueprintId) => (data.inventions.get(blueprintId) ?? [])
   .filter((option) => data.types.get(option.sourceId)?.categoryId === BLUEPRINT_CATEGORY);
 
+/** The row with the lowest cost for each item, along with how the others compare, cheapest first. Decryptors without a price can't be compared. */
+function bestWay(rows) {
+  const known = rows.filter((r) => r.buildCost !== null).sort((a, b) => a.buildCost - b.buildCost);
+  const ways = known.map(({ decryptor, chance, runs, me, buildCost, profit, jobProfit }) => ({ decryptor, chance, runs, me, buildCost, profit, jobProfit }));
+  return { ...(known[0] ?? rows[0]), ways };
+}
+
 /**
  * The Tech II jobs someone can start, one row each: building from the Tech II blueprints they have, and inventing from
  * their Tech I originals. A copy they already have costs nothing here, because what it took to get it is spent either
- * way. One that still has to be invented counts what that costs, failed attempts included.
+ * way. One that still has to be invented counts what that costs, failed attempts included, with the decryptor that makes the item
+ * cheapest, or none if that is.
  */
 export function inventionJobs(data, calculator, settings, blueprints, { traded, usualPrices }) {
   const row = (job, recipe, print, runs, more) => {
@@ -42,8 +60,9 @@ export function inventionJobs(data, calculator, settings, blueprints, { traded, 
   const originals = new Set(blueprints.filter((b) => b.runs === -1).map((b) => b.type_id));
   const invent = [...data.inventions.keys()].filter((id) => data.recipes.has(id)).flatMap((id) =>
     sourcesOf(data, id).filter((option) => originals.has(option.sourceId)).map((option) =>
-      row('invent', data.recipes.get(id), { ...INVENTED, inventFrom: option.sourceId }, option.runs, (print) => ({
-        source: data.types.get(option.sourceId).name, chance: print.chance ?? null, copyCost: print.perCopy ?? null,
-      }))));
+      bestWay([null, ...DECRYPTORS].map((decryptor) => row('invent', data.recipes.get(id),
+        { me: INVENTED_ME + (decryptor?.me ?? 0), inventFrom: option.sourceId, decryptor }, option.runs + (decryptor?.runs ?? 0), (print) => ({
+          source: data.types.get(option.sourceId).name, decryptor: decryptor?.name ?? null, chance: print.chance ?? null, copyCost: print.perCopy ?? null,
+        }))))));
   return [...build, ...invent];
 }

@@ -1025,6 +1025,11 @@ const inventionSort = { key: 'jobProfit', down: true };
 const INVENTION_JOBS = { build: 'Build', invent: 'Invent' };
 const plural = (n, one, many = `${one}s`) => `${whole.format(n)} ${n === 1 ? one : many}`;
 
+/** How the ways to invent one item compare, cheapest first. */
+const decryptorTable = (r) => h('table', {},
+  h('thead', {}, h('tr', {}, ['Decryptor', 'Chance', 'Runs', 'ME', 'Cost each', 'Profit each', 'Profit per job'].map((label) => h('th', { scope: 'col' }, label)))),
+  h('tbody', {}, r.ways.map((w) => h('tr', {}, [w.decryptor ?? 'None', `${(w.chance * 100).toFixed(0)}%`, whole.format(w.runs), w.me, isk(w.buildCost), signed(w.profit), signed(w.jobProfit)].map((text) => h('td', {}, text))))));
+
 async function showInventionJobs() {
   const data = await pageData(`/invention?owner=${owner}&period=${inventionFilter.period}`);
   const { period, rows } = data;
@@ -1035,15 +1040,18 @@ async function showInventionJobs() {
   const columns = [
     { key: 'name', label: 'Tech II item', value: (r) => r.name, cell: (r) => itemCell(r, r.group) },
     { key: 'job', label: 'Job', help: 'Build with a Tech II blueprint you have, or invent one from a Tech I original you have', text: true, value: (r) => INVENTION_JOBS[r.job],
-      cell: (r) => h('div', {}, h('strong', { class: r.job === 'build' ? 'build' : 'buy' }, INVENTION_JOBS[r.job]), h('small', {}, from(r))) },
+      cell: (r) => h('div', {}, h('strong', { class: r.job === 'build' ? 'build' : 'buy' }, INVENTION_JOBS[r.job]), h('small', { class: 'print-name', title: from(r) }, from(r))) },
     { key: 'jobProfit', label: 'Profit per job', help: 'Profit on everything one blueprint copy makes. For a Tech II original, on the job size from Settings.', value: (r) => r.jobProfit,
       cell: (r) => h('div', {}, colored(r.jobProfit, signed(r.jobProfit)), h('small', {}, plural(r.units, 'unit'))) },
     { key: 'profit', label: 'Profit each', help: 'After sales tax and broker fee', value: (r) => r.profit, cell: (r) => colored(r.profit, signed(r.profit)) },
     { key: 'margin', label: 'Margin', help: 'Profit as a share of the cost', value: (r) => r.margin, cell: (r) => colored(r.margin, percent(r.margin)) },
     { key: 'invention', label: 'Invention cost', help: 'What one successful copy costs on average, failed attempts included', value: (r) => r.job === 'build' ? 0 : r.copyCost,
-      cell: (r) => r.job === 'build' ? h('span', { class: 'quiet' }, 'None, you have it')
+      cell: (r) => r.job === 'build' ? h('span', { class: 'quiet', title: 'You already have this blueprint' }, 'None')
         : r.copyCost === null ? h('span', { class: 'quiet', title: 'A datacore has no Jita price right now' }, 'No datacore price')
           : h('div', {}, isk(r.copyCost), h('small', {}, `${(r.chance * 100).toFixed(0)}% chance`)) },
+    { key: 'decryptor', label: 'Decryptor', help: 'The best one: it makes each item cheapest. Point at it to compare them all.', text: true, value: (r) => r.job === 'build' ? null : r.decryptor ?? 'None',
+      cell: (r) => !r.ways?.length ? h('span', { class: 'quiet' }, '–')
+        : withCard(h('div', { class: 'more-places decryptor', tabIndex: 0, 'aria-describedby': 'hover-card' }, r.decryptor ?? 'None', h('small', {}, `${plural(r.runs, 'run')} · ME ${r.me}`)), () => decryptorTable(r)) },
     { key: 'cost', label: 'Cost each', help: 'For one unit: materials, job fee and invention', value: (r) => r.buildCost, cell: (r) => r.buildCost === null ? costCell(r) : isk(r.buildCost) },
     { key: 'jita', label: 'Jita price', help: 'For one unit', value: (r) => r.jita,
       cell: (r) => r.usualPrice === null ? priceCell(r) : h('div', { title: usual }, isk(r.jita), h('small', {}, `usually ${isk(r.usualPrice)}`)) },
@@ -1056,6 +1064,7 @@ async function showInventionJobs() {
   const matches = () => chosen().filter((r) => !inventionFilter.sales || (r.dailyVolume === null ? inventionFilter.sales === '1' : r.dailyVolume >= Number(inventionFilter.sales)));
   const grid = table(columns, matches(), inventionSort, rows.length ? 'Nothing matches these filters.'
     : 'No Tech II blueprints, and no Tech I originals that something can be invented from. Blueprints appear here after the first sync, which you can check under Characters.');
+  grid.box.classList.add('tight');
   const total = h('p', { class: 'total', role: 'status' });
   const drawTotal = () => {
     const list = matches(), slow = chosen().length - list.length;
@@ -1079,7 +1088,7 @@ async function showInventionJobs() {
       traderSelect()),
     total, grid.box, archiveNote(data.archive),
     h('p', { class: 'quiet small' }, 'A Tech II copy you already have counts as free here, because what it took to invent is spent either way. What To Build counts what a new one costs, unless you turned that off in Settings, so its profits are lower. ',
-      `Inventing counts datacores, copying and job fees, with your invention skills at level ${data.inventionSkill} and no decryptor, for a copy with ME 2.`),
+      `Inventing counts datacores, copying and job fees, with your invention skills at level ${data.inventionSkill}. It uses the decryptor that makes each item cheapest, or none if that is cheaper. Point at the decryptor to compare them all, because one with more runs can earn more per job.`),
     feesNote(), assumptions(data.facilities));
 }
 

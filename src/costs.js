@@ -131,15 +131,16 @@ export function createCalculator(data, market, settings, owned = new Map()) {
     return isSold(recipe.blueprintId) ? settings.defaultMe : 0;
   };
 
-  /** Cost of one invented blueprint copy, on average, counting failed attempts. from: only looks at inventing from this blueprint */
-  function invention(blueprintId, from = null) {
+  /** Cost of one invented blueprint copy, on average, counting failed attempts. from: only looks at inventing from this blueprint. decryptor: { id, chance, runs }, used up by each attempt */
+  function invention(blueprintId, from = null, decryptor = null) {
     const recipe = data.recipes.get(blueprintId);
     const facility = facilities.manufacturing;
     const skill = 1 + settings.inventionSkill / 40 + (2 * settings.inventionSkill) / 30;
     let best = null;
     for (const option of data.inventions.get(blueprintId) ?? []) {
       if (from && option.sourceId !== from) continue;
-      const chance = Math.min(1, option.probability * skill);
+      const chance = Math.min(1, option.probability * skill * (decryptor?.chance ?? 1));
+      const runs = option.runs + (decryptor?.runs ?? 0);
       if (!chance) continue;
       let attempt = itemValue(recipe) * SCIENCE_JOB_SHARE * feeRate(facility, 'invention');
       let known = true;
@@ -149,6 +150,7 @@ export function createCalculator(data, market, settings, owned = new Map()) {
         else attempt += each * quantity;
       };
       for (const m of option.materials) buy(m.typeID, m.quantity);
+      if (decryptor) buy(decryptor.id, 1);
       if (data.types.get(option.sourceId)?.categoryId === BLUEPRINT_CATEGORY) {
         const source = data.recipes.get(option.sourceId);
         if (source) attempt += itemValue(source) * SCIENCE_JOB_SHARE * feeRate(facility, 'copying');
@@ -157,8 +159,8 @@ export function createCalculator(data, market, settings, owned = new Map()) {
       }
       if (!known) continue;
       const perCopy = attempt / chance;
-      if (!best || perCopy / option.runs < best.perCopy / best.runs) {
-        best = { perCopy, runs: option.runs, chance, sourceId: option.sourceId };
+      if (!best || perCopy / runs < best.perCopy / best.runs) {
+        best = { perCopy, runs, chance, sourceId: option.sourceId };
       }
     }
     return best;
@@ -189,7 +191,7 @@ export function createCalculator(data, market, settings, owned = new Map()) {
   function blueprintCost(recipe, own = owned.get(recipe.blueprintId)) {
     const invented = data.inventions.has(recipe.blueprintId);
     if (own?.original || own?.ready) return { perRun: 0, source: 'owned' };
-    if (own?.inventFrom) return inventionCost(invention(recipe.blueprintId, own.inventFrom));
+    if (own?.inventFrom) return inventionCost(invention(recipe.blueprintId, own.inventFrom, own.decryptor));
     if (invented && settings.includeInvention) {
       const result = invention(recipe.blueprintId);
       // Triglavian blueprints, for example, are invented from copies that are only found in space.
@@ -318,7 +320,8 @@ export function createCalculator(data, market, settings, owned = new Map()) {
     },
     /**
      * The same for a job with one particular blueprint, whatever else this person has. print: { me } with ready when they have
-     * it, so it costs nothing, or inventFrom with the blueprint it is to be invented from, which always counts.
+     * it, so it costs nothing, or inventFrom with the blueprint it is to be invented from, which always counts, and
+     * maybe the decryptor to use.
      */
     evaluateWith: evaluate,
     facilities: {

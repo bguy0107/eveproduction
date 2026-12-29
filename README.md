@@ -233,8 +233,10 @@ Under Invention in the menu. Each row is one job, for the characters and corpora
 - **Build**: a Tech II blueprint you have, one row for each ME. A copy counts as free, because what it took to invent is spent either way. What To Build
   counts what inventing a new one costs, unless you turned that off in Settings, so it shows a lower profit for the same item.
 - **Invent**: a Tech II blueprint you could invent from a Tech I original you have. The [cost](#how-costs-are-worked-out) includes datacores, copying and
-  invention fees, averaged over failed attempts, with the skill level from Settings and without a decryptor. It always counts, whatever Settings says about invention.
+  invention fees, averaged over failed attempts, with the skill level from Settings and the best decryptor. It always counts, whatever Settings says about invention.
   Tech I blueprints you only have copies of aren't listed, and neither is Tech III, which is invented from relics.
+- **Decryptor** is the one that makes each item cheapest, counting its Jita price, chance, runs and ME, or none if that is cheaper. Point at it to compare all eight.
+  One with more runs can earn more per job at a higher cost each. Only this page counts decryptors: everywhere else, invention is worked out without one.
 - **Profit per job** is the profit on everything one copy makes: the copy with the most runs you have, or a newly invented one. For a Tech II original it uses the job size from Settings.
 - **Sold per day** covers The Forge. Items below 1 a day are left out unless you pick **Any sales**.
 
@@ -450,7 +452,7 @@ files start in February 2022.
   item's page lists the copies in public contracts, which the app reads from EVE Ref once an hour (about 6 MB each time). Contracts
   that also hold something else are left out, and so are all of them when NPCs sell the original.
   For Tech II items the page lists the copies and recommends buying the Tech I original to invent from, unless you have it.
-- Hauling, decryptors, and the alpha clone surcharge.
+- Hauling, decryptors (except on Recommended Jobs), and the alpha clone surcharge.
 - Rigs apply to everything you build, though in game each rig covers certain categories.
 - Only orders in Jita 4-4 itself count. Wider-range buy orders placed elsewhere in The Forge don't.
 
