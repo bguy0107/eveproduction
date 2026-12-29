@@ -807,12 +807,13 @@ async function showOwnedBlueprints() {
     { key: 'me', label: 'ME', value: (r) => r.me, cell: (r) => r.me },
     { key: 'te', label: 'TE', value: (r) => r.te, cell: (r) => r.te },
     { key: 'location', label: 'Location', text: true, value: (r) => r.place, cell: (r) => h('div', { class: 'place', title: r.place }, r.place, r.container && h('small', { title: r.container.type }, `in ${r.container.name ?? r.container.type}`)) },
-    { key: 'owner', label: 'Owner', text: true, value: (r) => owners.get(r.owner), cell: (r) => owners.get(r.owner)?.replace(' (corporation)', '') ?? '' },
+    { key: 'owner', label: 'Owner', text: true, value: (r) => owners.get(r.owner), cell: (r) => h('div', { class: 'owner' }, ownerName(owners, r.owner)) },
     { key: 'queue', label: 'Build Queue', text: true, cell: (r) => r.productId ? queueCell(r, r.product) : h('span', { class: 'quiet' }, 'Nothing to build') },
   ];
   const matches = () => rows.filter((r) => (!printPlaceFilter.kind || r.original === (printPlaceFilter.kind === 'original')) &&
     `${r.name} ${r.place} ${r.container?.name ?? ''}`.toLowerCase().includes(printPlaceFilter.text.toLowerCase()));
   const grid = table(columns, matches(), printPlaceSort, rows.length ? 'Nothing matches these filters.' : 'No blueprints yet. They appear here after the first sync, which you can check under Characters.');
+  grid.box.classList.add('tight', 'blueprints');
   const refilter = () => grid.filter(matches());
   fill(main,
     h('h1', {}, 'Assets'),
@@ -2048,6 +2049,9 @@ function copyList(typeId, { readAt, offers }) {
     offers.length ? `from ${lowest(offers, 'perRun')} per run` : 'None for sale', list);
 }
 
+/** Whose something is. Long names wrap, so what comes after them stays in view. */
+const ownerName = (owners, id) => [(owners.get(id) ?? '').replace(' (corporation)', ''), id.startsWith('corp:') && h('small', {}, 'Corporation')];
+
 /** Where the blueprints for this item are, for the ones this person can see. */
 function blueprintList(prints, name) {
   const owners = new Map(ownerOptions());
@@ -2057,7 +2061,7 @@ function blueprintList(prints, name) {
     h('tbody', {}, prints.map((b) => h('tr', {},
       h('td', { class: 'where' }, b.place, b.container &&
         h('small', { title: b.container.type }, `in ${b.container.name ?? b.container.type}`)),
-      h('td', { class: 'text' }, owners.get(b.owner) ?? ''),
+      h('td', { class: 'text owner' }, ownerName(owners, b.owner)),
       h('td', { class: 'text' }, b.original
         ? b.count > 1 ? `${whole.format(b.count)} originals` : 'Original'
         : `${b.count > 1 ? `${whole.format(b.count)} copies` : 'Copy'}, ${whole.format(b.runs)} run${b.runs > 1 ? 's' : ''}`),
