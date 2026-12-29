@@ -1239,6 +1239,25 @@ function getBlueprint(b) {
     invention: `Invent the ${b.name}. Something it takes has no Jita price right now, so the cost isn’t known.` }[b.source] ?? `Find a copy of the ${b.name}. Neither the market nor a public contract sells one right now.`];
 }
 
+const cautionSign = () => h('span', { class: 'sign', 'aria-hidden': 'true' });
+// Where to get a blueprint, and whether that is in the cost
+const GET_PRINT = { market: ['Buy the original', 'price not included in the cost'], contract: ['Buy a copy from a public contract', 'cheapest price included in the cost'],
+  invention: ['Invent it', 'included in the cost'], unknown: ['Not sold anywhere right now', 'cost not known'] };
+/** Warns about the blueprints a job needs and they don't have. Ticking the step one is for takes it off. */
+function lackingPrints(job) {
+  const lacking = job.finished ? [] : job.lacking.filter((l) => !job.done.includes(l.step));
+  // One can be needed both to invent from and to make a part.
+  const names = new Set(lacking.map((l) => l.name));
+  const groups = Map.groupBy(lacking.filter((l, n) => lacking.findIndex((other) => other.name === l.name) === n), (l) => {
+    const [how, cost] = GET_PRINT[l.source] ?? GET_PRINT.unknown;
+    // Inventing only counts what copying costs, not the blueprint that is copied.
+    return `${how} (${l.use === 'invent' ? GET_PRINT.market[1] : cost})`;
+  });
+  const about = (l) => [l.use === 'invent' && 'to invent from', l.copyRuns > 0 && `your copies have ${plural(l.copyRuns, 'run')}, this takes ${whole.format(l.runs)}`].filter(Boolean).join(', ');
+  return names.size > 0 && h('div', { class: 'caution' }, cautionSign(), ' ', h('strong', {}, `You don’t have ${names.size === 1 ? 'a blueprint' : `${names.size} blueprints`} this job needs`),
+    h('ul', {}, [...groups].map(([how, prints]) => h('li', {}, `${how}: `, prints.map((l, n) => [n > 0 && ', ', h('strong', {}, l.name), about(l) && ` (${about(l)})`]), '.'))));
+}
+
 /** Which system's cost index the fees of a job count with, and why when that isn't the one it is built in. */
 function feesFor(job) {
   const { manufacturing, reaction } = job.facilities;
@@ -1275,7 +1294,7 @@ function queuePanel(job, change, places) {
     step(reaction ? 'Run the reactions' : 'Build the components', makes.map((m) => m.step), null, h('div', { class: 'scroll' }, h('table', {},
       headRow(reaction ? 'Reaction' : 'Component', 'Runs', 'Makes', 'Needed', 'Left over', 'Uses'),
       h('tbody', {}, makes.map((m) => h('tr', { class: has(m.step) && 'done' },
-        h('td', {}, h('div', { class: 'with-tick' }, tick(m.step, m.name), itemCell(m, [facts(m), !m.blueprint && h('div', { class: 'buy' }, noPrint(m.blueprintSource)), m.printAt && h('div', { class: 'caution-text' }, `Blueprint is at ${places[m.printAt] ?? 'an unknown place'}`)], { print: !m.blueprint && m.blueprintId }))),
+        h('td', {}, h('div', { class: 'with-tick' }, tick(m.step, m.name), itemCell(m, [facts(m), !m.blueprint && h('div', { class: 'caution-text' }, !has(m.step) && [cautionSign(), ' '], noPrint(m.blueprintSource)), m.printAt && h('div', { class: 'caution-text' }, `Blueprint is at ${places[m.printAt] ?? 'an unknown place'}`)], { print: !m.blueprint && m.blueprintId }))),
         h('td', {}, whole.format(m.runs)), h('td', {}, whole.format(m.units)), h('td', {}, whole.format(m.needed)), h('td', { class: 'quiet' }, whole.format(m.spare)), h('td', {}, uses(m))))))));
   }
   const b = job.build;
@@ -1295,9 +1314,6 @@ function queuePanel(job, change, places) {
   const { count: worthIt, saves } = job.withBlueprints;
   const hint = worthIt > 0 && !job.finished && h('p', { class: 'advice small' }, `With the blueprints for ${worthIt === 1 ? '1 part' : `${worthIt} parts`} you don’t have, making ${worthIt === 1 ? 'it' : 'them'} would cost about ${isk(saves)} less on this job, before paying for the blueprints.`);
 
-  const lacking = job.makes.filter((m) => !m.blueprint).length;
-  const needsPrints = lacking > 0 && !job.finished && h('p', { class: 'advice small' }, `This job makes ${lacking === 1 ? '1 part whose blueprint' : `${lacking} parts whose blueprints`} you don’t have. What blueprint originals cost isn’t included.`);
-
   if (!queueSeen.has(job.id)) { queueSeen.add(job.id); if (!job.finished) unfolded.add(`queue/${job.id}`); }
   const runs = h('input', { type: 'number', class: 'limit', min: 1, max: job.mostRuns, step: 1, value: job.build.runs, 'data-saved': job.build.runs, 'aria-label': `Runs of ${job.name}`,
     onchange: (e) => change(job.id, { runs: Number(e.target.value) }) });
@@ -1314,6 +1330,7 @@ function queuePanel(job, change, places) {
       h('label', { class: 'check', title: 'For the whole job, however many runs. You can type 25,000,000 or 25m' }, 'Shipping cost', h('input', { type: 'text', class: 'shipping-cost', value: shipping, 'data-saved': shipping, placeholder: '0', maxLength: 30, autocomplete: 'off', 'aria-label': `Shipping cost of ${job.name} in ISK`,
         onchange: (e) => change(job.id, { shipping: e.target.value }) }), 'ISK')),
     h('p', { class: 'quiet small' }, feesFor(job)),
+    lackingPrints(job),
     !job.placeKnown && !job.finished && h('p', { class: 'caution' }, `You have nothing at “${at}” right now, so everything is on the list to buy. If you do, check the name.`),
     job.printAt && !job.finished && h('p', { class: 'caution' }, `The blueprint is at ${places[job.printAt] ?? 'another place'}, so it has to be moved to ${at}.`),
     away > 0 && h('p', { class: 'small' }, `You have ${away === 1 ? '1 of the materials' : `${away} of the materials`} to buy at other places. “Elsewhere” in the list of all materials shows how many and where.`),
@@ -1321,7 +1338,7 @@ function queuePanel(job, change, places) {
     job.missing.length > 0 && h('p', { class: 'caution' }, `The total isn’t known, because there is no price for ${job.missing.join(', ')}.`),
     h('dl', { class: 'queue-sums' }, [['Total cost', isk(job.total)], ['Cost each', isk(job.buildCost)], [job.estimate ? 'EVE average each' : 'Jita price each', job.usualPrice === null ? isk(job.jita) : `${isk(job.jita)}, usually ${isk(job.usualPrice)}`],
       ['Profit on the job', money(job.profit === null ? null : job.profit * job.units)], ['Margin', percent(job.margin)], ['Sold per day', perDay(job.dailyVolume)]].map(([label, value]) => h('div', {}, h('dt', {}, label), h('dd', {}, value)))),
-    h('div', { class: 'breakdown' }, parts, hint, needsPrints,
+    h('div', { class: 'breakdown' }, parts, hint,
       fold(`queue-cost/${job.id}`, h('span', {}, 'What the cost is made of'), isk(job.total), sumList([['Materials, including those you have', isk(job.costs.materials)], ['Job fees', isk(job.costs.fees)],
         ...(job.costs.blueprint ? [['Blueprint copies and invention, on average', isk(job.costs.blueprint)]] : []), ...(job.costs.shipping ? [['Shipping', isk(job.costs.shipping)]] : [])])),
       fold(`queue/${job.id}`, h('span', {}, 'Steps'), job.finished ? 'Finished' : `${count} of ${steps.length} done`, h('ol', { class: 'steps' }, steps))));

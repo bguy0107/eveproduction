@@ -336,6 +336,8 @@ export function createCalculator(data, market, settings, owned = new Map()) {
      * maybe the decryptor to use.
      */
     evaluateWith: evaluate,
+    /** Where a blueprint they don't have comes from: 'market', 'contract', 'invention' or 'unknown'. */
+    blueprintSource: (blueprintId) => data.recipes.has(blueprintId) ? blueprintCost(data.recipes.get(blueprintId), null).source : 'unknown',
     facilities: {
       manufacturing: { system: buildSystem?.name ?? 'Unknown', index: index(facilities.manufacturing, 'manufacturing') },
       reaction: { system: reactionSystem?.name ?? 'Unknown', index: index(facilities.reaction, 'reaction') },

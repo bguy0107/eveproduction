@@ -199,3 +199,21 @@ test('job fees are for the system a job is built in', () => {
   assert.deepEqual([queued.facilities.reaction.system, queued.noReactions], ['Tama', false]);
   assert.equal(plan([job(formula)], [formula], { indices, reactionSystemId: named('Jita') })[0].facilities.reaction.system, 'Jita');
 });
+
+test('a job lists the blueprints it needs that are not there', () => {
+  const lacking = (queue, blueprints, options) => plan(queue, blueprints, options)[0].lacking.map((l) => [l.step, l.use, l.source, l.copyRuns]);
+  const wolf = print(WOLF_BP, 1, 2), formula = print(FORMULA), plate = print(PLATE_BP), rifter = print(RIFTER_BP);
+  assert.deepEqual(lacking([job(wolf)], [wolf, plate, formula, rifter]), []);
+  // Parts that are bought don't need their blueprint
+  assert.deepEqual(lacking([job(wolf)], [wolf]), []);
+  const force = { choices: { [PLATE]: 'build' } };
+  assert.deepEqual(lacking([job(wolf, force)], [wolf]), [[`make/${PLATE}`, 'part', 'market', 0]]);
+  assert.deepEqual(lacking([job(wolf, force)], [wolf, print(PLATE_BP, 5)]), [[`make/${PLATE}`, 'part', 'market', 5]]);
+  // Inventing takes a Tech I original, or copies with enough runs
+  const own = ['blueprint', 'build', 'invention', 0];
+  assert.deepEqual(lacking([job(WOLF_BP)], [rifter]), [own]);
+  assert.deepEqual(lacking([job(WOLF_BP)], [print(RIFTER_BP, 50)]), [own]);
+  assert.deepEqual(lacking([job(WOLF_BP)], [print(RIFTER_BP, 1)]), [own, ['blueprint', 'invent', 'market', 1]]);
+  assert.deepEqual(lacking([job(WOLF_BP)], []), [own, ['blueprint', 'invent', 'market', 0]]);
+  assert.deepEqual(lacking([job(RIFTER_BP)], []), [['blueprint', 'build', 'market', 0]]);
+});

@@ -266,6 +266,8 @@ Everyone has a queue of their own. A blueprint you add is a job.
   still bought, and so are all reactions when **Buy all reactions** is on too. What the missing blueprint originals cost isn't counted.
 - **Parts whose blueprint you don't have** are bought. The page says how much making them would save, and marks in yellow what they need. Copies count when they have enough runs together and
   aren't queued themselves. This doesn't depend on "Build components when it's cheaper" in Settings, which is for the other pages.
+- **The yellow caution** at the top of a job lists each blueprint it needs that you don't have, or whose copies have too few runs: its own, the Tech I one to
+  invent it from, and those of the parts it makes. Each says where to get it and whether that is in the cost. Ticking the step it is for takes it off the list.
 - **Build at** is where a job is built. Type part of a station's or structure's name, or pick one from the list that appears. Only what is there counts as something you
   have, and the job says when its blueprint is somewhere else. What you have at other places is still on the list to buy, with how many and where under
   **Elsewhere**. A new job starts at the place its blueprint is. Leave the field empty to count everything you have.
