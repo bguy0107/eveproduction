@@ -1429,13 +1429,13 @@ test('totals over time: a character added later is no profit, and a gap in the n
   const hours = (from, to, value) => Array.from({ length: from - to + 1 }, (_, i) => ({ at: now - (from - i) * H, value }));
   addPoints(db, 'char:1', 'wallet', [...hours(170, 100, 50), ...hours(10, 1, 80)]);
   addPoints(db, 'char:2', 'wallet', hours(5, 1, 1000));
-  const total = overTime(db, 'wallet', new Map([['char:1', 90], ['char:2', 1010]]), now);
+  const total = overTime(db, new Map([['wallet', new Map([['char:1', 90], ['char:2', 1010]])]]), now);
   assert.equal(total.value, 1100);
   assert.deepEqual(total.changes.map((c) => c.isk), [null, 50]); // the app was off a day ago
   assert.equal(total.changes[0].from, null);
   assert.equal(total.points[0].value, 1050);
   assert.deepEqual(total.joined.map((j) => j.owner), ['char:2']);
-  assert.equal(overTime(db, 'wallet', new Map(), now), null);
+  assert.equal(overTime(db, new Map([['wallet', new Map()]]), now), null);
 });
 
 test('a wallet journal tells the balance at any time it covers', () => {
@@ -1568,4 +1568,25 @@ test('the dashboard lists what was traded and what was built, apart for the corp
   await pilot.signIn('2-basic');
   await pilot.send('/api/characters/1', { method: 'DELETE' });
   assert.deepEqual(db.prepare('SELECT DISTINCT owner FROM finished_jobs').all().map((r) => r.owner), [`corp:${HOME}`]);
+});
+
+test('net worth adds up wallets, orders and assets, from when all of them are on record', async (t) => {
+  const { db, browser } = await startApp(t);
+  const pilot = browser();
+  await pilot.signIn('1-corp');
+  const get = async () => { const { worth, wallet, orders, assets } = await pilot.get('/dashboard?whose=corporation'); return { worth, wallet, orders, assets }; };
+  const before = await get();
+  assert.equal(before.worth.value, before.wallet.value + before.orders.value + before.assets.value);
+  assert.deepEqual([before.worth.missing, before.worth.changes[0].isk, before.wallet.changes[0].isk], [[], null, 1000]); // only wallets go back
+  const hour = 3600_000, now = Date.now();
+  const hours = (n, value) => Array.from({ length: n }, (_, i) => ({ at: now - (i + 1) * hour, value }));
+  addPoints(db, `corp:${HOME}`, 'orders', hours(200, 10));
+  addPoints(db, `corp:${HOME}`, 'assets', hours(40, 20));
+  const { worth, wallet, orders, assets } = await get();
+  assert.ok(Math.abs(worth.changes[0].isk - wallet.changes[0].isk - orders.changes[0].isk - assets.changes[0].isk) < 1e-6);
+  assert.equal(worth.changes[1].isk, null); // a week ago, assets weren't known
+  assert.equal(worth.start, now - 40 * hour);
+  assert.equal(worth.points[0].value, 5000 + 10 + 20);
+  db.exec('DELETE FROM wallet_reads');
+  assert.deepEqual((await get()).worth.missing, ['wallet']);
 });

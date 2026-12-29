@@ -250,6 +250,7 @@ td button.small { padding: .15rem .6rem; }
 
 .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr)); gap: 1.25rem; align-items: start; }
 .card { margin: 0; min-width: 0; }
+.card.wide { grid-column: 1 / -1; }
 .card h2 { margin: 0; font-size: 1rem; font-weight: 550; color: var(--quiet); }
 .card .figure { font-size: 2.1rem; font-weight: 650; line-height: 1.3; }
 .card .figure small { font-size: 1rem; font-weight: 400; color: var(--quiet); }

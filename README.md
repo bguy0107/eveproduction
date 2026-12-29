@@ -3,7 +3,7 @@
 A web app for you and your corpmates. It reads your EVE Online assets and blueprints, works out what
 each item costs to build, and compares that with current Jita 4-4 prices.
 
-- **Dashboard**: the total value of assets, of open market orders and of wallets, how much each changed over the past day and week,
+- **Dashboard**: your total net worth, and the assets, open market orders and wallets it is made of, how much each changed over the past day and week,
   and a graph over a day, 3 days, a week, a month, 3 months, 6 months or a year. Below them are the 10 items that earned the most from trading, and the 10 that did from building. Switch between corporation totals, personal totals, or both together.
 - **Assets**: every item you own and where it is (point at one kept in several places to see them all), how its value moved over a period you pick, and whether it's cheaper
   to build or buy right now. Blueprints are under What To Build.
@@ -218,6 +218,7 @@ again. With several characters or corporations, it counts down to the first one.
 
 The app notes every character's and corporation's totals once an hour, and compares what they are now with a day and a week ago.
 
+- **Net worth** is liquid ISK, market orders and assets added up. Its graph starts once all three are on record, so it can be shorter than the one for liquid ISK.
 - **Assets** count at the Jita sell price, the same way as on the Assets page, so blueprints aren't included. The change covers both prices
   that moved and items that came or went. On the Assets page, it only covers prices.
 - **Market orders** count what is left in open sell and buy orders at your price. An order placed for the corporation is the corporation's, not personal.

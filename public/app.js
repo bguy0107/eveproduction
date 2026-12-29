@@ -666,7 +666,9 @@ withCard(assetTimer.el, assetTimes);
 let assetFilter = { text: '', verdict: '', location: '', period: '7' };
 const assetSort = { key: 'worth', down: true };
 
+const WORTH_PARTS = { wallet: 'liquid ISK', orders: 'market orders', assets: 'assets' };
 const DASHBOARD_CARDS = [
+  { key: 'worth', title: 'Total net worth', wide: true, note: (d) => `Liquid ISK, market orders and assets added up${d.missing.length ? `. Not read yet, so left out: ${d.missing.map((k) => WORTH_PARTS[k]).join(' and ')}` : ''}` },
   { key: 'assets', title: 'Total asset value', note: () => 'At Jita sell prices, without blueprints' },
   { key: 'orders', title: 'Total market order value', note: (d) => `Selling ${isk(d.selling)}, buying ${isk(d.buying)}` },
   { key: 'wallet', title: 'Liquid ISK', note: () => dashboardView.whose === 'corporation' ? 'In all corporation wallets' : dashboardView.whose === 'personal' ? 'In your characters’ wallets' : 'In corporation and character wallets' },
@@ -683,15 +685,16 @@ function changeLine({ days, isk: change, pct, from }) {
     : [h('strong', { class: Math.abs(change) < 0.005 ? '' : change < 0 ? 'bad' : 'good' }, signed(change)), pct !== null && h('span', { class: 'quiet' }, ` ${percent(pct)}`)]));
 }
 
-function dashboardCard({ title, note }, d) {
-  if (!d) return h('section', { class: 'panel card' }, h('h2', {}, title), h('p', { class: 'quiet' }, 'Nothing to show yet.'));
+function dashboardCard({ title, note, wide }, d) {
+  const look = `panel card${wide ? ' wide' : ''}`;
+  if (!d) return h('section', { class: look }, h('h2', {}, title), h('p', { class: 'quiet' }, 'Nothing to show yet.'));
   const { points, start } = d;
   const now = points.at(-1).at, hours = (now - start) / 3600_000;
   // Every point of a week is too much to read.
   const apart = hours <= 25 ? 1 : hours <= 73 ? 6 : 24;
   const listed = points.filter((p, i) => i === 0 || Math.round((now - p.at) / 3600_000) % apart === 0);
   const owners = new Map(ownerOptions());
-  return h('section', { class: 'panel card' }, h('h2', {}, title),
+  return h('section', { class: look }, h('h2', {}, title),
     h('div', { class: 'figure' }, isk(d.value), h('small', {}, ' ISK')),
     h('p', { class: 'quiet small' }, note(d)),
     h('dl', { class: 'changes' }, d.changes.map(changeLine)),
@@ -747,7 +750,7 @@ async function showDashboard() {
     h('div', { class: 'cards' }, DASHBOARD_CARDS.map((c) => dashboardCard(c, data[c.key]))),
     SOLD_CARDS.map((c) => soldCard(c, data.sold)),
     h('p', { class: 'quiet small' }, 'Each sale is set against the oldest unit of that item you hadn’t sold yet, bought or built. Units on record as neither are left out, such as loot or things you had before the app kept track. Under Corporation, only what the corporation itself bought or built counts, and under Personal only what your characters did for themselves. Pick Both together when characters build and the corporation sells.'),
-    h('p', { class: 'quiet small' }, 'The app notes these totals every hour, and graphs grow as it does. EVE keeps a month of wallet history, so liquid ISK goes back further than the app does. Assets and market orders start when the app first read them. Changes count everything: prices that moved, and what you bought, sold, built or used. Items on the market count as orders, not as assets. An order you placed for the corporation counts as the corporation’s.'),
+    h('p', { class: 'quiet small' }, 'The app notes these totals every hour, and graphs grow as it does. EVE keeps a month of wallet history, so liquid ISK goes back further than the app does. Assets and market orders start when the app first read them, and net worth when all three are known. Changes count everything: prices that moved, and what you bought, sold, built or used. Items on the market count as orders, not as assets. An order you placed for the corporation counts as the corporation’s.'),
     !me.corporations.length && h('p', { class: 'quiet small' }, 'Corporation totals show here once a Director or the CEO connects the corporation, or a director approves you. ', h('a', { href: '#characters' }, 'Go to Characters')));
 }
 
