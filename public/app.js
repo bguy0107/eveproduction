@@ -1360,6 +1360,13 @@ const queueSwitch = (key) => {
     show();
   } }), label);
 };
+// The jobs that are folded up to one line, kept in this browser
+const FOLDED_JOBS = 'queue-folded';
+const foldedJobs = new Set(JSON.parse(localStorage.getItem(FOLDED_JOBS) ?? '[]'));
+const foldJobs = (ids, folded) => {
+  for (const id of ids) foldedJobs[folded ? 'add' : 'delete'](id);
+  localStorage.setItem(FOLDED_JOBS, JSON.stringify([...foldedJobs]));
+};
 const queueSeen = new Set(); // the jobs that were drawn before, so a new one can start unfolded
 const buildTime = (seconds) => seconds === null ? null : jobTimeLeft(seconds * 1000);
 const NO_PRINT = { market: 'No blueprint original present', contract: 'No blueprint copy present', unknown: 'No blueprint present, and nobody sells one right now', invention: 'No invented blueprint copy present' };
@@ -1482,12 +1489,26 @@ function queuePanel(job, change, places, place, atJita) {
   const print = !job.print ? 'Blueprint still to get' : `${job.copyRuns ? `Copy, ${plural(job.copyRuns, 'run')}` : 'Original'}${b.kind === 'reaction' ? '' : ` · ME ${job.print.me} TE ${job.print.te}`}`;
   const count = steps.filter((s) => s.classList.contains('done')).length;
   const money = (n) => h('span', { class: n < 0 ? 'bad' : n > 0 ? 'good' : '' }, signed(n));
-  return h('section', { class: 'panel queued', 'aria-label': job.name },
-    wishable(h('div', { class: 'heading' }, icon(job.typeId),
+  const done = job.finished ? 'Finished' : `${count} of ${steps.length} steps done`;
+  const folder = h('button', { type: 'button', class: 'fold-job', 'aria-label': `Steps and costs of ${job.name}`, 'aria-controls': `job-${job.id}`, onclick: () => {
+    foldJobs([job.id], !foldedJobs.has(job.id));
+    drawFold();
+  } });
+  const drawFold = () => {
+    const folded = foldedJobs.has(job.id);
+    panel.classList.toggle('folded', folded);
+    folder.setAttribute('aria-expanded', String(!folded));
+    folder.title = folded ? 'Expand this build' : 'Collapse this build';
+  };
+  const lacks = !job.finished && job.lacking.some((l) => !has(l.step));
+  const panel = h('section', { class: 'panel queued', 'aria-label': job.name },
+    wishable(h('div', { class: 'heading' }, folder, icon(job.typeId),
       h('div', {}, h('h2', {}, h('a', { href: `#item/${job.typeId}`, target: '_blank' }, job.name)), h('p', { class: 'quiet small' }, print)),
+      h('div', { class: 'job-line' }, lacks && h('span', { class: 'sign', role: 'img', 'aria-label': 'Blueprints missing', title: 'You don’t have every blueprint this job needs' }),
+        h('span', {}, plural(b.runs, 'run')), h('span', {}, money(job.profit === null ? null : job.profit * job.units), ' profit'), h('strong', { class: job.finished && 'good' }, done)),
       h('div', { class: 'in-game' }, h('label', { class: 'check' }, 'Runs', runs),
         h('button', { type: 'button', 'aria-label': `Remove ${job.name} from the build queue`, onclick: () => change(job.id, null) }, 'Remove'))), job, !job.print && { typeId: job.blueprintId, name: 'its blueprint' }),
-    h('div', { class: 'job-fields' }, h('label', { class: 'check build-at' }, 'Build at', h('input', { type: 'text', list: 'build-places', value: at ?? '', 'data-saved': at ?? '', placeholder: 'Anywhere', maxLength: 200, autocomplete: 'off', 'aria-label': `Where to build ${job.name}`,
+    h('div', { class: 'job-body', id: `job-${job.id}` }, h('div', { class: 'job-fields' }, h('label', { class: 'check build-at' }, 'Build at', h('input', { type: 'text', list: 'build-places', value: at ?? '', 'data-saved': at ?? '', placeholder: 'Anywhere', maxLength: 200, autocomplete: 'off', 'aria-label': `Where to build ${job.name}`,
       onchange: (e) => change(job.id, { location: e.target.value }) })),
       h('label', { class: 'check', title: 'For the whole job, however many runs. You can type 25,000,000 or 25m' }, 'Shipping cost', h('input', { type: 'text', class: 'shipping-cost', value: shipping, 'data-saved': shipping, placeholder: '0', maxLength: 30, autocomplete: 'off', 'aria-label': `Shipping cost of ${job.name} in ISK`,
         onchange: (e) => change(job.id, { shipping: e.target.value }) }), 'ISK')),
@@ -1505,7 +1526,9 @@ function queuePanel(job, change, places, place, atJita) {
       fold(`queue-cost/${job.id}`, h('span', {}, 'What the cost is made of'), isk(job.total), sumList([['Materials, including those you have', isk(job.costs.materials)], ['Job fees', isk(job.costs.fees)],
         ...[['Copying blueprints to invent from, on average', job.costs.copying], ['Invention, on average', job.costs.invention], ['Blueprint copies from public contracts', job.costs.contracts], ['Shipping', job.costs.shipping]]
           .filter(([, cost]) => cost).map(([label, cost]) => [label, isk(cost)])])),
-      fold(`queue/${job.id}`, h('span', {}, 'Steps'), job.finished ? 'Finished' : `${count} of ${steps.length} done`, h('ol', { class: 'steps' }, steps))));
+      fold(`queue/${job.id}`, h('span', {}, 'Steps'), job.finished ? 'Finished' : `${count} of ${steps.length} done`, h('ol', { class: 'steps' }, steps)))));
+  drawFold();
+  return panel;
 }
 
 async function showQueue(place) {
@@ -1522,6 +1545,7 @@ async function showQueue(place) {
     try { await showQueue(true); } catch (err) { if (me && !(err instanceof LeftPage)) notify(err.message); }
     refreshMenu();
   };
+  foldJobs([...foldedJobs].filter((id) => !jobs.some((j) => j.id === id)), false); // jobs that are gone
   const total = shopping.reduce((sum, b) => sum + (b.total ?? 0), 0);
   const before = place && notePlace();
   fill(main,
@@ -1537,6 +1561,8 @@ async function showQueue(place) {
         h('div', { class: 'step-line' }, h('p', { class: 'total' }, 'Still to buy for the whole queue: ', h('strong', {}, `${isk(total)} ISK`), ', ', volumeToBuy(shopping), ' to ship'), copyButton('shopping list for the whole queue', multibuy(shopping), 'Copy for Multibuy')),
         fold('queue-shopping', h('span', {}, `Shopping list (${shopping.length})`), isk(total), h('div', { class: 'scroll' }, h('table', {}, headRow('Material', 'To buy', 'Volume', 'Each', 'Total'),
           h('tbody', {}, shopping.map((b) => h('tr', {}, h('td', {}, itemCell(b, atJita.has(b.typeId) && AT_JITA)), h('td', {}, whole.format(b.buy)), volumeCell(b), h('td', {}, isk(b.each)), h('td', {}, isk(b.total))))))))),
+      jobs.length > 1 && h('div', { class: 'fold-all' }, [['Collapse all', true], ['Expand all', false]].map(([label, folded]) =>
+        h('button', { type: 'button', class: 'small', onclick: () => { foldJobs(jobs.map((j) => j.id), folded); showQueue(true).catch((err) => { if (me && !(err instanceof LeftPage)) notify(err.message); }); } }, label))),
       jobs.map((job) => queuePanel(job, change, built, market, atJita)),
       h('datalist', { id: 'build-places' }, Object.values(built).sort((a, b) => a.localeCompare(b)).map((name) => h('option', { value: name }))),
       h('p', { class: 'quiet small' }, 'The copied shopping lists can be pasted into Multibuy in the game. Making a part counts whole runs, so what is left over from the last one is part of its cost. “Making costs” is what making a part adds to this job, so it is less when something it takes is made anyway. With “Optimal Profit” on, parts are compared as if you had every blueprint and nothing in your hangars. Without it, parts whose blueprint you don’t have are bought, unless you choose to make them.'),

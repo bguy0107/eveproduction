@@ -281,6 +281,8 @@ Everyone has a queue of their own. A blueprint you add is a job.
   blueprint becomes the first step: buying it, or copying and inventing with the decryptor that makes the job cheapest.
 - **Sell at** and **Materials from** pick two trade hubs for the whole queue, and are the same as on What To Build. The shopping list has the prices where you buy, and marks
   what nobody trades there and counts at its Jita price. "Sold per day" is for the region you sell in.
+- **Collapsing:** the arrow next to a job collapses it to one line with its runs, profit and how many steps are done, and a caution sign when a blueprint is missing. **Collapse
+  all** and **Expand all** do that for every job. The browser remembers it.
 - **Steps** are in the order they can be done: get the blueprint, buy what is missing, run reactions and build components, and build the item. Parts in one step can be
   made at the same time. Ticking a step only marks it. Once the last one is ticked, the job no longer needs any materials.
 - **Make or buy:** parts are built, reacted or bought so that the whole job costs the least. Only whole runs count, so a reaction that makes 10,000 units for a job

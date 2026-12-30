@@ -177,6 +177,14 @@ form.panel .fields { margin-top: 1rem; }
 .views { display: inline-flex; gap: .4rem; margin-top: 1rem; }
 .views [aria-pressed=true] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--panel)); }
 .queued h2 { margin: 0; }
+.fold-job { flex: none; width: 2rem; height: 2rem; padding: 0; margin: 0 -.5rem 0 -.5rem; background: none; border-color: transparent; color: var(--quiet); }
+.fold-job:hover { color: var(--text); }
+.fold-job::before { content: "▾"; }
+.folded .fold-job::before { content: "▸"; }
+.job-line { display: none; flex-wrap: wrap; align-items: center; gap: .25rem 1.25rem; margin-left: auto; font-variant-numeric: tabular-nums; }
+.folded .job-line { display: flex; }
+.folded .in-game, .folded .job-body { display: none; }
+.fold-all { display: flex; gap: .6rem; margin: 0 0 .75rem; }
 .queued h2 a { color: inherit; text-decoration-color: var(--line); text-underline-offset: 3px; }
 .queued .breakdown { max-width: none; margin: 0; }
 .queued .breakdown .scroll { background: var(--ground); }
