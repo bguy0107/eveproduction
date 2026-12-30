@@ -2728,7 +2728,7 @@ async function showSettings() {
     choice('materialPrice', 'Buy materials with', [['sell', 'Sell orders (buy now)'], ['buy', 'Your own buy orders (wait)']], 'Materials you already own count at this price too. With your own buy orders, the broker fee is added.'),
     choice('productPrice', 'Sell what you build with', [['sell', 'Your own sell orders (wait)'], ['buy', 'Buy orders (sell now)']]))),
   h('section', { class: 'panel' }, h('h2', {}, 'Trading fees'), me.characters.length > 1 && h('div', { class: 'fields' },
-    h('label', { class: 'field' }, 'Default trade character', usualTrader, h('small', {}, '“Trading as” starts on this character. You can still pick another on a page, until you change this default.'))), feesOf, h('div', { class: 'fields' },
+    h('label', { class: 'field' }, 'Default trade character', usualTrader, h('small', {}, '“Trading as” starts on this character. You can still pick another one on a page. That pick stays until you change this default.'))), feesOf, h('div', { class: 'fields' },
     check('characterFees', 'Use this character’s skills and standings', 'Turn this off to use the two fees here instead. They also count while the app doesn’t know the character’s skills.'),
     number('salesTax', 'Sales tax (%)', '3.375 with Accounting V'),
     number('brokerFee', 'Broker fee (%)', 'Charged on your own sell and buy orders. 1.5 with Broker Relations V, before standings.'))),
