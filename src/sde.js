@@ -12,6 +12,8 @@ const PARTS = [
   { tables: ['mapSolarSystems', 'mapStargates'], store: (db, [systems, stargates]) => storeMap(db, { systems, stargates }) },
   { tables: ['types', 'groups', 'blueprints'], format: FORMAT,
     store: (db, [types, groups, blueprints]) => storeItems(db, { types, groups, blueprints }) },
+  // Large, so only what is needed of each planet stays in memory.
+  { tables: ['mapPlanets'], pick: ({ planetID, celestialIndex, uniqueName }) => ({ planetID, celestialIndex, uniqueName }), store: (db, [planets]) => storePlanets(db, planets) },
 ];
 const JITA = 30000142;
 const HIGH_SECURITY = 0.45; // shown as 0.5 in the game
@@ -24,11 +26,11 @@ const get = async (url, contact, timeout) => {
   return res;
 };
 
-async function readTable(url, contact) {
+async function readTable(url, contact, pick = (row) => row) {
   const res = await get(url, contact, 300_000);
   const rows = [];
   for await (const line of createInterface({ input: Readable.fromWeb(res.body), crlfDelay: Infinity })) {
-    if (line.trim()) rows.push(JSON.parse(line));
+    if (line.trim()) rows.push(pick(JSON.parse(line)));
   }
   if (!rows.length) throw new Error(`Static data table at ${url} was empty`);
   return rows;
@@ -42,14 +44,14 @@ export async function updateStaticData(db, { contact, log = console.log, onStore
   const index = await (await get(LATEST_URL, contact, 30_000)).json();
   const have = Object.fromEntries((getMeta(db, 'sde_version') ?? '').split(';').map((entry) => entry.split('=')));
   let changed = false;
-  for (const { tables, format = 0, store } of PARTS) {
+  for (const { tables, format = 0, pick, store } of PARTS) {
     const latest = tables.map((name) => {
       if (!index.tables?.[name]) throw new Error(`Static data has no "${name}" table any more`);
       return index.tables[name];
     });
     if (Number(have.format ?? 0) >= format && tables.every((name, i) => have[name] === String(latest[i].version))) continue;
     if (!changed) log(`Downloading EVE static data, release ${index.release}…`);
-    store(db, await Promise.all(latest.map((table) => readTable(new URL(table.jsonl.url, LATEST_URL), contact))));
+    store(db, await Promise.all(latest.map((table) => readTable(new URL(table.jsonl.url, LATEST_URL), contact, pick))));
     tables.forEach((name, i) => { have[name] = latest[i].version; });
     if (format) have.format = format;
     setMeta(db, 'sde_version', Object.entries(have).filter(([name]) => name).map((entry) => entry.join('=')).join(';'));
@@ -63,6 +65,15 @@ export async function updateStaticData(db, { contact, log = console.log, onStore
 export function storeStaticData(db, data) {
   storeMap(db, data);
   storeItems(db, data);
+  storePlanets(db, data.planets ?? []);
+}
+
+function storePlanets(db, planets) {
+  transaction(db, () => {
+    db.exec('DELETE FROM planets');
+    const add = db.prepare('INSERT INTO planets VALUES (?, ?, ?)');
+    for (const p of planets) add.run(p.planetID, p.celestialIndex, p.uniqueName?.en ?? null);
+  });
 }
 
 function storeMap(db, { systems, stargates }) {

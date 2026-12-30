@@ -2,6 +2,7 @@ import { transaction } from './db.js';
 import { dropContracts } from './contracts.js';
 import { dropOrders } from './orders.js';
 import { dropPoints } from './totals.js';
+import { dropColonies } from './planets.js';
 import { dropWallets } from './wallets.js';
 import { atMost } from './patience.js';
 import { randomToken, sha256 } from './secrets.js';
@@ -64,6 +65,7 @@ export function createAccounts({ db, vault, sso, esi, allowedCorporations = [],
     dropContracts(db, `char:${id}`);
     dropOrders(db, `char:${id}`);
     dropWallets(db, `char:${id}`);
+    dropColonies(db, `char:${id}`);
     dropPoints(db, `char:${id}`);
   }
 

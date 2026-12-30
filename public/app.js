@@ -5,7 +5,7 @@ const header = document.querySelector('#header');
 const menu = document.querySelector('#menu');
 
 // A list of pages is a part of the menu that folds.
-const MENU = { dashboard: 'Dashboard', assets: 'Assets', Production: { jobs: 'Jobs', blueprints: 'What To Build', queue: 'Build Queue' }, Market: { margins: 'Margin Finder', orders: 'Market Orders', research: 'Market Research' }, Invention: { 'invention-jobs': 'Recommended Jobs' }, wishlist: 'Wish List', contracts: 'Contracts', shipping: 'Ready To Sell', courier: 'Shipping Calculator' };
+const MENU = { dashboard: 'Dashboard', assets: 'Assets', Production: { jobs: 'Jobs', blueprints: 'What To Build', queue: 'Build Queue' }, Market: { margins: 'Margin Finder', orders: 'Market Orders', research: 'Market Research' }, Invention: { 'invention-jobs': 'Recommended Jobs' }, wishlist: 'Wish List', contracts: 'Contracts', shipping: 'Ready To Sell', courier: 'Shipping Calculator', planets: 'Planetary Industry' };
 const BANNER_PAGES = { settings: 'Settings', characters: 'Characters' };
 const PAGES = { ...Object.fromEntries(Object.entries(MENU).flatMap(([key, entry]) => typeof entry === 'string' ? [[key, entry]] : Object.entries(entry))), ...BANNER_PAGES };
 const ITEM_TAB = 'Item Details';
@@ -74,7 +74,7 @@ function showSignIn() {
     h('p', {}, 'See what your assets cost to build, what they sell for in Jita, and what you could build from the materials you already have.'),
     error && h('p', { class: 'bad', role: 'alert' }, error),
     h('a', { class: 'button primary', href: '/auth/login' }, 'Sign in with EVE Online'),
-    h('p', { class: 'quiet small' }, 'You sign in on EVE’s own site. The app can read your assets, blueprints, industry jobs, contracts, market orders, wallets, skills and standings. It can also open the market window in your game when you ask it to. It can’t change anything else in game.')));
+    h('p', { class: 'quiet small' }, 'You sign in on EVE’s own site. The app can read your assets, blueprints, industry jobs, contracts, market orders, wallets, skills, standings and planetary colonies. It can also open the market window in your game when you ask it to. It can’t change anything else in game.')));
 }
 
 /** How many builds are queued, things are on the Wish List, jobs are ready to deliver, contracts are open, orders are beaten and structures have items to ship, in the menu on every page. */
@@ -174,7 +174,7 @@ function route() {
   return { page: Object.hasOwn(PAGES, page) ? page : 'assets' };
 }
 
-const drawPage = ({ page, id, whose }) => ({ dashboard: showDashboard, assets: showAssets, blueprints: showBlueprints, margins: showMargins, research: showResearch, 'invention-jobs': showInventionJobs, queue: () => showQueue(), wishlist: showWishlist, settings: showSettings, characters: showCharacters, jobs: showJobs, contracts: showContracts, orders: showOrders, shipping: showShipping, courier: showCourier, contract: () => showContract(id), item: () => showItem(id, whose) }[page]());
+const drawPage = ({ page, id, whose }) => ({ dashboard: showDashboard, assets: showAssets, blueprints: showBlueprints, margins: showMargins, research: showResearch, 'invention-jobs': showInventionJobs, queue: () => showQueue(), wishlist: showWishlist, settings: showSettings, characters: showCharacters, jobs: showJobs, contracts: showContracts, orders: showOrders, shipping: showShipping, courier: showCourier, planets: showPlanets, contract: () => showContract(id), item: () => showItem(id, whose) }[page]());
 
 async function show() {
   const asked = route();
@@ -341,7 +341,7 @@ const timers = h('div', { class: 'timers' });
 let clock = null; // { page, shown, latest, ahead, prices, assets, loads, askedAt }
 
 /** Pages whose data has a timer of its own */
-const READ_FOR = { queue: 'queue', wishlist: 'wishlist', jobs: 'jobs', contracts: 'contracts', contract: 'contracts', orders: 'orders', dashboard: 'dashboard', margins: 'margins' };
+const READ_FOR = { queue: 'queue', wishlist: 'wishlist', jobs: 'jobs', contracts: 'contracts', contract: 'contracts', orders: 'orders', dashboard: 'dashboard', margins: 'margins', planets: 'planets' };
 /** The stations picked on a page that has prices for several */
 const stationsOn = (page) => page === 'margins' ? [marginFilter.station] : page === 'research' ? [research.station] : ['blueprints', 'item', 'queue'].includes(page) ? [pickedAt.station, pickedAt.materials] : [];
 /** Tells whether the server has read anything since that the page shows. */
@@ -356,7 +356,7 @@ function setClock(m) {
   clock.prices = at(m.pricesIn);
   clock.assets = [...m.characters, ...m.corporations].map((x) => ({ name: x.name, at: at(x.refreshIn) }));
   clock.loads = m.loads.map((l) => ({ kind: l.kind, at: at(l.msLeft) }));
-  clock.reads = { jobs: at(m.jobsIn), contracts: at(m.contractsIn), orders: at(m.ordersIn), dashboard: at(m.walletsIn) };
+  clock.reads = { jobs: at(m.jobsIn), contracts: at(m.contractsIn), orders: at(m.ordersIn), dashboard: at(m.walletsIn), planets: at(m.planetsIn) };
   clock.jobsReady = m.jobWaits.map(at);
   clock.contractsEnd = m.openContracts.map(at);
   clock.queued = m.queuedJobs;
@@ -396,7 +396,7 @@ const assetTimer = timer('Assets refresh');
 assetTimer.el.tabIndex = 0;
 assetTimer.el.setAttribute('aria-describedby', 'hover-card');
 // Market orders have none, because the prices of each item run out at their own moment.
-const readTimers = { jobs: timer('Jobs refresh'), contracts: timer('Contracts refresh'), dashboard: timer('Wallets refresh') };
+const readTimers = { jobs: timer('Jobs refresh'), contracts: timer('Contracts refresh'), dashboard: timer('Wallets refresh'), planets: timer('Planets refresh') };
 const eveTimer = timer('EVE time');
 
 const LOADS = {
@@ -1246,6 +1246,73 @@ async function showMargins() {
     h('p', { class: 'quiet small' }, `Very high margins usually come from a buy order far below what the item is worth, such as 0.01 ISK, or from a lone sell order far above it. The maximum margin hides them. Items with an open buy or sell order in ${station.short} on the Market Orders page aren’t listed. To see everything, empty the margin and profit fields and pick Sells 1+ a day. Price and profit per day count everything sold across ${station.region}, so your own share will be smaller. Blueprints aren’t listed, because the app keeps no sales history for them.`));
 }
 
+// ---- Planetary Industry ----
+
+const colonySort = { key: 'stops', down: false };
+
+async function showPlanets() {
+  const { rows: all, problems } = await forThisPage(api('/planets'));
+  // Corporations have no colonies, so one picked on another page counts as everyone here.
+  const whose = owner.startsWith('char:') ? owner : 'all';
+  const rows = all.filter((r) => whose === 'all' || r.owner === whose);
+  const now = () => Date.now() + clock.ahead;
+  const stopped = (x) => !x.endsAt || x.endsAt <= now();
+  const names = new Map(ownerOptions());
+  const extractorLine = (x) => {
+    const off = stopped(x);
+    return h('div', { class: 'extractor' },
+      h('span', { class: 'sign-place' }, off && h('span', { class: 'sign', role: 'img', 'aria-label': 'Stopped', title: 'This extractor has stopped. Start it again in game.' })),
+      x.typeId ? icon(x.typeId) : h('span', { class: 'no-icon' }),
+      h('div', {}, x.hasPage ? h('a', { href: `#item/${x.typeId}`, target: '_blank' }, x.name) : x.name ?? 'Nothing picked',
+        off ? h('small', { class: 'caution-text' }, x.endsAt ? `Stopped ${timeAgo(x.endsAt)}` : 'Not running')
+          : h('small', { 'data-ends': x.endsAt }, `${jobTimeLeft(x.endsAt - now())} left`)),
+      !off && x.startsAt && h('progress', { max: 100, value: Math.min(100, Math.max(0, (now() - x.startsAt) / (x.endsAt - x.startsAt) * 100)), 'aria-label': 'Done so far' }));
+  };
+  // The first extractor to stop. One that never ran comes before all others, and a colony without any last.
+  const firstStop = (r) => r.extractors.length ? Math.min(...r.extractors.map((x) => x.endsAt ?? 0)) : null;
+  const columns = [
+    { key: 'name', label: 'Planet', value: (r) => r.name, cell: (r) => h('div', { class: 'item' }, r.typeId && icon(r.typeId),
+      h('div', {}, r.name, h('small', {}, `${r.kind[0].toUpperCase()}${r.kind.slice(1)}${r.security === null ? '' : `, security ${r.security.toFixed(1)}`}`))) },
+    { key: 'extractors', label: 'Extractors', text: true, cell: (r) => r.extractors.length ? r.extractors.map(extractorLine) : h('span', { class: 'quiet' }, 'None') },
+    { key: 'stops', label: 'First one stops', help: 'EVE time', rising: true, value: firstStop, cell: (r) => {
+      const at = firstStop(r);
+      return at ? h('div', {}, eveClock(at), h('small', {}, new Date(at).toISOString().slice(0, 10))) : '–';
+    } },
+    { key: 'factories', label: 'Factories', value: (r) => r.factories, cell: (r) => whole.format(r.factories) },
+    { key: 'level', label: 'Command Center', help: 'Upgrade level', value: (r) => r.level, cell: (r) => `Level ${r.level}` },
+    { key: 'owner', label: 'Character', text: true, value: (r) => names.get(r.owner), cell: (r) => names.get(r.owner) },
+    { key: 'updated', label: 'Last updated', help: 'EVE only updates a colony when it is opened in the game', value: (r) => r.updatedAt,
+      cell: (r) => h('span', { title: time(r.updatedAt) }, timeAgo(r.updatedAt)) },
+  ];
+  const total = h('p', { class: 'total', role: 'status' });
+  const extractors = rows.flatMap((r) => r.extractors);
+  const stoppedCount = () => extractors.filter(stopped).length;
+  let off;
+  const drawTotal = () => {
+    off = stoppedCount();
+    fill(total, extractors.length > 0 && [h('strong', {}, whole.format(extractors.length - off)), ` extractor${extractors.length - off === 1 ? '' : 's'} running, `, h('strong', {}, whole.format(off)), ' stopped']);
+  };
+  const waiting = problems && (problems.logins.length > 0 || problems.reading.length > 0 || problems.errors.length > 0);
+  const grid = table(columns, rows, colonySort, waiting ? 'No colonies to show yet.' : 'No planetary colonies.');
+  drawTotal();
+  fill(main,
+    h('h1', {}, 'Planetary Industry'),
+    h('p', { class: 'quiet' }, 'Your characters’ colonies, and how long each extractor keeps running.'),
+    problems && readProblems(problems, 'colonies'),
+    me.characters.length > 1 && h('div', { class: 'filters' },
+      select('Whose colonies', [['all', 'All my characters'], ...me.characters.map((c) => [`char:${c.id}`, c.name])], whose, (v) => { owner = v; assetFilter.location = ''; show(); })),
+    total, grid.box,
+    h('p', { class: 'quiet small' }, 'EVE only updates a colony when you open it in the game. The time an extractor stops is set when you start it, so that stays right until you change it. The app can’t tell whether factories have run out of materials or storage is full.'));
+
+  tickPage = () => {
+    if (stoppedCount() !== off) { grid.filter(rows); return drawTotal(); }
+    for (const el of grid.box.querySelectorAll('[data-ends]')) {
+      const text = `${jobTimeLeft(el.dataset.ends - now())} left`;
+      if (el.textContent !== text) el.textContent = text;
+    }
+  };
+}
+
 // ---- Invention: Recommended Jobs ----
 
 const inventionFilter = { text: '', job: '', sales: '1', period: '30' };
@@ -1736,7 +1803,7 @@ function nextRefresh(at) {
   return minutes > 0 ? `in ${minutes} min` : 'now';
 }
 
-/** Says which logins or refusals keep jobs, contracts, market orders or wallets from showing, and what to do about each. */
+/** Says which logins or refusals keep jobs, contracts, market orders, wallets or colonies from showing, and what to do about each. */
 function readProblems({ logins, waiting, errors, reading }, noun) {
   const and = (list) => list.filter(Boolean).join(' and ');
   return [
@@ -2700,7 +2767,7 @@ async function showCharacters() {
 
   fill(main, 
     h('h1', {}, 'Characters'),
-    h('p', { class: 'quiet' }, 'Assets are read about once an hour, which is as often as EVE updates them, and wallets every hour too. Industry jobs are read every 20 minutes, contracts every 15, and prices for your market orders every 5 minutes to 1 hour.'),
+    h('p', { class: 'quiet' }, 'Assets are read about once an hour, which is as often as EVE updates them, and wallets every hour too. Industry jobs are read every 20 minutes, contracts and planetary colonies every 15, and prices for your market orders every 5 minutes to 1 hour.'),
     h('section', { class: 'panel' }, h('h2', {}, 'Your characters'),
       me.characters.map((c) => h('div', { class: 'person' },
         !me.demo && h('img', { src: `https://images.evetech.net/characters/${c.id}/portrait?size=64`, alt: '' }),

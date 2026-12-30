@@ -13,6 +13,8 @@ CREATE TABLE IF NOT EXISTS types (
   published INTEGER);
 CREATE TABLE IF NOT EXISTS systems (id INTEGER PRIMARY KEY, name TEXT NOT NULL, security REAL);
 CREATE TABLE IF NOT EXISTS stargates (from_id INTEGER, to_id INTEGER, PRIMARY KEY (from_id, to_id)) WITHOUT ROWID;
+-- number is its place from the star, which its name ends with. name is only for the few that have one of their own.
+CREATE TABLE IF NOT EXISTS planets (id INTEGER PRIMARY KEY, number INTEGER NOT NULL, name TEXT);
 CREATE TABLE IF NOT EXISTS blueprint_defs (id INTEGER PRIMARY KEY, data TEXT NOT NULL);
 
 -- Market data
@@ -167,6 +169,11 @@ CREATE TABLE IF NOT EXISTS market_books (
   status TEXT, quiet INTEGER, PRIMARY KEY (location_id, type_id));
 -- Orders whose market someone opened in the game, probably to change them. They wait here for newer prices.
 CREATE TABLE IF NOT EXISTS opened_orders (order_id INTEGER PRIMARY KEY, opened_at INTEGER NOT NULL);
+
+-- Their planetary colonies, as last seen in the game
+CREATE TABLE IF NOT EXISTS colonies (
+  owner TEXT NOT NULL, planet_id INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY (owner, planet_id));
+CREATE TABLE IF NOT EXISTS planet_reads (owner TEXT PRIMARY KEY, read_at INTEGER, changed_at INTEGER, error TEXT);
 
 -- Their wallets. A corporation has 7 divisions, a character only 1.
 CREATE TABLE IF NOT EXISTS wallets (

@@ -1,7 +1,7 @@
 import { sharedRuns } from './patience.js';
 
 /*
- * What jobs, contracts, market orders and wallets have in common: all are read every few minutes for each character and corporation, with
+ * What jobs, contracts, market orders, wallets and colonies have in common: all are read every few minutes for each character and corporation, with
  * scopes that older logins don't have. A kind is { table, noun, characterScope, corporationScope, role }. Its table
  * notes when each owner was last read, and when that last differed from the time before.
  */

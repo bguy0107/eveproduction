@@ -146,6 +146,13 @@ button.unfold[aria-expanded=true]::before { content: "▾"; }
 .order-state.beaten { color: var(--bad); }
 .order-state:is(.opened, .hidden, .pending) { color: var(--quiet); font-weight: 400; }
 td progress { display: block; width: 8rem; height: .35rem; margin-top: .3rem; accent-color: var(--accent); }
+.extractor { display: flex; align-items: center; gap: .6rem; }
+.extractor + .extractor { margin-top: .5rem; }
+.extractor > div { width: 9.5rem; white-space: normal; }
+.extractor a { color: inherit; text-decoration-color: var(--line); text-underline-offset: 3px; }
+.extractor :is(img, .no-icon) { flex: none; width: 32px; height: 32px; }
+.extractor progress { width: 6rem; margin: 0; }
+td .caution-text { color: var(--warn); }
 .more { padding: .8rem; text-align: center; border-top: 1px solid var(--line); }
 .empty { padding: 2.5rem 1.5rem; text-align: center; color: var(--quiet); }
 

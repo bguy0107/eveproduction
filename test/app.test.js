@@ -24,6 +24,7 @@ import { createCourier } from '../src/courier.js';
 import { createNames } from '../src/names.js';
 import { createBlueprintOffers } from '../src/blueprint-sales.js';
 import { saveCopies } from '../src/blueprint-copies.js';
+import { createPlanetSync, roman } from '../src/planets.js';
 import { loadMarket } from '../src/market.js';
 import { tradingFees } from '../src/fees.js';
 import { CORPORATION_SCOPES, LoginExpiredError, loginScopes, PERSONAL_SCOPES } from '../src/sso.js';
@@ -133,6 +134,19 @@ function fakeEve(path, init) {
     const line = (id, hoursAgo, amount, balance) => ({ id, ref_type: 'market_escrow', description: 'Escrow', date: new Date(JOBS_FROM - hoursAgo * 3600_000).toISOString(), amount, balance });
     return json(page === 1 ? [line(9, 10, 1000, 5000)] : [line(8, 50, -500, 4000)], { 'x-pages': '2' });
   }
+  if ((m = /^\/characters\/(\d+)\/planets(?:\/(\d+))?$/.exec(route))) {
+    assert.equal(token, `Bearer access-${m[1]}`);
+    const at = (hours) => new Date(JOBS_FROM + hours * 3600_000).toISOString();
+    const colony = { owner_id: Number(m[1]), last_update: at(-9), upgrade_level: 4, num_pins: 4 };
+    if (!m[2]) return json(m[1] !== '1' ? [] : [{ ...colony, planet_id: 40009235, solar_system_id: 30000144, planet_type: 'temperate' },
+      { ...colony, planet_id: 40178432, solar_system_id: 30002813, planet_type: 'lava' }, { ...colony, planet_id: 5, solar_system_id: 30002813, planet_type: 'gas' }]);
+    if (m[2] === '5') return json({ error: 'Colony not found' }, {}, 404);
+    const pin = (pin_id, more) => ({ pin_id, type_id: 1, latitude: 1, longitude: 1, ...more });
+    return json({ links: [], routes: [], pins: m[2] === '40178432' ? [pin(1, { schematic_id: 126 })] : [
+      pin(4, { type_id: 2254 }), pin(3, { extractor_details: { heads: [] } }),
+      pin(1, { install_time: at(-9), expiry_time: at(15), extractor_details: { product_type_id: 2268, heads: [] } }),
+      pin(2, { install_time: at(-9), expiry_time: at(-1), extractor_details: { product_type_id: 2073, heads: [] } })] });
+  }
   if (route === '/markets/10000002/orders') {
     const sell = (order_id, price, location_id = STATION) => ({ order_id, price, location_id, is_buy_order: false, volume_remain: 7, min_volume: 1 });
     const buy = (order_id, price, min_volume = 1) => ({ ...sell(order_id, price), is_buy_order: true, min_volume });
@@ -171,10 +185,11 @@ async function startApp(t, overrides = {}, eve = fakeEve, courier = createCourie
   const contracts = createContractSync({ db, esi, accounts, names, log: () => {} });
   const orders = createOrderSync({ db, esi, accounts, names, log: () => {} });
   const wallets = createWalletSync({ db, esi, accounts, log: () => {} });
+  const planets = createPlanetSync({ db, esi, accounts, log: () => {} });
   const sync = createSync({ db, esi, accounts, names, progress, minIntervalMs: 3600_000, log: () => {} });
   const data = loadStaticData(db);
   const schedule = createSchedule();
-  const server = createServer({ db, config: { baseUrl: 'http://localhost', demo: false }, esi, sso, accounts, sync, jobs, contracts, orders, wallets, blueprintOffers: createBlueprintOffers({ db, esi, names }), courier, schedule, progress, getStaticData: () => data })
+  const server = createServer({ db, config: { baseUrl: 'http://localhost', demo: false }, esi, sso, accounts, sync, jobs, contracts, orders, wallets, planets, blueprintOffers: createBlueprintOffers({ db, esi, names }), courier, schedule, progress, getStaticData: () => data })
     .listen(0);
   await new Promise((resolve) => server.once('listening', resolve));
   t.after(() => server.close());
@@ -205,11 +220,12 @@ async function startApp(t, overrides = {}, eve = fakeEve, courier = createCourie
         await contracts.sync();
         await orders.sync();
         await wallets.sync();
+        await planets.sync();
         return res.headers.get('location');
       },
     };
   }
-  return { db, data, sync, jobs, contracts, orders, wallets, accounts, schedule, progress, browser };
+  return { db, data, sync, jobs, contracts, orders, wallets, planets, accounts, schedule, progress, browser };
 }
 
 test('signing in reads all pages of assets and finds the build costs', async (t) => {
@@ -1989,4 +2005,45 @@ test('Market Research shows what someone has of each match, and how its price mo
   db.prepare('UPDATE prices SET sell = 9e9 WHERE type_id = 587').run();
   db.prepare("INSERT OR REPLACE INTO meta VALUES ('prices_at', '1')").run();
   assert.ok((await rifter()).usualPrice < 1e6);
+});
+
+test('Planetary Industry lists the colonies of someone\'s own characters, with when each extractor stops', async (t) => {
+  const { db, planets, browser } = await startApp(t);
+  const pilot = browser(), director = browser();
+  await director.signIn('4-corp');
+  await pilot.signIn('1-basic');
+  const { rows, problems } = await pilot.get('/planets');
+  assert.deepEqual(rows.map((r) => [r.name, r.kind, r.level, r.factories, r.extractors.length]), [['Perimeter IV', 'temperate', 4, 0, 3], ['Tama I', 'lava', 4, 1, 0]]);
+  const hour = 3600_000;
+  assert.deepEqual(rows[0].extractors.map((x) => [x.name, x.endsAt]), [['Aqueous Liquids', JOBS_FROM + 15 * hour], ['Microorganisms', JOBS_FROM - hour], [null, null]]);
+  assert.deepEqual([problems.logins, problems.errors, problems.reading], [[], [], []]);
+  // Not even a director sees those of a corpmate
+  assert.deepEqual((await director.get('/planets')).rows, []);
+
+  // Pages only hear about it when something changed
+  const { planetsVersion } = await pilot.get('/me');
+  await new Promise((done) => { setTimeout(done, 5); });
+  await planets.sync();
+  assert.equal((await pilot.get('/me')).planetsVersion, planetsVersion);
+  await pilot.send('/api/characters/1', { method: 'DELETE' });
+  assert.equal(db.prepare('SELECT count(*) AS n FROM colonies').get().n + db.prepare("SELECT count(*) AS n FROM planet_reads WHERE owner = 'char:1'").get().n, 0);
+});
+
+test('logins from before the app read colonies are asked to sign in again, and a refusal keeps the last known ones', async (t) => {
+  let refuse = false;
+  const { planets, browser } = await startApp(t, {}, (path, init) => refuse && path.includes('/planets') ? new Response('{"error":"Forbidden"}', { status: 403 }) : fakeEve(path, init));
+  const old = browser(), pilot = browser();
+  await old.signIn('2-old');
+  const { rows, problems } = await old.get('/planets');
+  assert.deepEqual([rows, problems.logins.map((l) => [l.name, l.own, l.corporation])], [[], [['Member', true, null]]]);
+  await pilot.signIn('1-basic');
+  refuse = true;
+  await planets.sync();
+  const after = await pilot.get('/planets');
+  assert.equal(after.rows.length, 2);
+  assert.equal(after.problems.errors[0].name, 'Director');
+});
+
+test('planets are numbered in Roman numerals', () => {
+  assert.deepEqual([1, 4, 8, 9, 14, 19, 26].map(roman), ['I', 'IV', 'VIII', 'IX', 'XIV', 'XIX', 'XXVI']);
 });

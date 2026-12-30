@@ -38,6 +38,7 @@ each item costs to build, and compares that with current Jita 4-4 prices.
   [PushX](https://www.pushx.net): volume, collateral (what the items sell for in Jita, from [Janice](https://janice.e-351.com)), reward and
   days, for their normal and rush service. **It only works with a Janice API key**, which you get on [Janice's Discord](https://discord.gg/7McHR3r).
   See [how to add it](#turn-on-the-shipping-calculator).
+- **Planetary Industry**: your characters' colonies, how long each extractor keeps running, and a yellow caution sign on the ones that stopped.
 - **Settings**: each person picks their own price basis, default stations to sell at and buy materials at, build system, structure, rigs, taxes and the hangar to sell from.
   Sales tax and broker fee come from the skills and standings of the character they trade with, unless they fill those in.
 - **Characters**: add alts, connect corporation assets, and choose which corpmates can see them.
@@ -76,6 +77,7 @@ reached; the bar at the top says which. Nothing is kept after you stop it.
   - `esi-skills.read_skills.v1`
   - `esi-characters.read_standings.v1`
   - `esi-wallet.read_character_wallet.v1`
+  - `esi-planets.manage_planets.v1`
   - `esi-assets.read_corporation_assets.v1`
   - `esi-corporations.read_blueprints.v1`
   - `esi-characters.read_corporation_roles.v1`
@@ -150,13 +152,14 @@ To avoid typing both files each time, add `COMPOSE_FILE=docker-compose.yml:docke
 
 ## Update and back up
 
-**From a version without the Dashboard, Jobs, Contracts or Market Orders page, or without the Open market in game button or fees by character:** add the scopes that part needs to your application at
+**From a version without the Dashboard, Jobs, Contracts, Market Orders or Planetary Industry page, or without the Open market in game button or fees by character:** add the scopes that part needs to your application at
 https://developers.eveonline.com *before* you update:
 
 - Dashboard: `esi-wallet.read_character_wallet.v1` and `esi-wallet.read_corporation_wallets.v1`
 - Jobs: `esi-industry.read_character_jobs.v1` and `esi-industry.read_corporation_jobs.v1`
 - Contracts: `esi-contracts.read_character_contracts.v1` and `esi-contracts.read_corporation_contracts.v1`
 - Market Orders: `esi-markets.read_character_orders.v1`, `esi-markets.read_corporation_orders.v1` and `esi-markets.structure_markets.v1`
+- Planetary Industry: `esi-planets.manage_planets.v1`
 - Open market in game: `esi-ui.open_window.v1`
 - How many market orders a character can have: `esi-skills.read_skills.v1`
 - Fees by character: `esi-skills.read_skills.v1` and `esi-characters.read_standings.v1`
@@ -549,6 +552,16 @@ files start in February 2022.
 - Rigs apply to everything you build, though in game each rig covers certain categories.
 - Only orders in Jita 4-4 itself count. Wider-range buy orders placed elsewhere in The Forge don't.
 
+## Planetary Industry
+
+Colonies are read every 15 minutes, and at once when you press "Check for updates" under Characters. Everyone only sees those of their own characters.
+
+- **Extractors:** EVE sets when one stops at the moment you start it, so the time left is right even when EVE hasn't updated the colony since. One that has
+  stopped gets a yellow caution sign. The colony whose extractor stops first is at the top.
+- **What the app can't tell:** EVE only updates a colony when you open it in the game. **Last updated** says when that was. Whether factories have run out of
+  materials or storage is full isn't known in between, so the page doesn't show it.
+- **The permission** is called "manage planets", because EVE has none that only reads. The app only reads, and EVE's API has no way to change a colony.
+
 ## Development
 
 With [Node.js](https://nodejs.org) 22.13 or newer you can also run it without Docker: `npm install`, then `npm start` or
@@ -571,10 +584,11 @@ With [Node.js](https://nodejs.org) 22.13 or newer you can also run it without Do
 | `src/stations.js`, `src/hubs.js` | The trade hubs, and prices and sales at those besides Jita |
 | `src/invention.js` | Tech II jobs to build or invent with the blueprints someone has |
 | `src/sync.js`, `src/jobs.js`, `src/contracts.js` | Reads assets and blueprints, industry jobs, and contracts |
+| `src/planets.js` | Reads planetary colonies, and when each extractor stops |
 | `src/orders.js` | Reads market orders and compares them with the others at the same station |
 | `src/shipping.js` | What is waiting in the hangar for the market |
 | `src/courier.js` | Values cargo with Janice and gets PushX's price for moving it |
-| `src/reads.js` | What jobs, contracts and market orders share: who to read them for, and what stands in the way |
+| `src/reads.js` | What jobs, contracts, market orders, wallets and colonies share: who to read them for, and what stands in the way |
 | `src/names.js` | Names of places and characters |
 | `src/schedule.js` | Runs the background jobs and knows when each is next |
 | `src/accounts.js`, `src/sso.js` | EVE login, and who can see what |

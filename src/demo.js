@@ -9,6 +9,7 @@ import { createCalculator, readSettings } from './costs.js';
 import { saveFinishedJobs, saveJobs } from './jobs.js';
 import { saveBook, saveOrders } from './orders.js';
 import { saveTransactions, saveWallets } from './wallets.js';
+import { saveColonies } from './planets.js';
 import { addPoints, assetValue, dropPoints, HOUR, orderValue, walletValue } from './totals.js';
 import { saveContractBids, saveContractItems, saveContracts } from './contracts.js';
 
@@ -34,6 +35,7 @@ export const SAMPLE = {
     { groupID: 334, name: { en: 'Construction Components' }, categoryID: 17 },
     { groupID: 333, name: { en: 'Datacores' }, categoryID: 17 },
     { groupID: 429, name: { en: 'Composite' }, categoryID: 4 },
+    { groupID: 1032, name: { en: 'Planet Solid - Raw Resource' }, categoryID: 42 },
   ],
   types: [
     mineral(34, 'Tritanium'), mineral(35, 'Pyerite'), mineral(36, 'Mexallon'), mineral(37, 'Isogen'),
@@ -47,6 +49,8 @@ export const SAMPLE = {
     { typeID: 46166, name: { en: 'Sample Composite Formula' }, groupID: 105, published: true, marketGroupID: 1 },
     { typeID: 20172, name: { en: 'Sample Datacore A' }, groupID: 333, published: true, marketGroupID: 1, packagedVolume: 0.1 },
     { typeID: 20410, name: { en: 'Sample Datacore B' }, groupID: 333, published: true, marketGroupID: 1, packagedVolume: 0.1 },
+    ...[[2267, 'Base Metals'], [2268, 'Aqueous Liquids'], [2270, 'Noble Metals'], [2073, 'Microorganisms'], [2307, 'Felsic Magma']]
+      .map(([typeID, name]) => ({ typeID, name: { en: name }, groupID: 1032, published: true, marketGroupID: 1, packagedVolume: 0.005 })),
   ],
   blueprints: [
     { blueprintTypeID: 691, maxProductionLimit: 30, activities: {
@@ -70,6 +74,7 @@ export const SAMPLE = {
   ],
   stargates: [[30000142, 30000144], [30000144, 30000142]]
     .map(([solarSystemID, to]) => ({ solarSystemID, destination: { solarSystemID: to } })),
+  planets: [[40009229, 1], [40009235, 4], [40178432, 1], [40178436, 4]].map(([planetID, celestialIndex]) => ({ planetID, celestialIndex })),
   prices: [
     [34, 4.2, 3.9], [35, 18, 16], [36, 75, 70], [37, 210, 195], [587, 720_000, 610_000],
     [11371, 34_000_000, 31_000_000], [11545, 42_000, 38_000], [16670, 480, 430],
@@ -262,6 +267,17 @@ export function seedDemoAccount(db) {
     [16670, 'sell', 1.04, 90_000, 120_000, 20, [[1, 45_000]], { issued_by: PILOT }],
     [37, 'buy', 1, 1_500_000, 2_000_000, 5, null, { issued_by: PILOT, location_id: FACTORY }],
   ]).map(order));
+
+  /** extractors: [product, hours since it started, hours it runs] */
+  const colony = (planet_id, solar_system_id, planet_type, upgrade_level, seen, factories, extractors) => ({ planet_id, solar_system_id, planet_type, upgrade_level, last_update: at(-seen / 24),
+    pins: [...extractors.map(([product_type_id, ago, hours], i) => ({ pin_id: planet_id * 100 + i, type_id: 2848, install_time: at(-ago / 24), expiry_time: at((hours - ago) / 24), extractor_details: { product_type_id, heads: [] } })),
+      ...Array.from({ length: factories }, (_, i) => ({ pin_id: planet_id * 100 + 50 + i, type_id: 2473, schematic_id: 126 }))] });
+  saveColonies(db, `char:${PILOT}`, [
+    colony(40009229, 30000144, 'barren', 4, 20, 6, [[2267, 20, 72], [2270, 20, 72]]),
+    colony(40009235, 30000144, 'temperate', 5, 51, 8, [[2268, 51, 48], [2073, 27, 96]]),
+    colony(40178432, 30002813, 'lava', 3, 90, 4, [[2307, 90, 71]]),
+    colony(40178436, 30002813, 'temperate', 5, 30, 12, []),
+  ]);
 
   saveWallets(db, `char:${PILOT}`, [{ division: 1, balance: 412_800_000 }]);
   saveWallets(db, `corp:${CORPORATION}`, [2_310_000_000, 640_000_000, 85_500_000, 0, 0, 0, 12_000_000].map((balance, i) => ({ division: i + 1, balance })));

@@ -15,7 +15,7 @@ export const CORPORATION_SCOPES = [
   'esi-characters.read_corporation_roles.v1',
 ];
 
-// Kept apart from the scopes above, because logins from before the app read jobs, contracts, market orders, wallets, skills or standings, or opened windows, don't have them.
+// Kept apart from the scopes above, because logins from before the app read jobs, contracts, market orders, wallets, skills, standings or planets, or opened windows, don't have them.
 export const CHARACTER_JOBS_SCOPE = 'esi-industry.read_character_jobs.v1';
 export const CORPORATION_JOBS_SCOPE = 'esi-industry.read_corporation_jobs.v1';
 export const CHARACTER_CONTRACTS_SCOPE = 'esi-contracts.read_character_contracts.v1';
@@ -24,6 +24,7 @@ export const CHARACTER_ORDERS_SCOPE = 'esi-markets.read_character_orders.v1';
 export const CORPORATION_ORDERS_SCOPE = 'esi-markets.read_corporation_orders.v1';
 export const CHARACTER_WALLET_SCOPE = 'esi-wallet.read_character_wallet.v1';
 export const CORPORATION_WALLETS_SCOPE = 'esi-wallet.read_corporation_wallets.v1';
+export const CHARACTER_PLANETS_SCOPE = 'esi-planets.manage_planets.v1'; // EVE has none that only reads. The app never changes anything.
 // Everything on the market of a player structure, which EVE only shows to characters who can use it
 export const STRUCTURE_MARKETS_SCOPE = 'esi-markets.structure_markets.v1';
 // Opens windows in the game client. The only thing the app can do in game.
@@ -35,7 +36,7 @@ export const STANDINGS_SCOPE = 'esi-characters.read_standings.v1';
 
 /** What to ask for when someone signs in. */
 export const loginScopes = (corporation) => [...PERSONAL_SCOPES, CHARACTER_JOBS_SCOPE, CHARACTER_CONTRACTS_SCOPE,
-  CHARACTER_ORDERS_SCOPE, CHARACTER_WALLET_SCOPE, STRUCTURE_MARKETS_SCOPE, OPEN_WINDOW_SCOPE, SKILLS_SCOPE, STANDINGS_SCOPE,
+  CHARACTER_ORDERS_SCOPE, CHARACTER_WALLET_SCOPE, CHARACTER_PLANETS_SCOPE, STRUCTURE_MARKETS_SCOPE, OPEN_WINDOW_SCOPE, SKILLS_SCOPE, STANDINGS_SCOPE,
   ...(corporation ? [...CORPORATION_SCOPES, CORPORATION_JOBS_SCOPE, CORPORATION_CONTRACTS_SCOPE, CORPORATION_ORDERS_SCOPE, CORPORATION_WALLETS_SCOPE] : [])];
 
 /** EVE no longer accepts this login, so the person has to sign in again. */

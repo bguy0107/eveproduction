@@ -28,6 +28,7 @@ import { JOBS, jobRows, jobWaits } from './jobs.js';
 import { contractDetails, contractRows, CONTRACTS, openContracts } from './contracts.js';
 import { comparedOrders, itemsOrdered, orderCounts, orderOpened, orderRows, ORDERS } from './orders.js';
 import { WALLETS } from './wallets.js';
+import { colonyRows, PLANETS } from './planets.js';
 import { topSold } from './trading.js';
 import { dashboard, GRAPH_DAYS, HOUR } from './totals.js';
 import { readProblems, readsVersion } from './reads.js';
@@ -57,6 +58,7 @@ export const INDUSTRY_JOB = 'Industry job sync';
 export const CONTRACT_JOB = 'Contract sync';
 export const ORDER_JOB = 'Market order sync';
 export const WALLET_JOB = 'Wallet sync';
+export const PLANET_JOB = 'Planet sync';
 
 const cookie = (req, name) => {
   for (const part of (req.headers.cookie ?? '').split(';')) {
@@ -70,7 +72,7 @@ class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
-export function createServer({ db, config, esi, sso, accounts, sync, jobs, contracts, orders, wallets, history, blueprintOffers, courier, schedule, progress, getStaticData }) {
+export function createServer({ db, config, esi, sso, accounts, sync, jobs, contracts, orders, wallets, planets, history, blueprintOffers, courier, schedule, progress, getStaticData }) {
   const app = express();
   app.disable('x-powered-by');
   const cookieOptions = {
@@ -100,6 +102,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     await contracts.sync(userId);
     await orders.sync(userId);
     await wallets.sync(userId);
+    await planets.sync(userId);
   }
 
   app.get('/healthz', (req, res) => res.send('ok'));
@@ -210,8 +213,8 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
   }
 
   const corporationOwners = (userId) => accounts.visibleCorporations(userId).map((c) => `corp:${c.id}`);
-  const visibleOwners = (userId) => [
-    ...accounts.userCharacters(userId).map((c) => `char:${c.id}`), ...corporationOwners(userId)];
+  const characterOwners = (userId) => accounts.userCharacters(userId).map((c) => `char:${c.id}`);
+  const visibleOwners = (userId) => [...characterOwners(userId), ...corporationOwners(userId)];
 
   /** Turns ?owner= into the owners it covers, refusing any this user may not see. */
   function ownersFor(req) {
@@ -290,6 +293,8 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
       // The page also shows when each item is checked next.
       ordersVersion: sha256(JSON.stringify([ordersVersion, compared.map((o) => o.nextAt), orderCounts(db, accounts.userCharacters(req.user.id), visible, Date.now())])),
       marginsVersion: [getMeta(db, 'prices_at'), ...STATIONS.map((s) => [...itemsOrdered(compared, s.id)].sort((a, b) => a - b))].join('/'),
+      planetsIn: schedule.msUntil(PLANET_JOB),
+      planetsVersion: readsVersion(db, PLANETS, characterOwners(req.user.id)),
       walletsIn: schedule.msUntil(WALLET_JOB),
       // The graphs move on every hour, also when nothing else changed.
       dashboardVersion: [getMeta(db, 'prices_at'), ...accounts.userCharacters(req.user.id).map((c) => c.synced_at), ...corporations.map((c) => c.synced_at),
@@ -443,6 +448,13 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     res.json({
       rows: jobRows(db, staticData(), ownersFor(req), Date.now()),
       problems: config.demo ? null : readProblems(db, JOBS, accounts, req.user.id),
+    });
+  });
+
+  api.get('/planets', (req, res) => {
+    res.json({
+      rows: colonyRows(db, staticData(), characterOwners(req.user.id)),
+      problems: config.demo ? null : readProblems(db, PLANETS, accounts, req.user.id, 'personal'),
     });
   });
 

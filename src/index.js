@@ -9,9 +9,10 @@ import { createJobSync } from './jobs.js';
 import { createContractSync } from './contracts.js';
 import { createOrderSync } from './orders.js';
 import { createWalletSync } from './wallets.js';
+import { createPlanetSync } from './planets.js';
 import { recordTotals } from './totals.js';
 import { createNames } from './names.js';
-import { ASSET_JOB, CONTRACT_JOB, createServer, INDUSTRY_JOB, ORDER_JOB, PRICE_JOB, WALLET_JOB } from './server.js';
+import { ASSET_JOB, CONTRACT_JOB, createServer, INDUSTRY_JOB, ORDER_JOB, PLANET_JOB, PRICE_JOB, WALLET_JOB } from './server.js';
 import { createCourier } from './courier.js';
 import { createSchedule } from './schedule.js';
 import { createProgress } from './progress.js';
@@ -48,6 +49,7 @@ const jobs = createJobSync({ db, esi, accounts, names });
 const contracts = createContractSync({ db, esi, accounts, names });
 const orders = createOrderSync({ db, esi, accounts, names });
 const wallets = createWalletSync({ db, esi, accounts });
+const planets = createPlanetSync({ db, esi, accounts });
 const history = createHistory({ db, esi });
 const blueprintOffers = createBlueprintOffers({ db, esi, names });
 const courier = createCourier(config);
@@ -108,7 +110,7 @@ if (demo) {
   seedDemoAccount(db);
 }
 
-const server = createServer({ db, config, esi, sso, accounts, sync, jobs, contracts, orders, wallets, history, blueprintOffers, courier, schedule, progress, getStaticData: () => staticData })
+const server = createServer({ db, config, esi, sso, accounts, sync, jobs, contracts, orders, wallets, planets, history, blueprintOffers, courier, schedule, progress, getStaticData: () => staticData })
   .listen(config.port, () => console.log(`Open ${config.baseUrl}${demo ? ' (sample data)' : ''}`));
 
 // Docker sends SIGTERM to stop a container.
@@ -134,6 +136,7 @@ if (!demo) {
   // shorter rounds would make the page change all the time.
   repeat(ORDER_JOB, 60_000, () => orders.sync());
   repeat(WALLET_JOB, 3600_000, () => wallets.sync());
+  repeat(PLANET_JOB, 15 * 60_000, () => planets.sync());
   // Looks often, so a total that couldn't be noted is as soon as it can. Each is only noted once an hour.
   repeat('Dashboard history', 5 * 60_000, async () => {
     await whenStaticDataReady;

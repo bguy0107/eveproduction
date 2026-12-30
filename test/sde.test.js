@@ -11,6 +11,7 @@ test('static data stored before volumes were kept is downloaded again, once', as
     blueprints: [{ blueprintTypeID: 3, activities: {} }],
     mapSolarSystems: [{ solarSystemID: 4, name: { en: 'Jita' } }],
     mapStargates: [{ solarSystemID: 4, destination: { solarSystemID: 5 } }],
+    mapPlanets: [{ planetID: 6, solarSystemID: 4, celestialIndex: 3, radius: 1 }, { planetID: 7, celestialIndex: 4, uniqueName: { en: 'Jita IV (Home)' } }],
   };
   const names = Object.keys(files);
   let downloads = 0;
@@ -28,13 +29,14 @@ test('static data stored before volumes were kept is downloaded again, once', as
   assert.equal(types.get(2).volume, 0);
   assert.deepEqual([types.get(1).published, types.get(2).published], [true, false]);
   assert.equal(await updateStaticData(db, { contact: '', log: () => {} }), false);
-  assert.equal(downloads, 5);
+  assert.equal(downloads, 6);
+  assert.deepEqual(db.prepare('SELECT * FROM planets').all().map((p) => ({ ...p })), [{ id: 6, number: 3, name: null }, { id: 7, number: 4, name: 'Jita IV (Home)' }]);
 
   // Databases from before the map had stargates only download the map, and can use it at once
-  setMeta(db, 'sde_version', 'format=4;types=v1;groups=v1;blueprints=v1;mapSolarSystems=v1');
+  setMeta(db, 'sde_version', 'format=4;types=v1;groups=v1;blueprints=v1;mapSolarSystems=v1;mapPlanets=v1');
   const seen = [];
   await updateStaticData(db, { contact: '', log: () => {}, onStored: () => seen.push(downloads) });
-  assert.deepEqual(seen, [7]);
+  assert.deepEqual(seen, [8]);
   assert.equal(loadStaticData(db).types.size, 2);
   assert.equal(await updateStaticData(db, { contact: '', log: () => {} }), false);
   // One that is up to date has everything
