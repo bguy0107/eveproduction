@@ -59,6 +59,16 @@ export function roman(n) {
   return text;
 }
 
+const isA = (types, pin, group) => types.get(pin.typeId)?.group === group;
+const extractorsOf = (types, pins) => pins.filter((p) => p.extractor || isA(types, p, 'Extractor Control Units'));
+
+/** Milliseconds until the first extractor of each of these characters stops, zero when one has. Those without any are left out. */
+export function extractorWaits(db, types, owners, now) {
+  const colonies = db.prepare('SELECT data FROM colonies WHERE owner = ?');
+  return owners.map((owner) => colonies.all(owner).flatMap((c) => extractorsOf(types, JSON.parse(c.data).pins)))
+    .filter((extractors) => extractors.length).map((extractors) => Math.max(0, Math.min(...extractors.map((x) => x.endsAt ?? 0)) - now));
+}
+
 /** The colonies of these characters, with when each extractor stops. */
 export function colonyRows(db, { types, systems }, owners) {
   const planet = db.prepare('SELECT * FROM planets WHERE id = ?');
@@ -67,14 +77,13 @@ export function colonyRows(db, { types, systems }, owners) {
     const system = systems.get(c.systemId);
     const systemName = system?.name ?? `System ${c.systemId}`;
     const known = planet.get(row.planet_id);
-    const isA = (pin, group) => types.get(pin.typeId)?.group === group;
     return {
       owner: row.owner, planetId: row.planet_id,
       // Without its number until the static data with the planets is downloaded
       name: known ? known.name ?? `${systemName} ${roman(known.number)}` : `Planet in ${systemName}`,
       security: system?.security ?? null, kind: c.kind, typeId: KINDS[c.kind] ?? null, level: c.level, updatedAt: c.updatedAt,
-      factories: c.pins.filter((p) => p.schematicId || isA(p, 'Processors')).length,
-      extractors: c.pins.filter((p) => p.extractor || isA(p, 'Extractor Control Units')).map((p) => {
+      factories: c.pins.filter((p) => p.schematicId || isA(types, p, 'Processors')).length,
+      extractors: extractorsOf(types, c.pins).map((p) => {
         const product = types.get(p.productId);
         return { id: p.id, typeId: p.productId, name: p.productId ? product?.name ?? `Type ${p.productId}` : null, hasPage: isListed(product),
           startsAt: p.startsAt, endsAt: p.endsAt }; // endsAt is null for one that was never started

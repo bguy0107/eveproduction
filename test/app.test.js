@@ -24,7 +24,7 @@ import { createCourier } from '../src/courier.js';
 import { createNames } from '../src/names.js';
 import { createBlueprintOffers } from '../src/blueprint-sales.js';
 import { saveCopies } from '../src/blueprint-copies.js';
-import { createPlanetSync, roman } from '../src/planets.js';
+import { createPlanetSync, extractorWaits, roman, saveColonies } from '../src/planets.js';
 import { loadMarket } from '../src/market.js';
 import { tradingFees } from '../src/fees.js';
 import { CORPORATION_SCOPES, LoginExpiredError, loginScopes, PERSONAL_SCOPES } from '../src/sso.js';
@@ -2043,6 +2043,8 @@ test('Planetary Industry lists the colonies of someone\'s own characters, with w
   const hour = 3600_000;
   assert.deepEqual(rows[0].extractors.map((x) => [x.name, x.endsAt]), [['Aqueous Liquids', JOBS_FROM + 15 * hour], ['Microorganisms', JOBS_FROM - hour], [null, null]]);
   assert.deepEqual([problems.logins, problems.errors, problems.reading], [[], [], []]);
+  // The menu counts characters from when their first extractor stops. One here never ran.
+  assert.deepEqual([(await pilot.get('/me')).extractorWaits, (await director.get('/me')).extractorWaits], [[0], []]);
   // Not even a director sees those of a corpmate
   assert.deepEqual((await director.get('/planets')).rows, []);
 
@@ -2072,4 +2074,15 @@ test('logins from before the app read colonies are asked to sign in again, and a
 
 test('planets are numbered in Roman numerals', () => {
   assert.deepEqual([1, 4, 8, 9, 14, 19, 26].map(roman), ['I', 'IV', 'VIII', 'IX', 'XIV', 'XIX', 'XXVI']);
+});
+
+test('the wait for a character is until the first of its extractors stops, on any planet', async (t) => {
+  const { db, data } = await startApp(t);
+  const now = Date.now();
+  const colony = (planet_id, ...minutes) => ({ planet_id, solar_system_id: 1, planet_type: 'gas', upgrade_level: 1, last_update: new Date(now).toISOString(),
+    pins: minutes.map((m, i) => ({ pin_id: i, type_id: 1, extractor_details: { heads: [] }, expiry_time: new Date(now + m * 60_000).toISOString() })) });
+  saveColonies(db, 'char:1', [colony(1, 30, 20), colony(2, 10)]);
+  saveColonies(db, 'char:2', [colony(3)]); // only factories
+  saveColonies(db, 'char:3', [colony(4, 90, -5)]);
+  assert.deepEqual(extractorWaits(db, data.types, ['char:1', 'char:2', 'char:3', 'char:4'], now), [600_000, 0]);
 });

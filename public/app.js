@@ -79,8 +79,8 @@ function showSignIn() {
     h('p', { class: 'quiet small' }, 'You sign in on EVE’s own site. The app can read your assets, blueprints, industry jobs, contracts, market orders, wallets, skills, standings and planetary colonies. It can also open the market window in your game when you ask it to. It can’t change anything else in game.')));
 }
 
-/** How many builds are queued, things are on the Wish List, jobs are ready to deliver, contracts are open, orders are beaten and structures have items to ship, in the menu on every page. */
-const bubbles = Object.fromEntries(['queue', 'wishlist', 'jobs', 'contracts', 'orders', 'shipping'].map((key) => [key, h('span', { class: 'bubble', hidden: true })]));
+/** How many builds are queued, things are on the Wish List, jobs are ready to deliver, contracts are open, orders are beaten, structures have items to ship and characters have an extractor that stopped, in the menu on every page. */
+const bubbles = Object.fromEntries(['queue', 'wishlist', 'jobs', 'contracts', 'orders', 'shipping', 'planets'].map((key) => [key, h('span', { class: 'bubble', hidden: true })]));
 
 /** Where this browser remembers which parts of the menu someone folded. */
 const foldedKey = (name) => `menu-folded-${name}`;
@@ -360,6 +360,7 @@ function setClock(m) {
   clock.loads = m.loads.map((l) => ({ kind: l.kind, at: at(l.msLeft) }));
   clock.reads = { jobs: at(m.jobsIn), contracts: at(m.contractsIn), orders: at(m.ordersIn), dashboard: at(m.walletsIn), planets: at(m.planetsIn) };
   clock.jobsReady = m.jobWaits.map(at);
+  clock.extractorsStop = m.extractorWaits.map(at);
   clock.contractsEnd = m.openContracts.map(at);
   clock.queued = m.queuedJobs;
   clock.wishes = m.wishes;
@@ -451,7 +452,7 @@ function drawBubble(bubble, count, meaning) {
   fill(bubble, count > 0 && [whole.format(count), h('span', { class: 'unseen' }, ` ${meaning}`)]);
 }
 
-/** Counted from when each job or contract ends, so they are right between two reads from EVE too. */
+/** Counted from when each job, contract or extractor ends, so they are right between two reads from EVE too. */
 function drawBubbles() {
   const now = Date.now();
   drawBubble(bubbles.queue, clock.queued, 'to build');
@@ -460,6 +461,8 @@ function drawBubbles() {
   drawBubble(bubbles.contracts, clock.contractsEnd.filter((t) => t > now).length, 'open');
   drawBubble(bubbles.orders, clock.beaten, 'undercut or outbid, without those with a caution sign');
   drawBubble(bubbles.shipping, clock.toShip, clock.toShip === 1 ? 'structure with items' : 'structures with items');
+  const idle = clock.extractorsStop.filter((t) => t <= now).length;
+  drawBubble(bubbles.planets, idle, idle === 1 ? 'character needs attention' : 'characters need attention');
 }
 
 /** When what this page shows is read next, if it has its own timer. */

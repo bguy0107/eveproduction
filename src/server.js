@@ -29,7 +29,7 @@ import { JOBS, jobRows, jobWaits } from './jobs.js';
 import { contractDetails, contractRows, CONTRACTS, openContracts } from './contracts.js';
 import { comparedOrders, itemsOrdered, orderCounts, orderOpened, orderRows, ORDERS } from './orders.js';
 import { WALLETS } from './wallets.js';
-import { colonyRows, PLANETS } from './planets.js';
+import { colonyRows, extractorWaits, PLANETS } from './planets.js';
 import { topSold } from './trading.js';
 import { dashboard, GRAPH_DAYS, HOUR } from './totals.js';
 import { readProblems, readsVersion } from './reads.js';
@@ -304,6 +304,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
       ordersVersion: sha256(JSON.stringify([ordersVersion, compared.map((o) => o.nextAt), orderCounts(db, accounts.userCharacters(req.user.id), visible, Date.now())])),
       marginsVersion: [getMeta(db, 'prices_at'), ...STATIONS.map((s) => [...itemsOrdered(compared, s.id)].sort((a, b) => a - b))].join('/'),
       planetsIn: schedule.msUntil(PLANET_JOB),
+      extractorWaits: extractorWaits(db, getStaticData()?.types ?? new Map(), characterOwners(req.user.id), Date.now()),
       planetsVersion: readsVersion(db, PLANETS, characterOwners(req.user.id)),
       walletsIn: schedule.msUntil(WALLET_JOB),
       // The graphs move on every hour, also when nothing else changed.
