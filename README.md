@@ -321,6 +321,8 @@ Everyone has a list of their own. Right-click an item or blueprint, or anywhere 
 - **Adding something again** raises its number by one. You can change the number on the Wish List page.
 - **Prices** are for one unit in Jita 4-4, from sell or buy orders as you picked for materials in Settings. Without one, the average across EVE is shown with a ~. Many blueprint originals
   are only sold by NPCs elsewhere. The item's page lists where.
+- **The yellow caution sign** means you already own it, in your own or your corporation's assets. Next to it is how many you have and where most of them are. Point at it to see
+  every place. For blueprints it tells originals from copies. EVE updates assets about once an hour.
 - **Copy for Multibuy** leaves out things the market doesn't trade, such as faction blueprint copies.
 - Things stay on the list until you remove them, also after you bought them. **Remove all** empties the list, and asks for a second press first.
 - **The browser's own menu** still opens when you right-click anything else, a field or selected text.

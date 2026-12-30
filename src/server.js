@@ -623,7 +623,9 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
 
   api.get('/wishlist', (req, res) => {
     const { data, prices, holdings, calculator } = context(req);
-    res.json({ rows: wishRows(data, calculator, prices.averages, holdings, wishes(db, req.user.id)) });
+    const nameOf = db.prepare('SELECT name FROM locations WHERE id = ?');
+    const rows = wishRows(data, calculator, prices.averages, holdings, wishes(db, req.user.id));
+    res.json({ rows: rows.map((r) => ({ ...r, places: r.places.map(({ location, ...p }) => ({ ...p, name: placeName(data, location, nameOf.get(location)?.name) })) })) });
   });
 
   api.post('/wishlist', (req, res) => {

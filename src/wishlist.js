@@ -26,23 +26,30 @@ export const removeWish = (db, userId, typeId) => db.prepare('DELETE FROM wish_l
 export const clearWishes = (db, userId) => db.prepare('DELETE FROM wish_list WHERE user_id = ?').run(userId);
 
 /**
- * One row per thing on the list, with what it costs and how many this person has.
+ * One row per thing on the list, with what it costs and where this person has it already: places, the most first. copies is how many of
+ * those units are blueprint copies.
  * @param averages Map(type -> average price across EVE), for what nobody sells in Jita
  */
 export function wishRows(data, calculator, averages, holdings, list) {
-  const held = new Map();
-  const count = (typeId, units) => held.set(typeId, (held.get(typeId) ?? 0) + units);
+  const wanted = new Set(list.map((w) => w.type_id)), held = new Map(); // type -> Map(location -> { location, units, copies })
+  const count = (typeId, location, units, copies = 0) => {
+    if (!wanted.has(typeId)) return;
+    if (!held.has(typeId)) held.set(typeId, new Map());
+    const places = held.get(typeId), here = places.get(location) ?? { location, units: 0, copies: 0 };
+    places.set(location, { location, units: here.units + units, copies: here.copies + copies });
+  };
   const isBlueprint = (typeId) => data.types.get(typeId)?.categoryId === BLUEPRINT_CATEGORY;
   // Blueprints are among the assets too, so each is counted from one of the two.
-  for (const a of holdings.assets) if (!isBlueprint(a.type_id)) count(a.type_id, a.quantity);
-  for (const b of holdings.blueprints) count(b.type_id, Math.max(1, b.quantity));
+  for (const a of holdings.assets) if (!isBlueprint(a.type_id)) count(a.type_id, a.location, a.quantity);
+  for (const b of holdings.blueprints) count(b.type_id, b.location, Math.max(1, b.quantity), b.runs === -1 ? 0 : Math.max(1, b.quantity));
   return list.filter((w) => data.types.has(w.type_id)).map(({ type_id: typeId, quantity, added_at: addedAt }) => {
     const type = data.types.get(typeId), blueprint = isBlueprint(typeId);
     // A blueprint has no page of its own, so it leads to the one of what it makes.
     const pageId = blueprint ? data.recipes.get(typeId)?.productId ?? null : typeId;
+    const places = [...held.get(typeId)?.values() ?? []].sort((a, b) => b.units - a.units);
     const price = calculator.materialPrice(typeId), each = price ?? averages.get(typeId) ?? null;
     return {
-      typeId, name: type.name, group: type.group, blueprint, pageId, quantity, addedAt, held: held.get(typeId) ?? 0, onMarket: Boolean(type.marketGroupId),
+      typeId, name: type.name, group: type.group, blueprint, pageId, quantity, addedAt, places, held: places.reduce((sum, p) => sum + p.units, 0), onMarket: Boolean(type.marketGroupId),
       each, estimate: price === null && each !== null, total: each === null ? null : each * quantity,
       volume: type.volume === null ? null : type.volume * quantity,
     };

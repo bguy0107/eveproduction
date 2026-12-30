@@ -1915,7 +1915,10 @@ test('everyone has a Wish List of their own, for items and blueprints', async (t
   const rows = new Map((await list(director)).map((r) => [r.typeId, r]));
   // The blueprint leads to what it makes. They have an original and a copy of it.
   assert.deepEqual([rows.get(691).blueprint, rows.get(691).pageId, rows.get(691).held], [true, 587, 2]);
-  const { each, total, quantity, blueprint, pageId } = rows.get(34);
+  assert.deepEqual(rows.get(691).places.sort((a, b) => a.copies - b.copies), [{ units: 1, copies: 0, name: `Unknown location ${STRUCTURE}` }, { units: 1, copies: 1, name: 'Jita 4-4' }]);
+  const { each, total, quantity, blueprint, pageId, held, places } = rows.get(34);
+  assert.ok(places.length > 1 && places[0].name === 'Jita 4-4'); // the most first
+  assert.equal(places.reduce((sum, p) => sum + p.units, 0), held);
   assert.ok(each > 0);
   assert.deepEqual([quantity, total, blueprint, pageId], [2, each * 2, false, 34]);
 

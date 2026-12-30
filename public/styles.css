@@ -218,7 +218,7 @@ form.panel .fields { margin-top: 1rem; }
 .heading > img + div { flex: 1 1 12rem; }
 .in-game { display: flex; flex-wrap: wrap; gap: .6rem; margin-left: auto; }
 td button.small { padding: .15rem .6rem; }
-td .units { width: 6.5rem; padding: .2rem .5rem; text-align: right; }
+td .units { width: 5.5rem; padding: .2rem .5rem; text-align: right; }
 .wish-total { margin-bottom: .75rem; }
 .item-menu { position: fixed; inset: auto; margin: 0; padding: .3rem; min-width: 12rem; max-width: min(26rem, calc(100vw - 16px)); color: var(--text); background: var(--panel); border: 1px solid var(--quiet); border-radius: 8px; box-shadow: 0 6px 20px rgb(0 0 0 / .3); }
 .item-menu > * { display: block; width: 100%; padding: .45rem .7rem; border: 0; border-radius: 5px; background: none; color: inherit; font: inherit; text-align: left; text-decoration: none; }
@@ -229,6 +229,7 @@ td .units { width: 6.5rem; padding: .2rem .5rem; text-align: right; }
 .sign[tabindex] { cursor: help; }
 .sign::before { content: '!'; display: block; height: 100%; padding-top: .2rem; background: #f2c14e; color: #142124; clip-path: polygon(50% 0, 100% 100%, 0 100%); font-size: .85rem; font-weight: 800; line-height: 1.05rem; text-align: center; }
 .with-sign { display: flex; align-items: center; gap: .5rem; }
+.with-sign > .place { max-width: 10rem; }
 .sign-place { flex: none; width: 1.4rem; line-height: 0; }
 .popup { position: fixed; inset: 0; margin: auto; width: max-content; min-width: min(20rem, calc(100vw - 2rem)); max-width: min(28rem, calc(100vw - 2rem)); height: fit-content; padding: 1.5rem; text-align: center; color: var(--text); background: var(--panel); border: 1px solid var(--accent); border-radius: 8px; }
 .popup::backdrop { background: rgb(0 0 0 / .35); }

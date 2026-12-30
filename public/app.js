@@ -1601,6 +1601,22 @@ document.addEventListener('contextmenu', (e) => {
   itemMenu.firstChild.focus({ preventScroll: true });
 });
 
+/** How many units someone has, telling blueprint copies from originals, because a copy can't stand in for an original. */
+const unitsHeld = (r, { units, copies }) => !r.blueprint ? whole.format(units)
+  : [units > copies && plural(units - copies, 'original'), copies > 0 && plural(copies, 'copy', 'copies')].filter(Boolean).join(', ');
+
+/** Warns that someone already has a thing on their Wish List, and says where. */
+function ownedCell(r) {
+  if (!r.held) return h('span', { class: 'quiet' }, '–');
+  const [most, ...others] = r.places;
+  const all = { units: r.held, copies: r.places.reduce((sum, p) => sum + p.copies, 0) };
+  return withCard(h('div', { class: 'with-sign more-places', tabIndex: 0, 'aria-describedby': 'hover-card' },
+    h('span', { class: 'sign', role: 'img', 'aria-label': `You already own ${r.name}` }),
+    h('div', { class: 'place' }, unitsHeld(r, all), h('small', {}, most.name), others.length > 0 && h('small', {}, `and ${plural(others.length, 'more location')}`))),
+  () => h('table', {}, h('tbody', {}, h('tr', {}, h('td', {}, h('strong', {}, 'You already own this')), h('td')),
+    r.places.map((p) => h('tr', {}, h('td', {}, p.name), h('td', {}, unitsHeld(r, p)))))));
+}
+
 const wishSort = { key: 'added', down: true };
 
 async function showWishlist() {
@@ -1624,7 +1640,7 @@ async function showWishlist() {
       : h('span', { class: 'quiet', title: 'The market doesn’t trade this. Look for it on contracts.' }, 'Not on the market') },
     { key: 'quantity', label: 'To buy', value: (r) => r.quantity, cell: (r) => h('input', { type: 'number', class: 'units', min: 1, max: 1e9, step: 1, value: r.quantity, 'data-saved': r.quantity,
       'aria-label': `How many ${r.name} to buy`, onchange: (e) => change(r.typeId, Number(e.target.value)) }) },
-    { key: 'held', label: 'You have', help: 'Everywhere, yours and your corporation’s', value: (r) => r.held, cell: (r) => r.held ? whole.format(r.held) : h('span', { class: 'quiet' }, '–') },
+    { key: 'held', label: 'You have', help: 'Yours and your corporation’s, and where most of it is. Point at one to see every place.', text: true, value: (r) => r.held, cell: ownedCell },
     { key: 'each', label: 'Jita price', help: 'For one unit, the way you buy materials in Settings', value: (r) => r.each,
       cell: (r) => r.each === null ? h('span', { class: 'quiet', title: 'There is no price for this in Jita right now' }, 'No Jita price')
         : r.estimate ? h('span', { title: 'There is no price for this in Jita right now. This is the average price across EVE.' }, `~${isk(r.each)}`) : isk(r.each) },
@@ -1647,7 +1663,7 @@ async function showWishlist() {
   const forGame = rows.filter((r) => r.onMarket).map((r) => ({ name: r.name, buy: r.quantity }));
   fill(main,
     h('h1', {}, 'Wish List'),
-    h('p', { class: 'quiet' }, 'Things you want to buy. Right-click an item or blueprint on any page to add it. Only you see this list.'),
+    h('p', { class: 'quiet' }, 'Things you want to buy. Right-click an item or blueprint on any page to add it. Only you see this list. A yellow sign means that you or your corporation already have it.'),
     !rows.length ? h('div', { class: 'empty' }, 'Nothing here yet. Right-click an item or blueprint, for example under ', h('a', { href: '#blueprints' }, 'What To Build'), ', and pick “Add to Wish List”.') : [
       h('div', { class: 'filters' }, traderSelect()),
       h('div', { class: 'step-line wish-total' }, h('p', { class: 'total', role: 'status' }, h('strong', {}, plural(rows.length, 'item')), ' for ', h('strong', {}, `${isk(rows.reduce((sum, r) => sum + (r.total ?? 0), 0))} ISK`),
