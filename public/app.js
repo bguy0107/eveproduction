@@ -1254,13 +1254,9 @@ async function showMargins() {
 const colonySort = { key: 'stops', down: false };
 
 async function showPlanets() {
-  const { rows: all, problems } = await forThisPage(api('/planets'));
-  // Corporations have no colonies, so one picked on another page counts as everyone here.
-  const whose = owner.startsWith('char:') ? owner : 'all';
-  const rows = all.filter((r) => whose === 'all' || r.owner === whose);
+  const { rows, problems } = await forThisPage(api('/planets'));
   const now = () => Date.now() + clock.ahead;
   const stopped = (x) => !x.endsAt || x.endsAt <= now();
-  const names = new Map(ownerOptions());
   const extractorLine = (x) => {
     const off = stopped(x);
     return h('div', { class: 'extractor' },
@@ -1283,33 +1279,40 @@ async function showPlanets() {
     } },
     { key: 'factories', label: 'Factories', value: (r) => r.factories, cell: (r) => whole.format(r.factories) },
     { key: 'level', label: 'Command Center', help: 'Upgrade level', value: (r) => r.level, cell: (r) => `Level ${r.level}` },
-    { key: 'owner', label: 'Character', text: true, value: (r) => names.get(r.owner), cell: (r) => names.get(r.owner) },
     { key: 'updated', label: 'Last updated', help: 'EVE only updates a colony when it is opened in the game', value: (r) => r.updatedAt,
       cell: (r) => h('span', { title: time(r.updatedAt) }, timeAgo(r.updatedAt)) },
   ];
-  const total = h('p', { class: 'total', role: 'status' });
-  const extractors = rows.flatMap((r) => r.extractors);
-  const stoppedCount = () => extractors.filter(stopped).length;
-  let off;
-  const drawTotal = () => {
-    off = stoppedCount();
-    fill(total, extractors.length > 0 && [h('strong', {}, whole.format(extractors.length - off)), ` extractor${extractors.length - off === 1 ? '' : 's'} running, `, h('strong', {}, whole.format(off)), ' stopped']);
-  };
-  const waiting = problems && (problems.logins.length > 0 || problems.reading.length > 0 || problems.errors.length > 0);
-  const grid = table(columns, rows, colonySort, waiting ? 'No colonies to show yet.' : 'No planetary colonies.');
-  drawTotal();
+  const needsAttention = (r) => r.extractors.some(stopped);
+  // Those above the list have nothing to show yet, which isn't the same as having no colonies.
+  const unread = new Set(problems && [...problems.logins.map((l) => l.name), ...problems.reading, ...problems.errors.map((e) => e.name)]);
+  const people = me.characters.map((c) => {
+    const colonies = rows.filter((r) => r.owner === `char:${c.id}`);
+    const status = h('span');
+    const grid = colonies.length > 0 && table(columns, colonies, colonySort, '');
+    const count = () => colonies.filter(needsAttention).length;
+    let shown;
+    const draw = () => {
+      const n = count();
+      if (n === shown) return;
+      if (shown !== undefined) grid.filter(colonies);
+      shown = n;
+      fill(status, !colonies.length ? h('span', { class: 'quiet' }, 'No colonies') : n ? h('span', { class: 'with-sign caution-text' }, cautionSign(), `${plural(n, 'planet')} need${n === 1 ? 's' : ''} attention`) : h('span', { class: 'quiet' }, 'Nothing needs attention'));
+    };
+    draw();
+    return { c, colonies, grid, status, count, draw };
+  }).filter((p) => p.colonies.length || !unread.has(p.c.name)).sort((a, b) => b.count() - a.count() || b.colonies.length - a.colonies.length || a.c.name.localeCompare(b.c.name));
+  const line = ({ c, colonies }) => h('span', {}, h('strong', {}, c.name), colonies.length > 0 && h('small', {}, plural(colonies.length, 'planet')));
+
   fill(main,
     h('h1', {}, 'Planetary Industry'),
-    h('p', { class: 'quiet' }, 'Your characters’ colonies, and how long each extractor keeps running.'),
+    h('p', { class: 'quiet' }, 'How many planets of each character have an extractor that stopped. Open a character to see its planets.'),
     problems && readProblems(problems, 'colonies'),
-    me.characters.length > 1 && h('div', { class: 'filters' },
-      select('Whose colonies', [['all', 'All my characters'], ...me.characters.map((c) => [`char:${c.id}`, c.name])], whose, (v) => { owner = v; assetFilter.location = ''; show(); })),
-    total, grid.box,
+    h('div', { class: 'breakdown structures' }, people.map((p) => fold(`planets/${p.c.id}`, line(p), p.status, p.grid ? p.grid.box : h('div', { class: 'empty' }, 'No planetary colonies.')))),
     h('p', { class: 'quiet small' }, 'EVE only updates a colony when you open it in the game. The time an extractor stops is set when you start it, so that stays right until you change it. The app can’t tell whether factories have run out of materials or storage is full.'));
 
   tickPage = () => {
-    if (stoppedCount() !== off) { grid.filter(rows); return drawTotal(); }
-    for (const el of grid.box.querySelectorAll('[data-ends]')) {
+    for (const p of people) p.draw();
+    for (const el of main.querySelectorAll('[data-ends]')) {
       const text = `${jobTimeLeft(el.dataset.ends - now())} left`;
       if (el.textContent !== text) el.textContent = text;
     }

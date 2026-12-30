@@ -38,7 +38,8 @@ each item costs to build, and compares that with current Jita 4-4 prices.
   [PushX](https://www.pushx.net): volume, collateral (what the items sell for in Jita, from [Janice](https://janice.e-351.com)), reward and
   days, for their normal and rush service. **It only works with a Janice API key**, which you get on [Janice's Discord](https://discord.gg/7McHR3r).
   See [how to add it](#turn-on-the-shipping-calculator).
-- **Planetary Industry**: your characters' colonies, how long each extractor keeps running, and a yellow caution sign on the ones that stopped.
+- **Planetary Industry**: how many planets of each of your characters need attention, because an extractor stopped. Open a character to see its colonies and how
+  long each extractor keeps running.
 - **Settings**: each person picks their own price basis, default stations to sell at and buy materials at, build system, structure, rigs, taxes and the hangar to sell from.
   Sales tax and broker fee come from the skills and standings of the character they trade with, unless they fill those in.
 - **Characters**: add alts, connect corporation assets, and choose which corpmates can see them.
@@ -561,7 +562,7 @@ files start in February 2022.
 Colonies are read every 15 minutes, and at once when you press "Check for updates" under Characters. Everyone only sees those of their own characters.
 
 - **Extractors:** EVE sets when one stops at the moment you start it, so the time left is right even when EVE hasn't updated the colony since. One that has
-  stopped gets a yellow caution sign. The colony whose extractor stops first is at the top.
+  stopped gets a yellow caution sign, and its planet counts as needing attention. Characters with the most of those come first.
 - **What the app can't tell:** EVE only updates a colony when you open it in the game. **Last updated** says when that was. Whether factories have run out of
   materials or storage is full isn't known in between, so the page doesn't show it.
 - **The permission** is called "manage planets", because EVE has none that only reads. The app only reads, and EVE's API has no way to change a colony.
