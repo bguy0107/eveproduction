@@ -1559,16 +1559,16 @@ function finalMaterials(job) {
 
 /** Whether everything for one reaction or component is where it is made. Pointing at it lists the materials and their hangars. */
 function materialsThere(m, job) {
-  const { check } = m, reaction = m.kind === 'reaction';
+  const { check } = m, reaction = m.kind === 'reaction', complete = job.finished || job.done.includes(m.step);
   const shared = check?.materials.some((x) => x.shared.length), all = check?.ready === m.materials.length;
   const card = () => !check ? h('table', {}, h('tbody', {}, m.materials.map((x) => h('tr', {}, h('td', {}, x.name), h('td', {}, whole.format(x.quantity))))))
     : [checkTable(check.materials, (x, note) => [x.name, note && h('small', {}, note)]), h('p', { class: 'quiet small' }, `What is at ${reaction ? job.reactsAt : job.location} now.`),
       all && !check.together && h('p', { class: 'caution-text small' }, NOT_TOGETHER)];
   return withCard(h('div', { class: 'more-places step-check', tabIndex: 0, 'aria-describedby': 'hover-card' },
-    !check ? plural(m.materials.length, 'material') : h('strong', { class: all ? 'good' : 'caution-text' }, `${all ? '✓ ' : ''}${check.ready}/${m.materials.length} there`),
+    complete ? h('strong', { class: 'good' }, 'Complete') : !check ? plural(m.materials.length, 'material') : h('strong', { class: all ? 'good' : 'caution-text' }, `${all ? '✓ ' : ''}${check.ready}/${m.materials.length} there`),
     check && !all && h('small', {}, `Missing ${check.materials.filter((x) => x.there < x.needed).map((x) => x.name).join(', ')}`),
     all && shared && h('small', { class: 'caution-text' }, 'Something else here needs them too'), all && !shared && !check.together && h('small', { class: 'caution-text' }, 'In different hangars'),
-    !check && !job.done.includes(m.step) && !job.finished && h('small', {}, `Fill in ${reaction ? 'React at' : 'Build at'} to check`)), card);
+    !check && !complete && h('small', {}, `Fill in ${reaction ? 'React at' : 'Build at'} to check`)), card);
 }
 
 /** What has to go from one of a job's places to the other, and how much of it is ready to be moved. */

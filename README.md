@@ -336,7 +336,7 @@ Everyone has a queue of their own. A blueprint you add is a job.
   and there isn't enough for all, and when they aren't together in one hangar or container, which a job in EVE needs.
 - **Materials** on the line of each reaction and component says how many of its materials are there in full, like 2/3, which are missing, and when something else
   needs the same ones. Point at it for the amounts and hangars. It follows the same rules as the Final Materials Check. Components are checked at **Build at**, and reactions at
-  **React at**. A line that is ticked isn't checked any more. What is at the right place, a blueprint too, is green. A blueprint is also green while
+  **React at**. A line that is ticked says **Complete** instead. What is at the right place, a blueprint too, is green. A blueprint is also green while
   the place isn't filled in, and yellow when it has to be moved.
 - **Make or buy:** parts are built, reacted or bought so that the whole job costs the least. Only whole runs count, so a reaction that makes 10,000 units for a job
   that needs 400 costs the whole run, but parts that need the same thing share it. You can choose otherwise for each part, which also overrides **Optimal Profit**. The app
