@@ -132,12 +132,13 @@ CREATE TABLE IF NOT EXISTS job_reads (owner TEXT PRIMARY KEY, read_at INTEGER, c
 
 -- What people plan to build, one line per job. item_id is the blueprint they picked, and empty when they still have to get one.
 -- location is the name of the place to build at, as typed, and empty for anywhere. react_location is the same for the reactions
--- that make parts, and empty when that is where it is built. shipping is what moving everything costs, in ISK. copy_runs is empty for originals. choices says which parts to 'build' or 'buy' instead of what is cheapest, done which steps are ticked.
+-- that make parts, and empty when that is where it is built.
+-- use_stock is 1 when the job uses what is in the hangars. shipping is what moving everything costs, in ISK. copy_runs is empty for originals. choices says which parts to 'build' or 'buy' instead of what is cheapest, done which steps are ticked.
 CREATE TABLE IF NOT EXISTS build_queue (
   id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   blueprint_id INTEGER NOT NULL, item_id INTEGER, me INTEGER, te INTEGER, copy_runs INTEGER, runs INTEGER NOT NULL,
   choices TEXT NOT NULL DEFAULT '{}', done TEXT NOT NULL DEFAULT '[]', added_at INTEGER NOT NULL,
-  location TEXT, shipping REAL NOT NULL DEFAULT 0, react_location TEXT);
+  location TEXT, shipping REAL NOT NULL DEFAULT 0, react_location TEXT, use_stock INTEGER NOT NULL DEFAULT 1);
 CREATE INDEX IF NOT EXISTS build_queue_user ON build_queue (user_id);
 -- What people want to buy, items and blueprints alike
 CREATE TABLE IF NOT EXISTS wish_list (
@@ -224,7 +225,7 @@ export function openDb(file) {
     ['market_books', 'status', 'TEXT'], ['market_books', 'quiet', 'INTEGER'],
     ['characters', 'order_limit', 'INTEGER'],
     ['characters', 'accounting', 'INTEGER'], ['characters', 'broker_relations', 'INTEGER'],
-    ['build_queue', 'location', 'TEXT'], ['build_queue', 'shipping', 'REAL NOT NULL DEFAULT 0'], ['build_queue', 'react_location', 'TEXT'],
+    ['build_queue', 'location', 'TEXT'], ['build_queue', 'shipping', 'REAL NOT NULL DEFAULT 0'], ['build_queue', 'react_location', 'TEXT'], ['build_queue', 'use_stock', 'INTEGER NOT NULL DEFAULT 1'],
     ['characters', 'skill_levels', 'TEXT'], ['characters', 'state_standing', 'REAL'], ['characters', 'navy_standing', 'REAL'], ['characters', 'hub_standings', 'TEXT'],
     ['hub_sales', 'average', 'REAL']];
   for (const [table, column, type] of added) {

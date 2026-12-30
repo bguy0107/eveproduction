@@ -439,7 +439,7 @@ test('an item page and the Build Queue sell at one trade hub and buy materials a
   assert.equal((await pilot.get(`/items/34?station=${AMARR}`)).sell, at(AMARR, 34).sell);
 
   assert.equal((await pilot.send('/api/queue', { method: 'POST', body: JSON.stringify({ blueprintId: 691 }) })).status, 200);
-  const queue = (query) => pilot.get(`/queue?stock=0${query}`);
+  const queue = (query) => pilot.get(`/queue?${query.slice(1)}`);
   const home = await queue(''), far = await queue(`&station=${AMARR}&materials=${HEK}`);
   assert.deepEqual([home.station, home.borrowed, home.jobs[0].jita], [STATION, [], 720_000]);
   assert.deepEqual([far.station, far.materialsAt, far.jobs[0].jita, far.borrowed], [AMARR, HEK, sell, []]);
@@ -1909,7 +1909,11 @@ test('blueprints go into the build queue of whoever adds them, and each copy onl
   assert.equal(job.location, 'Jita 4-4');
   // The corporation has a million Tritanium, which covers it
   assert.equal(job.buying.find((b) => b.typeId === 34).buy, 0);
-  assert.ok((await director.get('/queue?stock=0')).jobs[0].buying.find((b) => b.typeId === 34).buy > 0);
+  // Unless this job isn't to use what they have
+  const useStock = async (on) => { assert.equal((await send(director, 'PUT', `/queue/${job.id}`, { useStock: on }))[0], 200); return (await director.get('/queue')).jobs[0]; };
+  const without = await useStock(false);
+  assert.deepEqual([without.useStock, without.buying.find((b) => b.typeId === 34).buy > 0], [false, true]);
+  assert.equal((await useStock(true)).useStock, true);
   assert.ok(job.profit !== undefined && job.total > 0);
 
   assert.equal((await send(director, 'PUT', `/queue/${job.id}`, { runs: 21 }))[0], 400);
@@ -1931,19 +1935,20 @@ test('blueprints go into the build queue of whoever adds them, and each copy onl
   // The last step looks at what is in the hangars where it is built
   assert.equal((await director.get('/queue')).jobs[0].final, null); // nowhere yet
   await buildAt('unknown');
-  const { final } = (await director.get('/queue?stock=0')).jobs[0], tritanium = final.materials.find((m) => m.typeId === 34);
+  const { final } = await useStock(false), tritanium = final.materials.find((m) => m.typeId === 34);
   assert.deepEqual([final.ready, final.together, tritanium.there], [0, false, 500]);
   assert.deepEqual(tritanium.where.map((w) => [w.owner, w.units, w.container]), [['char:1', 500, 'BPO box']]);
   await buildAt('');
   // Buying is ticked until there is more to buy, going by the page as someone has it
-  const put = (what, query = '') => send(director, 'PUT', `/queue/${job.id}${query}`, what);
+  const put = (what) => send(director, 'PUT', `/queue/${job.id}`, what);
   const ticks = async () => (await director.get('/queue')).jobs[0].done;
   const { runs } = (await director.get('/queue')).jobs[0].build;
   await put({ step: 'buy', isDone: true });
-  assert.deepEqual((await put({ runs: runs - 1 }, '?stock=0'))[1].unticked, []);
+  assert.deepEqual((await put({ runs: runs - 1 }))[1].unticked, []);
   assert.deepEqual(await ticks(), ['buy']);
-  assert.deepEqual((await put({ runs }, '?stock=0'))[1].unticked, [job.name]);
+  assert.deepEqual((await put({ runs }))[1].unticked, [job.name]);
   assert.deepEqual(await ticks(), []);
+  await useStock(true);
   const ship = async (shipping) => { const [status] = await send(director, 'PUT', `/queue/${job.id}`, { shipping }); return [status, (await director.get('/queue')).jobs[0]]; };
   const free = (await ship(''))[1];
   for (const [typed, amount] of [['25,000,000', 25e6], ['25m', 25e6], ['1.5 B', 1.5e9], ['750k ISK', 750e3], ['12', 12], [' ', 0]]) {

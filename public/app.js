@@ -1439,9 +1439,8 @@ const refreshMenu = () => api('/me').then((m) => { setClock(m); drawTimers(); })
 const QUEUE_SWITCHES = {
   optimal: { saved: 'queue-make-all', label: 'Optimal Profit', help: 'Builds, reacts or buys each part so the whole build costs the least, as if you had every blueprint and skill and nothing in your hangars. Without it, only parts whose blueprint you have are made.' },
   buyReactions: { saved: 'queue-buy-reactions', label: 'Force Buy Reactions', help: 'Buys everything that comes from a reaction, and finds the cheapest way to build the rest' },
-  stock: { saved: 'queue-use-hangar', label: 'Use Items Already In Hangar', help: 'Uses what you have toward the build, so it isn’t on the list to buy. It still counts as a cost, at its market price.', on: true },
 };
-const queueView = Object.fromEntries(Object.entries(QUEUE_SWITCHES).map(([key, { saved, on = false }]) => [key, (localStorage.getItem(saved) ?? (on ? '1' : '0')) === '1']));
+const queueView = Object.fromEntries(Object.entries(QUEUE_SWITCHES).map(([key, { saved }]) => [key, localStorage.getItem(saved) === '1']));
 const queueSwitch = (key) => {
   const { saved, label, help } = QUEUE_SWITCHES[key];
   return h('label', { class: 'check', title: help }, h('input', { type: 'checkbox', checked: queueView[key], onchange: (e) => {
@@ -1476,10 +1475,10 @@ const elsewhereCell = ({ elsewhere }, places) => h('td', {}, !elsewhere.length ?
   : withCard(h('span', { class: 'more-places', tabIndex: 0, 'aria-describedby': 'hover-card' }, whole.format(elsewhere.reduce((sum, e) => sum + e.units, 0))),
     () => h('table', {}, h('tbody', {}, elsewhere.map((e) => h('tr', {}, h('td', {}, places[e.location] ?? 'In space or an unknown place'), h('td', {}, whole.format(e.units))))))));
 
-/** at: the place that was checked, if it wasn't everywhere. reactAt: where the reactions are run, if that is another one. atJita: what counts at the Jita price */
-const buyTable = (items, at, reactAt, places, atJita) => h('div', { class: 'scroll' }, h('table', {}, headRow('Material', 'Needed', ...(at ? ['There', 'Elsewhere'] : ['You have']), 'To buy', 'Volume to buy', 'Each', 'Total'),
+/** at: the place that was checked, if it wasn't everywhere. reactAt: where the reactions are run, if that is another one. own: whether the job uses what they have. atJita: what counts at the Jita price */
+const buyTable = (items, at, reactAt, own, places, atJita) => h('div', { class: 'scroll' }, h('table', {}, headRow('Material', 'Needed', ...(!own ? [] : at ? ['There', 'Elsewhere'] : ['You have']), 'To buy', 'Volume to buy', 'Each', 'Total'),
   h('tbody', {}, items.map((b) => h('tr', {}, h('td', {}, itemCell(b, [b.forInvention && 'For inventing', b.toReact > 0 && `${b.toReact < b.buy ? `${whole.format(b.toReact)} of what to buy` : 'What to buy'} goes to ${reactAt}`, atJita.has(b.typeId) && AT_JITA].filter(Boolean).join(' · '))), h('td', {}, whole.format(b.needed)),
-    h('td', { class: !b.buy && 'good' }, whole.format(b.held)), at && elsewhereCell(b, places), h('td', {}, b.buy ? h('strong', {}, whole.format(b.buy)) : h('span', { class: 'good' }, 'Have it all')), volumeCell(b),
+    own && h('td', { class: !b.buy && 'good' }, whole.format(b.held)), own && at && elsewhereCell(b, places), h('td', {}, b.buy ? h('strong', {}, whole.format(b.buy)) : h('span', { class: 'good' }, 'Have it all')), volumeCell(b),
     h('td', {}, isk(b.each)), h('td', {}, isk(b.total)))))));
 
 /** Says how to get a blueprint someone doesn't have, one line per thing to do. */
@@ -1599,7 +1598,7 @@ function queuePanel(job, change, places, place, atJita) {
   step(toBuy.length ? 'Buy what you’re missing' : 'Gather the materials', ['buy'], tick('buy', 'Buy what you’re missing'),
     h('div', { class: 'step-line' }, h('p', { class: !toBuy.length && 'good' }, toBuy.length ? [`${plural(toBuy.length, 'material')} for ${isk(toBuy.reduce((sum, b) => sum + (b.total ?? 0), 0))} ISK, `, volumeToBuy(toBuy), ' to ship.'] : at ? `Everything this takes is at ${at}${job.apart ? ` and ${job.reactLocation}` : ''}.` : 'You have everything this takes.'),
       toBuy.length > 0 && copyButton('shopping list', multibuy(toBuy), 'Copy for Multibuy')),
-    fold(`queue-buy/${job.id}`, h('span', {}, `All materials (${job.buying.length})`), `${isk(job.buying.reduce((sum, b) => sum + (b.each ?? 0) * b.needed, 0))} with what you have`, buyTable(job.buying, at, job.apart && job.reactLocation, places, atJita)));
+    fold(`queue-buy/${job.id}`, h('span', {}, `All materials (${job.buying.length})`), `${isk(job.buying.reduce((sum, b) => sum + (b.each ?? 0) * b.needed, 0))}${job.useStock ? ' with what you have' : ''}`, buyTable(job.buying, at, job.apart && job.reactLocation, job.useStock, places, atJita)));
   const away = job.finished ? 0 : toBuy.filter((b) => b.elsewhere.length).length;
   /** The step to move things between where the reactions are run and where it is built */
   const transport = (to) => {
@@ -1670,7 +1669,9 @@ function queuePanel(job, change, places, place, atJita) {
       b.kind !== 'reaction' && (job.reactLocation !== null || job.parts.some((p) => p.kind === 'reaction')) && h('label', { class: 'check build-at' }, 'React at', h('input', { type: 'text', list: 'build-places', value: job.reactLocation ?? '', 'data-saved': job.reactLocation ?? '', placeholder: 'Where it is built', maxLength: 200, autocomplete: 'off', 'aria-label': `Where to run the reactions for ${job.name}`,
         onchange: (e) => change(job.id, { reactLocation: e.target.value }) })),
       h('label', { class: 'check', title: 'For the whole job, however many runs. You can type 25,000,000 or 25m' }, 'Shipping cost', h('input', { type: 'text', class: 'shipping-cost', value: shipping, 'data-saved': shipping, placeholder: '0', maxLength: 30, autocomplete: 'off', 'aria-label': `Shipping cost of ${job.name} in ISK`,
-        onchange: (e) => change(job.id, { shipping: e.target.value }) }), 'ISK')),
+        onchange: (e) => change(job.id, { shipping: e.target.value }) }), 'ISK'),
+      h('label', { class: 'check', title: 'Uses what you have toward this build, so it isn’t on the list to buy. It still counts as a cost, at its market price. Without it, everything is bought, and what you bought or made for this build is kept from the others.' },
+        h('input', { type: 'checkbox', checked: job.useStock, 'aria-label': `Use items already in hangar for ${job.name}`, onchange: (e) => change(job.id, { useStock: e.target.checked }) }), 'Use Items Already In Hangar')),
     h('p', { class: 'quiet small' }, feesFor(job)),
     lackingPrints(job),
     !job.placeKnown && !job.finished && h('p', { class: 'caution' }, `You have nothing at “${at}” right now, so everything is on the list to buy. If you do, check the name.`),
@@ -1694,7 +1695,7 @@ function queuePanel(job, change, places, place, atJita) {
 
 async function showQueue(place) {
   // The same for changes, so the server compares the plan someone is looking at
-  const view = `owner=${owner}&${placesAsked()}&stock=${queueView.stock ? 1 : 0}${queueView.buyReactions ? '&reactions=buy' : ''}${queueView.optimal ? '&optimal=1' : ''}`;
+  const view = `owner=${owner}&${placesAsked()}${queueView.buyReactions ? '&reactions=buy' : ''}${queueView.optimal ? '&optimal=1' : ''}`;
   const data = await forThisPage(api(`/queue?${view}`));
   const { jobs, shopping, facilities, places: built } = data, atJita = new Set(data.borrowed);
   const { station, from, place: market, unread } = pickedPlaces();
@@ -1731,7 +1732,7 @@ async function showQueue(place) {
       jobs.map((job) => queuePanel(job, change, built, market, atJita)),
       h('datalist', { id: 'build-places' }, Object.values(built).sort((a, b) => a.localeCompare(b)).map((name) => h('option', { value: name }))),
       h('p', { class: 'quiet small' }, 'The copied shopping lists can be pasted into Multibuy in the game. Making a part counts whole runs, so what is left over from the last one is part of its cost. “Making costs” is what making a part adds to this job, so it is less when something it takes is made anyway. With “Optimal Profit” on, parts are compared as if you had every blueprint and nothing in your hangars. Without it, parts whose blueprint you don’t have are bought, unless you choose to make them.'),
-      h('p', { class: 'quiet small' }, 'Materials only count when they are at the place a job is built, or anywhere if you leave that empty, together with what your running jobs there will make. Job fees are for the system of that place. The structure, rigs and facility tax come from your settings, and so does the system for reactions that make parts, or for jobs without a place. Jobs whose materials you ticked as bought get them first, and then jobs higher in the queue. The volume to ship is only for what is still to buy, with ships packaged. The shipping cost you fill in is for the whole job, and is part of its cost, profit and margin. What you have still counts as a cost, at the same price as what you buy. Times leave out skills, structures and rigs, which make jobs faster.'),
+      h('p', { class: 'quiet small' }, 'Materials only count when they are at the place a job is built, or anywhere if you leave that empty, together with what your running jobs there will make. Job fees are for the system of that place. The structure, rigs and facility tax come from your settings, and so does the system for reactions that make parts, or for jobs without a place. Jobs whose materials you ticked as bought get them first, and then jobs higher in the queue. A job with “Use Items Already In Hangar” off uses none of them, and what you bought or made for it is kept from the others. The volume to ship is only for what is still to buy, with ships packaged. The shipping cost you fill in is for the whole job, and is part of its cost, profit and margin. What you have still counts as a cost, at the same price as what you buy. Times leave out skills, structures and rigs, which make jobs faster.'),
       h('p', { class: 'quiet small' }, `${materialsNote(data, from)} Sold per day is for all of ${station.region}.`),
       feesNote(data, station.short, data.standingsKnown), assumptions(facilities, 'In your settings: building in', pricesFrom({ station, from }))]);
   if (before) restorePlace(before);

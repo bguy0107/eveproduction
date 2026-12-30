@@ -604,11 +604,9 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     // The plan itself decides which parts to make.
     const calculatorIn = (systems) => calculatorWith({ buildComponents: false, includeInvention: true, ...systems });
     const stock = createStock();
-    if (req.query.stock !== '0') {
-      for (const a of holdings.assets) stock.add(a.type_id, a.location, a.quantity);
-      // What is being made right now will be there in time.
-      for (const j of jobRows(db, data, ownersFor(req), Date.now())) if (j.units) stock.add(j.typeId, j.locationId, j.units);
-    }
+    for (const a of holdings.assets) stock.add(a.type_id, a.location, a.quantity);
+    // What is being made right now will be there in time.
+    for (const j of jobRows(db, data, ownersFor(req), Date.now())) if (j.units) stock.add(j.typeId, j.locationId, j.units);
     const queue = queuedJobs(db, req.user.id);
     const { places, blueprints } = buildPlaces(req, data);
     const planned = planQueue(data, calculatorIn, queue, { stock, places, buyReactions: req.query.reactions === 'buy', optimal: req.query.optimal === '1', usable: holdings.blueprints, everything: blueprints });
@@ -645,7 +643,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     const what = req.body ?? {}, { places } = buildPlaces(req, staticData());
     const change = (id, asked) => changeQueue(() => changeJob(db, req.user.id, id, places, asked));
     // More to buy than when someone ticked that step would stay off the shopping list, so the tick comes off.
-    const matters = ['runs', 'part', 'location', 'reactLocation'].some((key) => what[key] !== undefined) && queuedJobs(db, req.user.id).some((j) => j.done.includes('buy'));
+    const matters = ['runs', 'part', 'location', 'reactLocation', 'useStock'].some((key) => what[key] !== undefined) && queuedJobs(db, req.user.id).some((j) => j.done.includes('buy'));
     const asked = matters && context(req), bases = matters && placesFor(req, asked);
     const before = matters && planFor(req, asked, bases).planned;
     change(Number(req.params.id), what);

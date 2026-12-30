@@ -331,7 +331,7 @@ Everyone has a queue of their own. A blueprint you add is a job.
   more to buy because of it, the tick for buying comes off, so it is on the shopping list again. The boxes at the top and new prices don't take ticks off. Once the last one is ticked, the job no longer needs any materials.
 - **Final Materials Check** is in the last step of a job. It folds out to a list of what that step takes, with how much is at **Build at** and in whose hangar: a
   character's, or which of a corporation's seven, and the container it is in. The line itself counts how many of the materials are there in full, like 5/8. It only
-  counts what lies there now, whether or not **Use Items Already In Hangar** is on, for the owner picked at the top. Things in a ship, assembled ships and what
+  counts what lies there now, whether or not **Use Items Already In Hangar** is on for the job, for the owner picked at the top. Things in a ship, assembled ships and what
   isn't in a corporation hangar are listed but don't count, because a job can't use them like that. It warns when another step or job needs the same materials
   and there isn't enough for all, and when they aren't together in one hangar or container, which a job in EVE needs.
 - **Materials** on the line of each reaction and component says how many of its materials are there in full, like 2/3, which are missing, and when something else
@@ -345,7 +345,16 @@ Everyone has a queue of their own. A blueprint you add is a job.
   blueprint originals cost isn't counted. The chance of inventing still goes by real skills. With it off, only parts whose blueprint you have are made.
 - **Force Buy Reactions** buys everything that comes from a reaction, and finds the cheapest way to do the rest. It works with **Optimal Profit** on or off. A reaction
   you queued yourself is still run.
-- **Use Items Already In Hangar** uses what you have toward the build, so it isn't on the list to buy. It still counts as a cost, at its market price.
+- **Use Items Already In Hangar** is a check box on each job, on for a new one. It uses what you have toward the build, so it isn't on the list to buy. It still counts as a
+  cost, at its market price. With it off, the job takes nothing from your hangars and everything it needs is on the list to buy.
+- **How jobs share what is in your hangars:** an item is never counted for two jobs.
+  1. First come jobs whose step to buy materials is ticked, because those were bought for them, from the top of the queue down. For a job with the check box off, what you
+     bought or made for it is set aside in the same way, as far as its unticked steps still take it, so no other job counts on it.
+  2. Then the other jobs with the check box on, from the top of the queue down. What the first one takes, the next can't, so that is on the next one's list to buy.
+  3. A finished job takes nothing.
+
+  The checks of each step are different: they show what lies in the hangars right now, also for a job with the check box off, because what you buy for it ends up there. They warn
+  when another job takes the same items and there isn't enough for both.
 - **Parts whose blueprint you don't have** are bought when **Optimal Profit** is off. The page says how much making them would save, and marks in yellow what they need. Copies count when they have enough runs together and
   aren't queued themselves. This doesn't depend on "Build components when it's cheaper" in Settings, which is for the other pages.
 - **What the cost is made of** has separate lines for copying the Tech I blueprint, for invention (datacores, decryptor and job fee) and for copies from public

@@ -16,7 +16,7 @@ const near = (a, b) => assert.ok(Math.abs(a - b) < Math.max(1e-6 * Math.abs(b), 
 let item = 1;
 const print = (type_id, runs = -1, me = 0) => ({ item_id: item++, type_id, runs, me, te: 0, quantity: 1, location: HERE });
 const job = (blueprint, more = {}) => ({ id: item++, blueprint_id: blueprint.type_id ?? blueprint, item_id: blueprint.item_id ?? null, me: blueprint.me ?? null, te: 0,
-  copy_runs: blueprint.runs > 0 ? blueprint.runs : null, runs: 1, choices: {}, done: [], location: null, shipping: 0, ...more });
+  copy_runs: blueprint.runs > 0 ? blueprint.runs : null, runs: 1, choices: {}, done: [], location: null, shipping: 0, use_stock: 1, ...more });
 const HERE = 60000001, THERE = 60000002;
 /** Puts units at HERE, or at the places given as { place: units } */
 const stocked = (stock) => { const s = createStock(); for (const [id, n] of stock) for (const [place, units] of typeof n === 'number' ? [[HERE, n]] : Object.entries(n)) s.add(id, Number(place), units); return s; };
@@ -395,4 +395,23 @@ test('reactions are run at a place of their own, and what they make is moved', (
   const shared = (more) => { const [j] = jobsOf({ done: ['buy'], ...more }), step = j.makes[0]; return stepChecks(data, [j], lay(step, TAMA)).get(step).materials.find((m) => m.typeId === MEXALLON).shared; };
   assert.deepEqual(shared({ location: 'Tama - Refinery' }), [{ name: null, units: 4900 }]);
   assert.deepEqual(shared({}), []);
+});
+
+test('a job can leave what is in the hangars to the others, and keep what is its own', () => {
+  const rifter = print(RIFTER_BP), wolf = print(WOLF_BP, -1, 2), plate = print(PLATE_BP), all = [rifter, wolf, plate];
+  const held = (jobs, stock) => plan(jobs, all, { stock: new Map(stock) }).map((j) => { const b = j.buying.find((x) => x.typeId === PYERITE); return [b.held, b.buy]; });
+  const off = (more) => job(rifter, { use_stock: 0, ...more }), on = () => job(rifter);
+  // A Rifter takes 6000. One that uses nothing leaves it all, wherever it is in the queue
+  assert.deepEqual(held([off(), on()], [[PYERITE, 8000]]), [[0, 6000], [6000, 0]]);
+  // Once bought, that is no longer for the others, also those before it
+  assert.deepEqual(held([on(), off({ done: ['buy'] })], [[PYERITE, 8000]]), [[2000, 4000], [0, 6000]]);
+  assert.deepEqual(held([on(), off({ done: ['buy', 'build'] })], [[PYERITE, 8000]]), [[6000, 0], [0, 6000]]);
+  // Only at the place it is built
+  assert.deepEqual(held([on(), off({ done: ['buy'], location: 'There Station' })], [[PYERITE, { [HERE]: 6000, [THERE]: 6000 }]])[0], [6000, 0]);
+  // A part that was made for it is its own too, before and after the rest is bought
+  const plates = (done, use_stock = 0) => plan([job(wolf), job(wolf, { use_stock, choices: { [PLATE]: 'build' }, done })], all, { stock: new Map([[PLATE, 60]]) })[0];
+  const first = (p) => p.buying.find((b) => b.typeId === PLATE)?.held ?? p.makes.find((m) => m.typeId === PLATE).held;
+  assert.equal(first(plates([])), 59);
+  assert.equal(first(plates([`make/${PLATE}`])), 1);
+  assert.equal(first(plates([`make/${PLATE}`, 'buy'])), 1);
 });
