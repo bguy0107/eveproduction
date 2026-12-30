@@ -1338,20 +1338,36 @@ test('market orders are compared with the others at the same station', async (t)
   const { rows, problems } = await director.get('/orders');
   const byId = Object.fromEntries(rows.map((r) => [r.id, r]));
   // 31: the corporation's own lower price, and a lower one at another station, don't count. 34 is in both lists.
-  // 31 and 35 are for the same item, and 35 is the lowest sell, so 31 is left out.
-  assert.deepEqual(states(rows), { 32: 'beaten', 33: 'beaten', 34: 'tied', 35: 'best' });
-  assert.deepEqual(byId[35].also, { orders: 1, isk: 7 * 695_000 });
+  // 35 is someone else's order for the corporation, so it isn't listed.
+  assert.deepEqual(states(rows), { 31: 'best', 32: 'beaten', 33: 'beaten', 34: 'tied' });
   assert.deepEqual([byId[32].rival, byId[32].ahead, byId[32].unitsAhead], [4.2, 2, 14]); // not the one with a large minimum
   assert.deepEqual([byId[33].rival, byId[33].ahead], [4.9, 1]);
-  assert.deepEqual([byId[33].locationId, byId[35].locationId], [STRUCTURE, STATION]);
+  assert.deepEqual([byId[33].locationId, byId[31].locationId], [STRUCTURE, STATION]);
   assert.deepEqual([byId[34].owner, byId[34].issuer], [`corp:${HOME}`, 'Director']);
   assert.deepEqual(problems, { logins: [], waiting: [], errors: [], reading: [] });
   assert.deepEqual([Boolean(byId[32].smallFront), Boolean(byId[33].smallFront)], [true, false]);
   assert.equal((await director.get('/me')).beatenOrders, 1); // 32 is behind a small order
-  const own = (await director.get('/orders?owner=char:1')).rows;
-  assert.deepEqual(own.map((r) => r.id).sort(), [31, 32, 33, 34]);
-  const rifter = own.find((r) => r.id === 31);
+  const rifter = byId[31];
   assert.deepEqual([rifter.price, rifter.left, rifter.rival, rifter.location], [695_000, 7, 698_000, 'Jita 4-4']); // fresher than the own list
+});
+
+test('Market Orders and its count in the menu follow the character someone trades with', async (t) => {
+  const { browser } = await startApp(t);
+  const pilot = browser();
+  await pilot.signIn('1-corp');
+  await pilot.signIn('2-old'); // the same person's second character
+  const as = async (id, path) => (await pilot.send(`/api${path}`, { headers: { 'X-Character': String(id) } })).json();
+  const first = await as(1, '/orders'), second = await as(2, '/orders');
+  assert.deepEqual([first, second].map((o) => o.rows.map((r) => r.id).sort()), [[31, 32, 33, 34], [35]]);
+  assert.deepEqual([first, second].map((o) => o.counts.map((c) => [c.name, c.open])), [[['Director', 4]], [['Member', 1]]]);
+  assert.deepEqual([first, second].map((o) => o.problems.logins.map((l) => l.name)), [[], ['Member']]);
+  const menus = [await as(1, '/me'), await as(2, '/me')];
+  assert.deepEqual(menus.map((m) => m.beatenOrders), [1, 0]);
+  assert.notEqual(menus[0].ordersVersion, menus[1].ordersVersion);
+  assert.deepEqual(['marginsVersion', 'dashboardVersion'].map((v) => menus[0][v] === menus[1][v]), [true, true]); // these cover all their orders
+  // Without a pick, their default counts
+  await pilot.send('/api/settings', { method: 'PUT', body: JSON.stringify({ tradeCharacter: '2' }) });
+  assert.deepEqual((await pilot.get('/orders')).rows.map((r) => r.id), [35]);
 });
 
 test('corporation orders are only for directors and people they approve', async (t) => {
@@ -1359,10 +1375,9 @@ test('corporation orders are only for directors and people they approve', async 
   const director = browser(), member = browser();
   await director.signIn('1-corp');
   await member.signIn('2-basic');
-  assert.equal((await member.send(`/api/orders?owner=corp:${HOME}`)).status, 403);
   assert.deepEqual((await member.get('/orders')).rows, []);
   await director.send(`/api/corporations/${HOME}/viewers/2`, { method: 'PUT', body: '{"approved":true}' });
-  assert.deepEqual((await member.get('/orders')).rows.map((r) => r.id), [34, 35]);
+  assert.deepEqual((await member.get('/orders')).rows.map((r) => r.id), [35]); // the one they placed
 });
 
 test('a structure that refuses is not compared, and old logins are asked to sign in again', async (t) => {
@@ -1381,7 +1396,7 @@ test('a structure that refuses is not compared, and old logins are asked to sign
   assert.equal(await version(), known);
   delete PEOPLE[1].noDocking;
   db.exec('UPDATE market_books SET read_at = 1, due_at = 1');
-  assert.equal(states((await pilot.get('/orders')).rows)[35], 'pending'); // too old to say anything
+  assert.equal(states((await pilot.get('/orders')).rows)[31], 'pending'); // too old to say anything
   await orders.sync();
   assert.equal(states((await pilot.get('/orders')).rows)[33], 'beaten');
   assert.notEqual(await version(), known);
@@ -1397,7 +1412,7 @@ test('an order that left the market leaves the page while EVE still lists it', a
   await pilot.signIn('1-corp');
   assert.ok((await pilot.get('/orders')).rows.some((r) => r.id === 32));
   db.exec("UPDATE market_books SET orders = '[]' WHERE type_id = 34 AND location_id = 60003760");
-  assert.deepEqual((await pilot.get('/orders')).rows.map((r) => r.id).sort(), [33, 34, 35]);
+  assert.deepEqual((await pilot.get('/orders')).rows.map((r) => r.id).sort(), [31, 33, 34]);
   assert.equal((await pilot.get('/me')).beatenOrders, 1);
 });
 

@@ -219,7 +219,6 @@ form.panel .fields { margin-top: 1rem; }
 .back { display: inline-block; margin-bottom: 1rem; text-decoration: none; }
 .back:not(.button):hover { text-decoration: underline; }
 .page-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .25rem 1rem; }
-.limits { display: flex; flex-wrap: wrap; gap: .25rem 1.5rem; }
 .station { display: flex; align-items: center; gap: .6rem; margin-right: auto; }
 .stations { display: flex; flex-wrap: wrap; gap: .4rem 1rem; margin-right: auto; }
 .stations .station { margin-right: 0; }

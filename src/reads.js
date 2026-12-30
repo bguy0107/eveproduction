@@ -66,9 +66,9 @@ const readOf = (db, { table }, owner) => db.prepare(`SELECT * FROM ${table} WHER
 export const readsVersion = (db, kind, owners) => owners.map((o) => `${o}@${readOf(db, kind, o)?.changed_at ?? ''}`).join();
 
 /** What stands in the way of seeing everything: logins from before the app read this, expired ones, and refusals.
- * whose: 'corporation' or 'personal' leaves out what only matters for the other. */
-export function readProblems(db, kind, accounts, userId, whose = 'all') {
-  const characters = accounts.userCharacters(userId);
+ * whose: 'corporation' or 'personal' leaves out what only matters for the other. characterId: leaves out their other characters */
+export function readProblems(db, kind, accounts, userId, whose = 'all', characterId = null) {
+  const characters = accounts.userCharacters(userId).filter((c) => characterId === null || c.id === characterId);
   const corporations = whose === 'personal' ? [] : accounts.visibleCorporations(userId);
   const own = whose !== 'corporation';
   const directorsOf = (id) => db.prepare('SELECT * FROM characters WHERE corporation_id = ? AND is_director = 1').all(id);

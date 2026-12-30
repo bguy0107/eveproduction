@@ -268,14 +268,17 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
   api.get('/me', (req, res) => {
     const corporations = accounts.visibleCorporations(req.user.id);
     const visible = visibleOwners(req.user.id);
-    const compared = comparedOrders(db, visible, visible, Date.now());
+    const compared = comparedOrders(db, visible, Date.now());
+    // Market Orders and its count in the menu are about the character someone trades with.
+    const trader = tradingCharacter(req);
+    const traded = comparedOrders(db, visible, Date.now(), trader.id);
     // Not every change in a market matters, only those in how these orders compare.
-    const ordersVersion = sha256(JSON.stringify(compared.map((o) => [o.id, o.state, o.price, o.left, o.rival, o.ahead, o.smallFront, o.also])));
+    const versionOf = (list) => sha256(JSON.stringify(list.map((o) => [o.id, o.state, o.price, o.left, o.rival, o.ahead, o.smallFront, o.also])));
     const { characterFees: fromCharacter, salesTax, brokerFee, skillLevels = null, sellStation, materialsStation } = pricingOf(req, null);
     res.json({
       now: Date.now(),
       // What counts on every page. The characters below say what theirs come from.
-      fees: { characterId: tradingCharacter(req)?.id ?? null, defaultCharacter: defaultCharacter(req), fromCharacter, salesTax, brokerFee, skillsVersion: sha256(JSON.stringify(skillLevels)) },
+      fees: { characterId: trader.id, defaultCharacter: defaultCharacter(req), fromCharacter, salesTax, brokerFee, skillsVersion: sha256(JSON.stringify(skillLevels)) },
       pagesVersion,
       demo: config.demo,
       sampleMarket: getMeta(db, 'sample_market') === '1',
@@ -298,10 +301,10 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
       contractsIn: schedule.msUntil(CONTRACT_JOB),
       contractsVersion: readsVersion(db, CONTRACTS, visibleOwners(req.user.id)),
       // Not those behind a small order, which have a caution sign: that one may sell out by itself.
-      beatenOrders: compared.filter((o) => o.state === 'beaten' && !o.smallFront).length,
+      beatenOrders: traded.filter((o) => o.state === 'beaten' && !o.smallFront).length,
       ordersIn: schedule.msUntil(ORDER_JOB),
       // The page also shows when each item is checked next.
-      ordersVersion: sha256(JSON.stringify([ordersVersion, compared.map((o) => o.nextAt), orderCounts(db, accounts.userCharacters(req.user.id), visible, Date.now())])),
+      ordersVersion: sha256(JSON.stringify([versionOf(traded), traded.map((o) => o.nextAt), orderCounts(db, [trader], visible, Date.now())])),
       marginsVersion: [getMeta(db, 'prices_at'), ...STATIONS.map((s) => [...itemsOrdered(compared, s.id)].sort((a, b) => a - b))].join('/'),
       planetsIn: schedule.msUntil(PLANET_JOB),
       extractorWaits: extractorWaits(db, getStaticData()?.types ?? new Map(), characterOwners(req.user.id), Date.now()),
@@ -309,7 +312,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
       walletsIn: schedule.msUntil(WALLET_JOB),
       // The graphs move on every hour, also when nothing else changed.
       dashboardVersion: [getMeta(db, 'prices_at'), ...accounts.userCharacters(req.user.id).map((c) => c.synced_at), ...corporations.map((c) => c.synced_at),
-        ordersVersion, readsVersion(db, WALLETS, visible), readsVersion(db, JOBS, visible), db.prepare('SELECT max(rowid) AS n FROM wallet_transactions').get().n, Math.floor(Date.now() / HOUR)].join('/'),
+        versionOf(compared), readsVersion(db, WALLETS, visible), readsVersion(db, JOBS, visible), db.prepare('SELECT max(rowid) AS n FROM wallet_transactions').get().n, Math.floor(Date.now() / HOUR)].join('/'),
       structuresToShip: hangarCounts(db, corporationOwners(req.user.id)).get(settingsOf(req.user, null).shipHangar) ?? 0,
       loads: progress.current(),
       ready: Boolean(getStaticData()?.types.size && getMeta(db, 'prices_at') && getMeta(db, 'industry_at')),
@@ -443,7 +446,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     // The calculator goes on with Jita's prices and fees, because that is where materials are bought.
     const { station, prices, ...fees } = tradingAt(req, data, settings);
     const visible = visibleOwners(req.user.id);
-    const ordered = itemsOrdered(comparedOrders(db, visible, visible, Date.now()), station.id);
+    const ordered = itemsOrdered(comparedOrders(db, visible, Date.now()), station.id);
     const send = (span, traded) => sendPacked(req, res, {
       ...span, station: station.id, ...fees, rows: marginRows(data, prices, traded, fees, calculator, ordered),
     });
@@ -482,10 +485,12 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     if (req.query.opened && !config.demo) {
       await atMost(OPENING_PATIENCE_MS, orders.opened(req.user.id).catch((err) => console.error(`Comparing market orders failed: ${err.message}`)));
     }
+    const trader = tradingCharacter(req), visible = visibleOwners(req.user.id);
     res.json({
-      rows: orderRows(db, staticData(), ownersFor(req), visibleOwners(req.user.id), Date.now()),
-      counts: orderCounts(db, accounts.userCharacters(req.user.id), visibleOwners(req.user.id), Date.now()),
-      problems: config.demo ? null : readProblems(db, ORDERS, accounts, req.user.id),
+      rows: orderRows(db, staticData(), visible, Date.now(), trader.id),
+      counts: orderCounts(db, [trader], visible, Date.now()),
+      // EVE lists what a character placed for a corporation among its own orders too.
+      problems: config.demo ? null : readProblems(db, ORDERS, accounts, req.user.id, 'personal', trader.id),
     });
   });
 

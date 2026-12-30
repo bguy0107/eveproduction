@@ -351,10 +351,17 @@ export function openOrders(db, owners, visible, now) {
   }).filter((o) => o.expiresAt > now && o.state !== 'gone'); // EVE can go on listing those for 20 minutes
 }
 
-/** The same, without the ones that another of these orders already covers. state can also be opened: waiting for prices from after someone opened its market */
-export function comparedOrders(db, owners, visible, now) {
+/** Whether a character placed an order, for itself or for a corporation. */
+const placedBy = (characterId) => (o) => o.owner === `char:${characterId}` || o.issuerId === characterId;
+
+/**
+ * The same for every owner someone can see, or only the orders that one character placed, without the ones that another of these orders
+ * already covers. state can also be opened: waiting for prices from after someone opened its market
+ */
+export function comparedOrders(db, visible, now, characterId = null) {
   const opened = new Set(db.prepare('SELECT order_id FROM opened_orders').all().map((r) => r.order_id));
-  return leaveOutCovered(openOrders(db, owners, visible, now))
+  const orders = openOrders(db, visible, visible, now);
+  return leaveOutCovered(characterId === null ? orders : orders.filter(placedBy(characterId)))
     .map((o) => opened.has(o.id) && o.state !== 'hidden' ? { ...o, state: 'opened', smallFront: null } : o);
 }
 
@@ -364,18 +371,18 @@ export function comparedOrders(db, owners, visible, now) {
  */
 export function orderCounts(db, characters, visible, now) {
   const orders = openOrders(db, visible, visible, now);
-  return characters.map((c) => ({ id: c.id, name: c.name, open: orders.filter((o) => o.owner === `char:${c.id}` || o.issuerId === c.id).length,
+  return characters.map((c) => ({ id: c.id, name: c.name, open: orders.filter(placedBy(c.id)).length,
     limit: c.order_limit, needsLogin: c.order_limit === null && !(c.refresh_token && c.scopes.split(' ').includes(SKILLS_SCOPE)) }));
 }
 
 /** The items these orders buy or sell at one station. */
 export const itemsOrdered = (orders, stationId) => new Set(orders.filter((o) => o.locationId === stationId).map((o) => o.typeId));
 
-/** What the page lists, with names. */
-export function orderRows(db, { types, systems }, owners, visible, now) {
+/** What the page lists for one character, with names. */
+export function orderRows(db, { types, systems }, visible, now, characterId) {
   const placeName = db.prepare('SELECT name FROM locations WHERE id = ?');
   const personName = db.prepare('SELECT name FROM character_names WHERE id = ?');
-  return comparedOrders(db, owners, visible, now).map(({ locationId, issuerId, ...o }) => {
+  return comparedOrders(db, visible, now, characterId).map(({ locationId, issuerId, ...o }) => {
     const type = types.get(o.typeId);
     return { ...o, locationId, name: type?.name ?? `Type ${o.typeId}`, group: type?.group ?? null, hasPage: isListed(type), blueprint: type?.categoryId === 9,
       location: placeName.get(locationId)?.name ?? systems.get(locationId)?.name ?? null, issuer: issuerId && (personName.get(issuerId)?.name ?? null) };

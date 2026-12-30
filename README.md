@@ -19,9 +19,9 @@ each item costs to build, and compares that with current Jita 4-4 prices.
 - **Margin Finder**: every item with a buy and a sell order at the trade hub you pick (Jita 4-4, Amarr, Dodixie, Rens or Hek) that sells at least once a day, highest margin first, after
   broker fees and sales tax. It starts with margins from 30% to 100%, items that sold 10 or more a day over the last 7 days,
   and a profit of at least 10 million ISK per day. You can change all of these.
-- **Market Orders**: the open buy and sell orders of your characters and corporation, and whether each is the lowest sell or the
+- **Market Orders**: the open buy and sell orders of the character you trade with, and whether each is the lowest sell or the
   highest buy order at its station. The page starts on Jita 4-4, and
-  you can pick Amarr, Dodixie, Rens, Hek, any other station where you have orders, or all of them. The menu shows how many are undercut or outbid at any station,
+  you can pick Amarr, Dodixie, Rens, Hek, any other station where you have orders, or all of them. The menu shows how many of that character's are undercut or outbid at any station,
   without those that have a yellow sign.
 - **Market Research**: a search bar for every item in the game, whether you own it or not. It shows how many you have, what those are worth, and how the price
   moved over 7, 30 and 90 days, in Jita or at another trade hub you pick. A match opens its details in a new tab. Blueprints open the page of what they make.
@@ -432,6 +432,8 @@ can see corporation contracts who can see its assets.
 
 Each order is compared with everyone else's orders for the same item at the same station.
 
+- **Only one character's orders** are listed: the one picked under [**Trading as**](#trading-fees), with those it placed for a corporation.
+  The totals and the number in the menu are about that character too. Orders that others placed for the corporation aren't listed.
 - **Your own orders** don't compete with each other. That covers every character and corporation you can see in the app.
 - **Several orders for one item** at the same station: only your lowest sell order is listed, and only your highest buy order, whether
   or not someone else beats it. It says how many more there are. Once that one has the best price at the station, the item leaves the
@@ -452,15 +454,15 @@ Each order is compared with everyone else's orders for the same item at the same
   sooner, if EVE already has newer prices.
 - **Modified** is the time since you placed the order or last changed its price. Sales don't count as a change. Point at it for the
   date and for when the order expires.
-- **Orders open** are shown for each of your characters, out of how many their Trade, Retail, Wholesale and Tycoon skills allow. Orders
-  at all stations count, also those a character placed for a corporation. Skills are read once an hour.
+- **Orders open** are shown out of how many the character's Trade, Retail, Wholesale and Tycoon skills allow. Orders
+  at all stations count, also those it placed for a corporation. Skills are read once an hour.
 - **Next refresh** counts down to the item's next check. It says "now" when the check is due, and the app starts those once a minute.
 - **The station** is picked at the top of the page. The five trade hubs are always in the list, and other stations while you have orders there. With "All stations", each order says where it is.
 - **Your own orders:** EVE updates that list every 20 minutes, so a new order can take that long to show. One that sold out or was
   cancelled leaves the page at the item's next check, or when EVE drops it from the list.
 
 EVE shows a corporation's orders to characters with the Accountant, Trader or Director role, and the app asks with a director's
-login. The same people can see them who can see the corporation's assets.
+login. The page only lists the ones that the character you trade with placed.
 
 ## Open the market in game
 

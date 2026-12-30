@@ -548,8 +548,8 @@ const trader = () => ((localStorage.getItem(TRADER_INSTEAD) || 'none') === me.fe
   || me.characters.find((c) => c.id === me.fees.characterId) || me.characters[0];
 
 /** Lets someone with several characters choose. Profits on the open page may be different for another one, so it is loaded again. */
-const traderSelect = (onchange = show) => me.characters.length > 1 && select('Character you trade with', me.characters.map((c) => [String(c.id), `Trading as: ${c.name}`]),
-  String(trader().id), (v) => { localStorage.setItem(TRADER, v); localStorage.setItem(TRADER_INSTEAD, me.fees.defaultCharacter); onchange(); });
+const traderSelect = () => me.characters.length > 1 && select('Character you trade with', me.characters.map((c) => [String(c.id), `Trading as: ${c.name}`]),
+  String(trader().id), (v) => { localStorage.setItem(TRADER, v); localStorage.setItem(TRADER_INSTEAD, me.fees.defaultCharacter); show(); });
 
 const feeText = (n) => `${Number(n.toFixed(3))}%`;
 const loginLink = (c, text = 'Sign in again') => h('a', { href: `/auth/login${c.corpLogin ? '?corp=1' : ''}` }, text);
@@ -2097,14 +2097,11 @@ const smallFrontSign = (o) => withCard(h('span', { class: 'sign', tabIndex: 0, r
     ...o.smallFront.next.map((left, i) => [`Units in number ${i + 2}`, whole.format(left)]),
   ].map(([label, value]) => h('tr', {}, h('td', {}, label), h('td', {}, value))))));
 
-/** How many orders each character has open out of how many they can have, at all stations. Only the chosen one, if there is one. */
-function orderLimits(counts) {
-  const chosen = counts.filter((c) => owner === `char:${c.id}`);
-  return h('p', { class: 'total limits' }, (chosen.length ? chosen : counts).map((c) => h('span', {},
-    `${c.name}: `, h('strong', { title: c.limit === null ? null : c.open < c.limit ? `Room for ${whole.format(c.limit - c.open)} more. Orders at all stations count, also those placed for a corporation.` : 'No room for more orders.' },
-      c.limit === null ? whole.format(c.open) : `${whole.format(c.open)} of ${whole.format(c.limit)}`), ' orders open',
-    c.needsLogin && [' (', h('a', { href: `/auth/login${me.characters.find((m) => m.id === c.id)?.corpLogin ? '?corp=1' : ''}` }, 'sign in again'), ' to see how many are allowed)'])));
-}
+/** How many orders the character has open out of how many it can have, at all stations. */
+const orderLimit = (c) => h('p', { class: 'total' },
+  `${c.name}: `, h('strong', { title: c.limit === null ? null : c.open < c.limit ? `Room for ${whole.format(c.limit - c.open)} more. Orders at all stations count, also those placed for a corporation.` : 'No room for more orders.' },
+    c.limit === null ? whole.format(c.open) : `${whole.format(c.open)} of ${whole.format(c.limit)}`), ' orders open',
+  c.needsLogin && [' (', loginLink(me.characters.find((m) => m.id === c.id), 'sign in again'), ' to see how many are allowed)']);
 
 /** Asks EVE about all orders at once. It is kept outside the page, so an update meanwhile doesn't take it away. */
 const refreshOrders = (() => {
@@ -2126,7 +2123,7 @@ const refreshOrders = (() => {
 })();
 
 async function showOrders() {
-  const { rows, counts, problems } = await forThisPage(api(`/orders?owner=${owner}${updating ? '' : '&opened=1'}`));
+  const { rows, counts: [count], problems } = await forThisPage(api(`/orders${updating ? '' : '?opened=1'}`));
   const owners = new Map(ownerOptions());
   const compared = (o) => !RARE_ORDER_STATES.includes(o.state);
   const gap = (o) => o.rival === null ? null : Math.abs(o.rival - o.price) / o.price * 100;
@@ -2140,7 +2137,7 @@ async function showOrders() {
   // Every digit counts when prices are this close.
   const exact = (n) => (n >= 1000 && Number.isInteger(n) ? whole : cents).format(n);
   const columns = [
-    { key: 'name', label: 'Item', value: (o) => o.name, cell: (o) => o.hasPage ? itemCell(o, sideName(o))
+    { key: 'name', label: 'Item', value: (o) => o.name, cell: (o) => o.hasPage ? itemCell(o, sideName(o), { whose: 'all' })
       : wishable(h('div', { class: 'item' }, itemPicture(o), h('div', {}, o.name, h('small', {}, sideName(o)))), o) },
     { key: 'game', label: 'In game', text: true, cell: (o) => h('div', { class: 'with-sign' }, h('span', { class: 'sign-place' }, o.smallFront && smallFrontSign(o)),
       marketButton(o.typeId, o.name, 'Open', { class: 'small', 'aria-label': `Open ${o.name} in the in-game market`, onclick: async (e) => {
@@ -2175,9 +2172,9 @@ async function showOrders() {
   const stationOptions = [['', `All stations (${whole.format(usual.length)})`], ...[...stations].sort((a, b) => hubRank(a[0]) - hubRank(b[0]) || a[1].localeCompare(b[1]))
     .map(([id, name]) => [id, `${name} (${whole.format(ordersAt.get(id)?.length ?? 0)})`])];
   const chosen = () => rows.filter((o) => (!orderFilter.station || String(o.locationId) === orderFilter.station) && (!orderFilter.side || o.buy === (orderFilter.side === 'buy')) && (!orderFilter.state || o.state === orderFilter.state) &&
-    `${o.name} ${o.group ?? ''} ${o.location ?? ''} ${o.issuer ?? ''}`.toLowerCase().includes(orderFilter.text.toLowerCase()));
+    `${o.name} ${o.group ?? ''} ${o.location ?? ''}`.toLowerCase().includes(orderFilter.text.toLowerCase()));
   const matches = () => orderFilter.state === 'best' ? chosen() : chosen().filter((o) => !isSettled(o));
-  const grid = table(columns, matches(), orderSort, rows.length ? 'Nothing matches these filters. Orders at other stations show when you pick All stations.' : 'No open market orders.');
+  const grid = table(columns, matches(), orderSort, rows.length ? 'Nothing matches these filters. Orders at other stations show when you pick All stations.' : `${count.name} has no open market orders.`);
   const total = h('p', { class: 'total', role: 'status' });
   const drawTotal = () => {
     const shown = matches(), all = chosen();
@@ -2196,22 +2193,20 @@ async function showOrders() {
   fill(main,
     h('div', { class: 'page-top' }, h('h1', {}, 'Market Orders'),
       h('label', { class: 'station' }, 'Station', select('Station', stationOptions, orderFilter.station, (v) => { orderFilter.station = v; refilter(); })), refreshOrders),
-    h('p', { class: 'quiet' }, 'Your open orders, and whether each one is the lowest sell or the highest buy order at its station.'),
-    orderLimits(counts),
+    h('p', { class: 'quiet' }, `The open orders of ${count.name}, and whether each one is the lowest sell or the highest buy order at its station.`),
+    orderLimit(count),
     problems && readProblems(problems, 'market orders'),
     h('div', { class: 'filters' },
-      h('input', { type: 'search', placeholder: 'Search items, locations or people', 'aria-label': 'Search items, locations or people', value: orderFilter.text,
+      h('input', { type: 'search', placeholder: 'Search items or locations', 'aria-label': 'Search items or locations', value: orderFilter.text,
         oninput: (e) => { orderFilter.text = e.target.value; refilter(); } }),
-      select('Whose orders', ownerOptions(), owner, (v) => { owner = v; assetFilter.location = ''; show(); }),
+      traderSelect(),
       select('Type', [['', 'Buy and sell'], ['sell', 'Sell orders'], ['buy', 'Buy orders']], orderFilter.side, (v) => { orderFilter.side = v; refilter(); }),
       select('Status', [['', 'Any status'], ...Object.entries(ORDER_STATES).filter(([key]) => !RARE_ORDER_STATES.includes(key) || key === orderFilter.state || rows.some((o) => o.state === key))],
-        orderFilter.state, (v) => { orderFilter.state = v; refilter(); }),
-      traderSelect(() => {})),
+        orderFilter.state, (v) => { orderFilter.state = v; refilter(); })),
     total, grid.box,
-    h('p', { class: 'quiet small' }, 'Only orders placed at the same station count, so a buy order from a nearby system that also reaches it doesn’t. Your own orders don’t compete with each other. Of several for the same item, only the one with your best price is listed, and none once that is the lowest sell or highest buy. Pick the status Best price to see those too. The ISK totals count them all. Buy orders with a higher minimum amount than yours are left out.'),
+    h('p', { class: 'quiet small' }, 'Only orders placed at the same station count, so a buy order from a nearby system that also reaches it doesn’t. Orders of your other characters and of corporations you can see here don’t count as competition. Of several for the same item, only the one with your best price is listed, and none once that is the lowest sell or highest buy. Pick the status Best price to see those too. The ISK totals count them all. Buy orders with a higher minimum amount than yours are left out.'),
     h('p', { class: 'quiet small' }, 'Each item is checked on its own, every 5 minutes at first. After its status has stayed the same for more than 2 checks, the wait doubles each time, up to 1 hour. It goes back to 5 minutes when the status changes, or when you place an order for the item or change your price. Opening this page, or pressing Refresh all orders, checks everything older than 5 minutes right away. EVE has nothing newer before that. After you press Open, an item says Pending Refresh until it is checked again about 5 minutes later. EVE updates the list of your own orders every 20 minutes, so a new order can take that long to show.'),
-    h('p', { class: 'quiet small' }, 'A yellow sign means that the order in front of yours is small, so it may sell out soon: it has no more units left than any other of the five best-priced orders at the station. Your own orders count among those five. Orders with this sign come after the others that are undercut or outbid, and the number in the menu leaves them out.'),
-    !me.corporations.length && h('p', { class: 'quiet small' }, 'Corporation orders show here once a Director or the CEO connects the corporation, or a director approves you. ', h('a', { href: '#characters' }, 'Go to Characters')));
+    h('p', { class: 'quiet small' }, 'A yellow sign means that the order in front of yours is small, so it may sell out soon: it has no more units left than any other of the five best-priced orders at the station. Your own orders count among those five. Orders with this sign come after the others that are undercut or outbid, and the number in the menu leaves them out.'));
 
   tickPage = () => {
     for (const el of grid.box.querySelectorAll('[data-since]')) {
