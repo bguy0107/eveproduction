@@ -245,6 +245,7 @@ td .units { width: 5.5rem; padding: .2rem .5rem; text-align: right; }
 .sign[tabindex] { cursor: help; }
 .sign::before { content: '!'; display: block; height: 100%; padding-top: .2rem; background: #f2c14e; color: #142124; clip-path: polygon(50% 0, 100% 100%, 0 100%); font-size: .85rem; font-weight: 800; line-height: 1.05rem; text-align: center; }
 .with-sign { display: flex; align-items: center; gap: .5rem; }
+.with-sign > .sign { flex: none; }
 .with-sign > .place { max-width: 10rem; }
 .sign-place { flex: none; width: 1.4rem; line-height: 0; }
 .popup { position: fixed; inset: 0; margin: auto; width: max-content; min-width: min(20rem, calc(100vw - 2rem)); max-width: min(28rem, calc(100vw - 2rem)); height: fit-content; padding: 1.5rem; text-align: center; color: var(--text); background: var(--panel); border: 1px solid var(--accent); border-radius: 8px; }
