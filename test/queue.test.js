@@ -256,10 +256,24 @@ test('the optimal plan ignores what is there, and still uses it', () => {
   const plates = (p) => p.makes.find((m) => m.typeId === PLATE);
   assert.deepEqual([plates(bare).needed, plates(stocked).needed, plates(stocked).held], [236, 136, 100]);
   assert.ok(stocked.lacking.some((l) => l.step === `make/${PLATE}`));
-  // What they have counts at its price
+  // Plates they have count at what making them costs, which is less than their price
   const [all] = plan(queue(), [wolf], { optimal: true, stock: new Map([[PLATE, 236]]) });
   assert.ok(!names(all.makes).includes(PLATE));
-  near(all.costs.materials, all.buying.reduce((sum, b) => sum + b.each * b.needed, 0));
+  near(all.costs.materials, all.buying.reduce((sum, b) => sum + b.heldCost + b.total, 0));
+  near(all.total, bare.total);
+  const had = all.buying.find((b) => b.typeId === PLATE);
+  assert.ok(had.heldCost < had.each * 236);
+});
+
+test('using what is in the hangars never makes a job cost more', () => {
+  const wolf = print(WOLF_BP, -1, 2), prints = [wolf, print(RIFTER_BP), print(PLATE_BP, -1, 7), print(FORMULA)];
+  for (const options of [{}, { optimal: true }, { buyReactions: true }]) for (const runs of [1, 3, 20]) {
+    const total = (use_stock, stock) => plan([job(wolf, { runs, use_stock })], prints, { ...options, stock: new Map(stock) })[0].total;
+    for (const stock of [[[PLATE, 20]], [[PLATE, 59 * runs]], [[COMPOSITE, 300]], [[COMPOSITE, 5000]], [[RIFTER, 1], [PLATE, 70], [COMPOSITE, 900]], [[PYERITE, 5000], [MEXALLON, 100]]]) {
+      const off = total(0, stock), on = total(1, stock);
+      assert.ok(on <= off + 1, `${JSON.stringify([options, runs, stock])}: ${on} is more than ${off}`);
+    }
+  }
 });
 
 test('what was bought for one job isn’t used by another, so nothing is left off the shopping list', () => {

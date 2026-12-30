@@ -270,11 +270,11 @@ function planJob(data, calculator, job, stock, prints, { buyReactions, optimal }
   /**
    * Decides which parts to make and which to buy, so that the whole job costs the least. Parts share what is made in whole runs, so
    * they can't be judged one by one: this starts from a few plans and changes one part or two at a time for as long as that helps.
-   * Returns the cost of what goes into the job, and a row for each part that can be made:
+   * values: what one of each part they have counts as, from unitCosts of a plan without them. Returns the cost of what goes into the job, and a row for each part that can be made:
    * { typeId, need, made, built, best, mustBuy, buy, make }. make: what making it adds to the job, which is less when
    * something it takes is made anyway.
    */
-  function chooseParts(materials, { ignorePrints, ignoreStock }) {
+  function chooseParts(materials, { ignorePrints, ignoreStock, values = new Map() }) {
     const order = consumersFirst(data, recipe.productId).filter((id) => id !== recipe.productId);
     const known = new Map();
     const makingOf = (typeId, need) => {
@@ -313,7 +313,7 @@ function planJob(data, calculator, job, stock, prints, { buyReactions, optimal }
         if (!wants) continue;
         wanted.delete(typeId);
         const need = sum(fromHangars(typeId, wants, heldOn).rest), have = sum(wants) - need;
-        cost += have * priceOf(typeId);
+        cost += have * Math.min(priceOf(typeId), values.get(typeId) ?? Infinity);
         const made = need ? makingOf(typeId, need) : null;
         const special = except?.typeId === typeId ? except.as : null;
         const built = made && (special ? special === 'build' : (fixed(typeId, made) ?? (makes.has(typeId) && mayMake(typeId, made) ? 'build' : 'buy')) === 'build');
@@ -416,7 +416,14 @@ function planJob(data, calculator, job, stock, prints, { buyReactions, optimal }
       const best = fixed(typeId, made) ? !mustBuy(made) && make !== null && mayMake(typeId, made) && (buy === null || make < buy) : built;
       return { typeId, need, made, built, best: best ? 'build' : 'buy', mustBuy: mustBuy(made), buy, make };
     });
-    return { cost, rows };
+    // What one of each part comes to in this plan, with what is left over spread over the ones it needs
+    const partCosts = new Map(), final = rowsOf(makes);
+    const partCost = (typeId) => partCosts.get(typeId) ?? priceOf(typeId);
+    for (const typeId of order.toReversed()) {
+      const row = final.get(typeId);
+      if (row?.built) partCosts.set(typeId, row.made.result.materials.reduce((sum, m) => sum + m.quantity * partCost(m.typeId), row.made.fixed) / row.need);
+    }
+    return { cost, rows, unitCosts: partCosts };
   }
 
   const demand = new Map();
@@ -429,6 +436,7 @@ function planJob(data, calculator, job, stock, prints, { buyReactions, optimal }
     costs.copying += copyingPerRun * n;
     costs[source === 'contract' ? 'contracts' : 'invention'] += (perRun - copyingPerRun) * n;
   };
+  let heldCost = 0; // what the parts and materials they have count as
   const missing = [];
   // The blueprints it takes that they don't have. step: the one that is done once they do. copyRuns: too few for this
   const lacking = [];
@@ -446,13 +454,16 @@ function planJob(data, calculator, job, stock, prints, { buyReactions, optimal }
     const each = calculator.materialPrice(typeId);
     const made = rest && canMake && built.has(typeId) ? making(typeId, rest) : null;
     const make = Boolean(made);
-    // What they have already counts at the price it would fetch or cost, like on the other pages.
-    const priced = make ? held : needed;
-    if (priced && each === null) missing.push(name(typeId));
-    else costs.materials += priced * (each ?? 0);
+    // What they have already counts at what it costs to buy or, when that is less, to make for this job.
+    const value = Math.min(each ?? NO_PRICE, values.get(typeId) ?? NO_PRICE), bought = make ? 0 : rest;
+    if ((held && value >= NO_PRICE) || (bought && each === null)) missing.push(name(typeId));
+    else {
+      costs.materials += held * value + bought * (each ?? 0);
+      heldCost += held * value;
+    }
     const from = sideOf(data.recipeByProduct.get(typeId)?.kind), carried = moved + (make ? short[1 - from] : 0);
     if (carried) moves[1 - from].push({ typeId, name: name(typeId), quantity: carried, volume: volume(typeId, carried) });
-    if (!make) return buying.push({ typeId, name: name(typeId), needed, held, elsewhere, buy: rest, volume: volume(typeId, rest), each, total: each === null ? null : each * rest,
+    if (!make) return buying.push({ typeId, name: name(typeId), needed, held, heldCost: value >= NO_PRICE ? 0 : held * value, elsewhere, buy: rest, volume: volume(typeId, rest), each, total: each === null ? null : each * rest,
       // The part of it that has to be where the reactions are run
       toReact: short[1] });
 
@@ -498,7 +509,7 @@ function planJob(data, calculator, job, stock, prints, { buyReactions, optimal }
       // Their cost is part of the average cost of a copy, so they don't count as materials.
       for (const [typeId, quantity] of extra) {
         const needed = quantity * attempts, { held, elsewhere } = stock.take(typeId, needed, at), each = calculator.materialPrice(typeId);
-        buying.push({ typeId, name: name(typeId), needed, held, elsewhere, buy: needed - held, volume: volume(typeId, needed - held), each, total: each === null ? null : each * (needed - held), toReact: 0, forInvention: true });
+        buying.push({ typeId, name: name(typeId), needed, held, heldCost: held * (each ?? 0), elsewhere, buy: needed - held, volume: volume(typeId, needed - held), each, total: each === null ? null : each * (needed - held), toReact: 0, forInvention: true });
       }
     }
     if (result.blueprint.unknown) missing.push('the blueprint copy');
@@ -508,16 +519,27 @@ function planJob(data, calculator, job, stock, prints, { buyReactions, optimal }
   costs.fees += result.jobFee;
   for (const m of result.materials) want(m.typeId, m.quantity, 0);
   demand.delete(recipe.productId);
-  const choice = chooseParts(result.materials, { ignorePrints: optimal, ignoreStock: optimal });
+  // The plan without anything from the hangars tells what the parts they have would cost to make.
+  const usesStock = consumersFirst(data, recipe.productId).some((id) => sides.slice(0, apart ? 2 : 1).some((side) => stock.count(id, side) > 0));
+  const without = optimal || usesStock ? chooseParts(result.materials, { ignorePrints: optimal, ignoreStock: true }) : null;
+  const values = without?.unitCosts ?? new Map();
+  const choice = optimal ? without : chooseParts(result.materials, { ignorePrints: false, ignoreStock: false, values });
   const built = new Set(choice.rows.filter((r) => r.built).map((r) => r.typeId));
   const parts = choice.rows.map(({ typeId, need, made, best, mustBuy, buy, make }) => ({ typeId, name: name(typeId), kind: made.recipe.kind, needed: need, buy, make, best,
     chosen: choices[typeId] ?? null, does: built.has(typeId) ? 'build' : 'buy', mustBuy, blueprintId: made.recipe.blueprintId, blueprint: Boolean(made.print), blueprintSource: made.result.blueprint.source }));
   // What having every blueprint would save, to show whether they are worth getting
-  const withAll = optimal ? null : chooseParts(result.materials, { ignorePrints: true, ignoreStock: false });
+  const withAll = optimal ? null : chooseParts(result.materials, { ignorePrints: true, ignoreStock: false, values });
   const saves = withAll ? choice.cost - withAll.cost : 0;
+  const spent = () => Object.values(costs).reduce((sum, n) => sum + n, 0), before = spent();
   for (const typeId of consumersFirst(data, recipe.productId)) obtain(typeId);
   // Only recipes that need each other leave something here.
   for (const typeId of [...demand.keys()]) obtain(typeId, false);
+  // Having a few of a part doesn't always save a run. What they have never counts for more than what it saves this job.
+  const over = without && !missing.length ? Math.min(heldCost, Math.max(0, spent() - before - without.cost)) : 0;
+  if (over) {
+    costs.materials -= over;
+    for (const b of buying) if (!b.forInvention) b.heldCost *= 1 - over / heldCost;
+  }
 
   // Parts at the same level don't need each other, so they can be made at the same time.
   const levels = new Map();
@@ -531,7 +553,7 @@ function planJob(data, calculator, job, stock, prints, { buyReactions, optimal }
   for (const m of makes) m.phase = !apart ? 0 : m.kind === 'reaction' ? 1 : feeds.has(m.typeId) ? 0 : 2;
   makes.sort((a, b) => a.phase - b.phase || a.level - b.level || b.kind.localeCompare(a.kind) || a.name.localeCompare(b.name));
 
-  const total = missing.length ? null : Object.values(costs).reduce((sum, n) => sum + n, 0);
+  const total = missing.length ? null : spent();
   // Bought only because the blueprint isn't there. What making them would save shows whether it is worth getting.
   for (const p of parts) p.worthPrint = p.does === 'buy' && !p.mustBuy && !p.chosen && !p.blueprint && p.make !== null && p.buy !== null && p.make < p.buy;
   const allBought = result.missing.length || result.blueprint.unknown ? null : result.total;

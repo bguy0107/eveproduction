@@ -366,7 +366,7 @@ Everyone has a queue of their own. A blueprint you add is a job.
 - **Force Buy Reactions** buys everything that comes from a reaction, and finds the cheapest way to do the rest. It works with **Optimal Profit** on or off. A reaction
   you queued yourself is still run.
 - **Use Items Already In Hangar** is a check box on each job, on for a new one. It uses what you have toward the build, so it isn't on the list to buy. It still counts as a
-  cost, at its market price. With it off, the job takes nothing from your hangars and everything it needs is on the list to buy.
+  cost: what it costs to buy or, when that is less, what it costs this job to make. It never counts for more than what it saves the job, so checking the box doesn't make a job look worse. With it off, the job takes nothing from your hangars and everything it needs is on the list to buy.
 - **How jobs share what is in your hangars:** an item is never counted for two jobs.
   1. First come jobs whose step to buy materials is ticked, because those were bought for them, from the top of the queue down. For a job with the check box off, what you
      bought or made for it is set aside in the same way, as far as its unticked steps still take it, so no other job counts on it.
@@ -399,8 +399,8 @@ Everyone has a queue of their own. A blueprint you add is a job.
   unless that is in high security, where reactions can't be run. Without a place, or when the name doesn't start with a system, the systems from Settings count.
   The structure, rigs and facility tax are always those from Settings, with the rigs as strong as they are at that place's security.
 - **What you have** at that place is used first, together with what your running jobs there will make. Jobs whose step to buy materials is ticked get it first, because it was bought
-  for them, and then jobs higher in the queue. It still counts as a cost
-  at the price of buying it. EVE updates assets about once an hour, so something you just bought or delivered can take that long to count.
+  for them, and then jobs higher in the queue. It still counts as a cost,
+  at the cheaper of buying and making it. EVE updates assets about once an hour, so something you just bought or delivered can take that long to count.
 - **Shipping cost** is what you expect to pay to move things for a job, in ISK. Type it in full or short, like 25,000,000 or 25m. It is for the whole job, so check it
   when you change the runs. It counts in the job's total cost, cost each, profit and margin.
 - **End product volume** is the m³ of everything the job makes, for all its runs, with ships packaged.
