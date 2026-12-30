@@ -203,6 +203,7 @@ Keep `.env` with the backup: the EVE logins in the database can only be read wit
 What To Build lists every item the market trades that has a real recipe and sells at least 1 a day in the region you sell in over the
 period you pick, whether or not you own the blueprint. Items whose sales history hasn't loaded yet stay in the list. When the cheapest sell order where you sell asks more
 than 10 times the item's usual price that month, its profit counts with the usual price.
+**Profit per day** is the profit each times sold per day: the most there is to make in a day, if every sale were yours.
 
 **Sell at** and **Materials from** pick two of the trade hubs. They start on the default stations from Settings, which are Jita 4-4 for both until you change them. Materials follow the station you sell at until you pick another
 one for them. The price, broker fee, sales and price change of the finished item are those where you sell, and materials, datacores included, count at the

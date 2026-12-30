@@ -1006,6 +1006,7 @@ async function showBlueprints() {
   const SOURCES = { market: 'Blueprint original for sale', invention: 'Blueprint from invention', contract: 'Blueprint copy from a contract', unknown: 'Needs a blueprint copy' };
   // What a copy costs isn't known, so neither is the profit.
   const needsCopy = (r) => source(r) === 'unknown';
+  const dayProfit = (r) => needsCopy(r) || r.profit === null || r.dailyVolume === null ? null : r.profit * r.dailyVolume;
   const usual = `The ${place} price is more than 10 times what people have paid this month, so the profit counts with the usual price.`;
   const columns = [
     { key: 'name', label: 'Item', value: (r) => r.name, cell: (r) => itemCell(r, r.owned ? prints(r) : SOURCES[source(r)], { print: !r.owned && r.blueprintId }) },
@@ -1024,6 +1025,8 @@ async function showBlueprints() {
       cell: (r) => needsCopy(r) ? '–' : h('span', { class: r.margin < 0 ? 'bad' : r.margin > 0 ? 'good' : '' }, percent(r.margin)) },
     { key: 'sales', label: 'Sold per day', help: `${period === 1 ? 'On the latest day the app has' : `Average over ${periodName(period)}`}, across ${station.region}`, value: (r) => r.dailyVolume,
       cell: (r) => perDay(r.dailyVolume) },
+    { key: 'dayProfit', label: 'Profit per day', help: 'Profit each times sold per day: the most there is to make in a day, if every sale were yours', value: dayProfit,
+      cell: (r) => h('span', { class: dayProfit(r) < 0 ? 'bad' : '' }, signed(dayProfit(r))) },
     { key: 'change', label: `Price vs ${comparedWith(period)}`, help: `${period <= 7 ? lastPeriod(period) : 'Last 7 days'} against ${comparedWith(period)}`, value: (r) => r.changePct,
       cell: (r) => h('span', { class: r.changePct < 0 ? 'bad' : r.changePct > 0 ? 'good' : '', title: `Average ${isk(r.periodAverage)}` }, percent(r.changePct)) },
   ];
@@ -1034,6 +1037,7 @@ async function showBlueprints() {
     `${r.name} ${r.group}`.toLowerCase().includes(printFilter.text.toLowerCase()));
   const grid = table(columns, matches(), printSort,
     unread ? `Prices in ${unread.short} are still loading. This page updates by itself.` : 'Nothing matches these filters.');
+  grid.box.classList.add('tight');
   const total = h('p', { class: 'total', role: 'status' });
   const drawTotal = () => {
     const n = matches().length;
