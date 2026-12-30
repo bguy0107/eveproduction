@@ -23,7 +23,7 @@ import { JITA, STATIONS } from './stations.js';
 import { marginRows, tradeMargin } from './margins.js';
 import { ownedUnits, searchItems, SHORTEST_SEARCH } from './search.js';
 import { inventionJobs } from './invention.js';
-import { addToQueue, changeJob, createStock, finalCheck, needMore, planQueue, QueueError, queuedJobs, removeJob, shoppingList, unfinishedJobs } from './queue.js';
+import { addToQueue, changeJob, createStock, needMore, planQueue, QueueError, queuedJobs, removeJob, shoppingList, stepChecks, unfinishedJobs } from './queue.js';
 import { addWish, changeWish, clearWishes, removeWish, WishError, wishes, wishRows } from './wishlist.js';
 import { JOBS, jobRows, jobWaits } from './jobs.js';
 import { contractDetails, contractRows, CONTRACTS, openContracts } from './contracts.js';
@@ -621,13 +621,14 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     const { station, prices, picked, borrowed } = bases;
     const { planned, places, calculator } = planFor(req, asked, bases);
     const sales = !planned.length ? null : station === JITA ? await salesFor(asked, 30) : hubSales(asked, station, prices, hubPeriodsFor(req, station).period);
-    const stacks = stacksAt(db, ownersFor(req), [...new Set(planned.map((j) => j.builtAt).filter(Boolean))]);
+    const stacks = stacksAt(db, ownersFor(req), [...new Set(planned.flatMap((j) => [j.builtAt, j.reactAt]).filter(Boolean))]);
+    const checks = stepChecks(data, planned, stacks), withChecks = (steps) => steps.map((s) => ({ ...s, check: checks.get(s) ?? null }));
     const jobs = planned.map((plan) => {
       const { result, ...job } = plan;
       const buildCost = job.total === null ? null : job.total / result.units;
       const { name, jita, estimate, usualPrice, profit, margin, dailyVolume } = saleFigures(data,
         { ...result, buildCost, ...calculator.profitAt(result.jita, buildCost) }, calculator, sales);
-      return { ...job, final: finalCheck(data, plan, planned, stacks), typeId: result.productId, name, units: result.units, buildCost, jita, estimate, usualPrice, profit, margin, dailyVolume };
+      return { ...job, final: checks.get(job.build) ?? null, makes: withChecks(job.makes), moves: withChecks(job.moves), typeId: result.productId, name, units: result.units, buildCost, jita, estimate, usualPrice, profit, margin, dailyVolume };
     });
     const atJita = new Set(jobs.flatMap((j) => [...j.buying, ...j.parts]).map((b) => b.typeId).filter((id) => borrowed.has(id)));
     await sendPacked(req, res, { ...picked, borrowed: [...atJita], jobs, shopping: shoppingList(jobs), places: Object.fromEntries(places), facilities: calculator.facilities });
@@ -644,7 +645,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     const what = req.body ?? {}, { places } = buildPlaces(req, staticData());
     const change = (id, asked) => changeQueue(() => changeJob(db, req.user.id, id, places, asked));
     // More to buy than when someone ticked that step would stay off the shopping list, so the tick comes off.
-    const matters = ['runs', 'part', 'location'].some((key) => what[key] !== undefined) && queuedJobs(db, req.user.id).some((j) => j.done.includes('buy'));
+    const matters = ['runs', 'part', 'location', 'reactLocation'].some((key) => what[key] !== undefined) && queuedJobs(db, req.user.id).some((j) => j.done.includes('buy'));
     const asked = matters && context(req), bases = matters && placesFor(req, asked);
     const before = matters && planFor(req, asked, bases).planned;
     change(Number(req.params.id), what);

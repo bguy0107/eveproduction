@@ -334,6 +334,9 @@ Everyone has a queue of their own. A blueprint you add is a job.
   counts what lies there now, whether or not **Use Items Already In Hangar** is on, for the owner picked at the top. Things in a ship, assembled ships and what
   isn't in a corporation hangar are listed but don't count, because a job can't use them like that. It warns when another step or job needs the same materials
   and there isn't enough for all, and when they aren't together in one hangar or container, which a job in EVE needs.
+- **Materials** on the line of each reaction and component says how many of its materials are there in full, like 2/3, which are missing, and when something else
+  needs the same ones. Point at it for the amounts and hangars. It follows the same rules as the Final Materials Check. Components are checked at **Build at**, and reactions at
+  **React at**. A line that is ticked isn't checked any more. What is at the right place, a blueprint too, is green.
 - **Make or buy:** parts are built, reacted or bought so that the whole job costs the least. Only whole runs count, so a reaction that makes 10,000 units for a job
   that needs 400 costs the whole run, but parts that need the same thing share it. You can choose otherwise for each part, which also overrides **Optimal Profit**. The app
   tries many combinations, and not every one there is, so for large builds there could be a slightly cheaper one.
@@ -353,8 +356,12 @@ Everyone has a queue of their own. A blueprint you add is a job.
 - **Build at** is where a job is built. Type part of a station's or structure's name, or pick one from the list that appears. Only what is there counts as something you
   have, and the job says when its blueprint is somewhere else. What you have at other places is still on the list to buy, with how many and where under
   **Elsewhere**. A new job starts at the place its blueprint is. Leave the field empty to count everything you have.
+- **React at** is where the reactions for the parts are run. A new job starts with that of your last one. Leave it empty when that is where the job is built, which can't be in high
+  security. What reactions take then has to be there, and the list of materials says what to bring there. A **Transport** step after the reactions lists what to
+  move to **Build at**, with amounts, m³ and how much is ready. If you build something reactions take, such as fuel blocks, another one before them brings that over.
+  Everything in the reaction station is done in one go, so all reactions come before the components.
 - **Job fees** are for the system of that place, with its cost index: for the build, its components, and copying or inventing the blueprint. The app reads the
-  system from the start of the place's name. Reactions that make parts use the reaction system from Settings. A reaction you queued yourself uses its own place,
+  system from the start of the place's name. Reactions that make parts use the system of **React at**, or else of the place it is built, or the reaction system from Settings when they can't be run there. A reaction you queued yourself uses its own place,
   unless that is in high security, where reactions can't be run. Without a place, or when the name doesn't start with a system, the systems from Settings count.
   The structure, rigs and facility tax are always those from Settings, with the rigs as strong as they are at that place's security.
 - **What you have** at that place is used first, together with what your running jobs there will make. Jobs whose step to buy materials is ticked get it first, because it was bought

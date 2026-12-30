@@ -1919,6 +1919,15 @@ test('blueprints go into the build queue of whoever adds them, and each copy onl
   assert.deepEqual(await buildAt('o'), [200, [`Unknown location ${STRUCTURE}`, true, 500]]);
   assert.deepEqual((await buildAt(5))[0], 400);
   assert.deepEqual((await buildAt(''))[1].slice(0, 2), [null, true]);
+  // Reactions can have a place of their own, which the next job starts with
+  assert.equal((await send(director, 'PUT', `/queue/${job.id}`, { reactLocation: 'unknown' }))[0], 200);
+  assert.equal((await director.get('/queue')).jobs[0].reactLocation, `Unknown location ${STRUCTURE}`);
+  await send(director, 'POST', '/queue', { blueprintId: 11372 });
+  const next = (await director.get('/queue')).jobs[1];
+  assert.equal(next.reactLocation, `Unknown location ${STRUCTURE}`);
+  await send(director, 'DELETE', `/queue/${next.id}`);
+  assert.equal((await send(director, 'PUT', `/queue/${job.id}`, { step: 'move/build', isDone: true }))[0], 200);
+  assert.equal((await send(director, 'PUT', `/queue/${job.id}`, { reactLocation: '', step: 'move/build', isDone: false }))[0], 200);
   // The last step looks at what is in the hangars where it is built
   assert.equal((await director.get('/queue')).jobs[0].final, null); // nowhere yet
   await buildAt('unknown');

@@ -5,7 +5,7 @@ import { loadStaticData } from '../src/sde.js';
 import { loadMarket } from '../src/market.js';
 import { seedSampleMarket } from '../src/demo.js';
 import { createCalculator, readSettings } from '../src/costs.js';
-import { createStock, finalCheck, needMore, planQueue, shoppingList } from '../src/queue.js';
+import { createStock, needMore, planQueue, shoppingList, stepChecks } from '../src/queue.js';
 
 const db = openDb(':memory:');
 seedSampleMarket(db);
@@ -317,7 +317,7 @@ test('the last step is checked against what is in the hangars where it is built'
   const wolf = print(WOLF_BP, -1, 2), rifter = print(RIFTER_BP);
   const at = { location: 'Here Station' }, SHIP = RIFTER;
   const stack = (type_id, quantity, more = {}) => ({ owner: 'corp:1', type_id, quantity, location: HERE, hangar: 3, assembled: 0, container_id: null, container_type_id: null, container_name: null, ...more });
-  const check = (queue, stacks) => { const jobs = plan(queue, [wolf, rifter]); return finalCheck(data, jobs[0], jobs, stacks); };
+  const check = (queue, stacks) => { const jobs = plan(queue, [wolf, rifter]); return stepChecks(data, jobs, stacks).get(jobs[0].build) ?? null; };
   const [{ build: { materials } }] = plan([job(wolf, at)], [wolf]);
   const all = (more) => materials.map((m) => stack(m.typeId, m.quantity, more));
   const others = (typeId) => all().filter((s) => s.type_id !== typeId);
@@ -344,4 +344,49 @@ test('the last step is checked against what is in the hangars where it is built'
   assert.deepEqual(shared({}), []); // still on its list to buy
   assert.deepEqual(shared({ done: ['buy', 'build'] }), []);
   assert.deepEqual(shared({ done: ['buy'], location: 'There Station' }), []);
+});
+
+test('reactions are run at a place of their own, and what they make is moved', () => {
+  const plate = print(PLATE_BP), formula = print(FORMULA), wolf = print(WOLF_BP, -1, 2), all = [wolf, plate, formula];
+  const TAMA = 60000003, places = new Map([[HERE, 'Jita Station'], [TAMA, 'Tama - Refinery']]);
+  const calculatorIn = (systems) => createCalculator(data, market, readSettings({ buildComponents: false, ...systems }), new Map());
+  const build = { [PLATE]: 'build', [COMPOSITE]: 'build' };
+  const jobsOf = (more, stock = new Map()) => planQueue(data, calculatorIn, [job(wolf, { choices: build, location: 'Jita Station', react_location: 'Tama - Refinery', ...more })], { stock: stocked(stock), places, everything: all, usable: all });
+  const [plain] = jobsOf({}), needed = plain.makes.find((m) => m.typeId === PLATE).materials.find((m) => m.typeId === COMPOSITE).quantity;
+  assert.deepEqual(plain.makes.map((m) => m.typeId), [COMPOSITE, PLATE]);
+  assert.deepEqual(plain.moves.map((m) => [m.step, m.materials.map((x) => [x.typeId, x.quantity])]), [['move/build', [[COMPOSITE, needed]]]]);
+  assert.equal(plain.facilities.reaction.system, 'Tama');
+  assert.deepEqual([plain.makes[0].printThere, plain.makes[0].printAt, plain.makes[1].printThere, plain.printThere], [false, HERE, true, true]);
+  // Nothing to move without a second place
+  for (const more of [{ react_location: null }, { react_location: 'jita station ' }, { location: null }]) assert.deepEqual(jobsOf(more)[0].moves, []);
+  assert.deepEqual([jobsOf({ react_location: null })[0].reactsAt, jobsOf({ react_location: null, location: 'Tama - Refinery' })[0].reactsAt], [null, 'Tama - Refinery']);
+
+  // The Wolf's Mexallon counts where it is built, and the reaction's where that is run
+  const mexallon = (stock) => { const b = jobsOf({}, new Map([[MEXALLON, stock]]))[0].buying.find((x) => x.typeId === MEXALLON); return [b.needed, b.held, b.buy, b.toReact, b.elsewhere]; };
+  assert.deepEqual(mexallon({}), [24_900, 0, 24_900, 20_000, []]);
+  assert.deepEqual(mexallon({ [HERE]: 30_000 }), [24_900, 4900, 20_000, 20_000, [{ location: HERE, units: 25_100 }]]);
+  assert.deepEqual(mexallon({ [TAMA]: 30_000 }), [24_900, 20_000, 4900, 0, [{ location: TAMA, units: 10_000 }]]);
+  // Composites that are ready where they are made only have to be moved, and those where it is built don't
+  const composites = (stock) => { const [j] = jobsOf({}, new Map([[COMPOSITE, stock]])); return [j.makes.some((m) => m.typeId === COMPOSITE), j.moves[0]?.materials[0].quantity ?? 0, j.makes.find((m) => m.typeId === PLATE).materials.find((m) => m.typeId === COMPOSITE).quantity]; };
+  assert.deepEqual(composites({ [TAMA]: 50_000 }), [false, needed, needed]);
+  assert.deepEqual(composites({ [HERE]: 100, [TAMA]: 50_000 }), [false, needed - 100, needed]);
+  assert.deepEqual(composites({ [HERE]: 50_000 }), [false, 0, needed]);
+
+  const stack = (type_id, quantity, location) => ({ owner: 'char:1', type_id, quantity, location, hangar: 0, assembled: 0, container_id: null, container_type_id: null, container_name: null });
+  const lay = (step, place) => step.materials.map((m) => stack(m.typeId, m.quantity, place));
+  const check = (stacksFor, more) => {
+    const [j] = jobsOf(more), checks = stepChecks(data, [j], stacksFor(...j.makes));
+    return [...j.makes, ...j.moves].map((s) => { const c = checks.get(s); return c && [c.ready, c.materials.length, c.together]; });
+  };
+  const [r, c] = plain.makes.map((m) => m.materials.length);
+  assert.deepEqual(check((a, b) => [...lay(a, TAMA), ...lay(b, HERE)]), [[r, r, true], [c, c, true], [0, 1, false]]);
+  assert.deepEqual(check((a, b) => [...lay(a, HERE), ...lay(b, TAMA)]), [[0, r, false], [0, c, false], [1, 1, true]]);
+  // Without a place, or once ticked, there is nothing to check
+  assert.deepEqual(check((a) => lay(a, TAMA), { location: null }), [[r, r, true], undefined]);
+  assert.deepEqual(check((a) => lay(a, TAMA), { react_location: null })[0], undefined); // no reactions in Jita
+  assert.deepEqual(check((a) => lay(a, TAMA), { done: [`make/${COMPOSITE}`, 'move/build'] }).filter((x) => !x).length, 2);
+  // The build takes the same Mexallon as the reaction, when both are in one place and it was all ticked as bought
+  const shared = (more) => { const [j] = jobsOf({ done: ['buy'], ...more }), step = j.makes[0]; return stepChecks(data, [j], lay(step, TAMA)).get(step).materials.find((m) => m.typeId === MEXALLON).shared; };
+  assert.deepEqual(shared({ location: 'Tama - Refinery' }), [{ name: null, units: 4900 }]);
+  assert.deepEqual(shared({}), []);
 });

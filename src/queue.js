@@ -18,7 +18,7 @@ export const unfinishedJobs = (db, userId) => queuedJobs(db, userId).filter((j) 
 /**
  * Adds a job for one of these blueprints. itemId: a blueprint they have. A job uses up a copy, so of the same copies in
  * the same place, the one with the most runs that isn't queued yet is taken. blueprintId: one they still have to get.
- * The job is built where the blueprint is, until they fill in another place.
+ * The job is built where the blueprint is, until they fill in another place. Its reactions are run where those of the last job are.
  * @param places Map(location -> name) of the places they have something
  */
 export function addToQueue(db, data, userId, blueprints, { itemId, blueprintId }, { settings, places, now }) {
@@ -38,13 +38,14 @@ export function addToQueue(db, data, userId, blueprints, { itemId, blueprintId }
   const copyRuns = print && print.runs !== -1 ? print.runs : null;
   // What one invented copy makes, or the job size from the settings
   const runs = copyRuns ?? (print || !invented ? Math.min(settings.runs, recipe.maxRuns || Infinity) : Math.max(...invented.map((o) => o.runs)));
-  db.prepare('INSERT INTO build_queue (user_id, blueprint_id, item_id, me, te, copy_runs, runs, location, added_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(userId, id, print?.item_id ?? null, print?.me ?? null, print?.te ?? null, copyRuns, runs, places.get(print?.location) ?? null, now);
+  const reactsAt = db.prepare('SELECT react_location AS at FROM build_queue WHERE user_id = ? ORDER BY id DESC LIMIT 1').get(userId)?.at ?? null;
+  db.prepare('INSERT INTO build_queue (user_id, blueprint_id, item_id, me, te, copy_runs, runs, location, react_location, added_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(userId, id, print?.item_id ?? null, print?.me ?? null, print?.te ?? null, copyRuns, runs, places.get(print?.location) ?? null, reactsAt, now);
   return { name: data.types.get(recipe.productId).name, runs };
 }
 
 const MAX_PLACE = 200;
-const NOWHERE = -1; // stands for a place where someone has nothing
+const NOWHERE = -1, NOWHERE_TO_REACT = -2; // stand for places where someone has nothing
 const plain = (name) => name.trim().toLowerCase();
 
 /**
@@ -75,8 +76,8 @@ function iskTyped(typed) {
   return amount;
 }
 
-/** shipping: what shipping for the whole job costs, as typed. location: the place to build at, as typed, or empty for anywhere. runs: how many to build. part and choice: whether to 'build' or 'buy' a part, or null for what is best. step and isDone: ticks a step. */
-export function changeJob(db, userId, id, places, { shipping, location, runs, part, choice, step, isDone }) {
+/** shipping: what shipping for the whole job costs, as typed. location: the place to build at, as typed, or empty for anywhere. reactLocation: the same for its reactions, or empty for where it is built. runs: how many to build. part and choice: whether to 'build' or 'buy' a part, or null for what is best. step and isDone: ticks a step. */
+export function changeJob(db, userId, id, places, { shipping, location, reactLocation, runs, part, choice, step, isDone }) {
   const job = queuedJobs(db, userId).find((j) => j.id === id);
   if (!job) throw new QueueError('This job is no longer in the queue.');
   if (runs !== undefined) {
@@ -86,16 +87,17 @@ export function changeJob(db, userId, id, places, { shipping, location, runs, pa
   }
   if (shipping !== undefined) job.shipping = iskTyped(shipping);
   if (location !== undefined) job.location = placeNamed(location, places);
+  if (reactLocation !== undefined) job.react_location = placeNamed(reactLocation, places);
   if (part !== undefined) {
     if (!Number.isInteger(part) || ![null, 'build', 'buy'].includes(choice)) throw new QueueError('That choice isn’t possible.');
     if (choice) job.choices[part] = choice; else delete job.choices[part];
   }
   if (step !== undefined) {
-    if (!/^(blueprint|buy|build|make\/\d+)$/.test(step)) throw new QueueError('There is no such step.');
+    if (!/^(blueprint|buy|build|make\/\d+|move\/(build|react))$/.test(step)) throw new QueueError('There is no such step.');
     job.done = job.done.filter((s) => s !== step);
     if (isDone) job.done.push(step);
   }
-  db.prepare('UPDATE build_queue SET shipping = ?, location = ?, runs = ?, choices = ?, done = ? WHERE id = ?').run(job.shipping, job.location, job.runs, JSON.stringify(job.choices), JSON.stringify(job.done), id);
+  db.prepare('UPDATE build_queue SET shipping = ?, location = ?, react_location = ?, runs = ?, choices = ?, done = ? WHERE id = ?').run(job.shipping, job.location, job.react_location, job.runs, JSON.stringify(job.choices), JSON.stringify(job.done), id);
 }
 
 export const removeJob = (db, userId, id) => db.prepare('DELETE FROM build_queue WHERE user_id = ? AND id = ?').run(userId, id);
@@ -129,10 +131,10 @@ export function createStock() {
         places.set(location, here - taken);
         held += taken;
       }
-      const elsewhere = at === undefined ? [] : [...places].filter(([location, n]) => location !== at && n > 0)
-        .map(([location, n]) => ({ location, units: n })).sort((a, b) => b.units - a.units);
-      return { held, elsewhere };
+      return { held, elsewhere: at === undefined ? [] : this.left(typeId).filter((e) => e.location !== at) };
     },
+    /** Where there are any, the most first */
+    left: (typeId) => [...units.get(typeId) ?? []].filter(([, n]) => n > 0).map(([location, n]) => ({ location, units: n })).sort((a, b) => b.units - a.units),
   };
 }
 
@@ -207,8 +209,9 @@ const MAX_ROUNDS = 50;
  * last one counts as a cost, because it isn't sure to be used or sold. Parts whose blueprint someone doesn't have are bought,
  * unless they choose otherwise.
  *
- * @param job    { print: { me, te } or null when they still have to get it, blueprintId, runs, choices, shipping, at }. at is the place
- *               that has to have the materials, or undefined for anywhere.
+ * @param job    { print: { me, te } or null when they still have to get it, blueprintId, runs, choices, shipping, at, reactAt }. at is the place
+ *               that has to have the materials, or undefined for anywhere. reactAt is where the reactions that make parts are run, when
+ *               that is another place. What they take has to be there, and what goes between the two places is listed in moves.
  * @param stock  from createStock(). What the job uses is taken out, so the next one can't count it again.
  * @param prints from usablePrints(). The runs of copies are taken out too.
  * @param buyReactions buys every part that comes from a reaction, whatever it costs or was chosen for it
@@ -216,7 +219,22 @@ const MAX_ROUNDS = 50;
  */
 function planJob(data, calculator, job, stock, prints, { buyReactions, optimal }) {
   const recipe = data.recipes.get(job.blueprintId);
-  const { runs, choices, at } = job;
+  const { runs, choices, at, reactAt } = job;
+  // Amounts are kept for each side: [where it is built, where the reactions are run]. The second is only used when that is another place.
+  const apart = reactAt !== undefined, sides = [at, reactAt];
+  const sideOf = (kind) => apart && kind === 'reaction' ? 1 : 0;
+  const sum = ([a, b]) => a + b;
+  /** How much of what is wanted on each side is in the hangars. A part can also come from the side it is made on, which is moved. */
+  function fromHangars(typeId, wanted, countOn) {
+    const counts = [countOn(typeId, 0), apart ? countOn(typeId, 1) : 0];
+    const here = [Math.min(wanted[0], counts[0]), Math.min(wanted[1], counts[1])], rest = [wanted[0] - here[0], wanted[1] - here[1]];
+    const part = apart && data.recipeByProduct.get(typeId);
+    if (!part) return { taken: here, moved: 0, rest };
+    const from = sideOf(part.kind), to = 1 - from, moved = Math.min(rest[to], counts[from] - here[from]);
+    here[from] += moved;
+    rest[to] -= moved;
+    return { taken: here, moved, rest };
+  }
   const name = (id) => data.types.get(id)?.name ?? `Type ${id}`;
   /** m³ of what has to be bought, with ships packaged. Null when EVE's data doesn't tell. */
   const volume = (id, units) => {
@@ -270,9 +288,10 @@ function planJob(data, calculator, job, stock, prints, { buyReactions, optimal }
       if (!prices.has(typeId)) prices.set(typeId, calculator.materialPrice(typeId) ?? NO_PRICE);
       return prices.get(typeId);
     };
-    const heldOf = (typeId) => {
-      if (!held.has(typeId)) held.set(typeId, ignoreStock ? 0 : stock.count(typeId, at));
-      return held.get(typeId);
+    const heldOn = (typeId, side) => {
+      const key = side ? -typeId : typeId;
+      if (!held.has(key)) held.set(key, ignoreStock ? 0 : stock.count(typeId, sides[side]));
+      return held.get(key);
     };
     const mustBuy = (made) => buyReactions && made.recipe.kind === 'reaction';
     const mayMake = (typeId, made) => Boolean(made.print) || ignorePrints || priceOf(typeId) === NO_PRICE;
@@ -281,14 +300,14 @@ function planJob(data, calculator, job, stock, prints, { buyReactions, optimal }
     /** What everything costs when these parts are made. except: { typeId, as }, to make one part anyway or leave its own cost out. */
     function costOf(makes, except, rows) {
       const wanted = new Map();
-      const add = (id, n) => wanted.set(id, (wanted.get(id) ?? 0) + n);
-      for (const m of materials) if (m.typeId !== recipe.productId) add(m.typeId, m.quantity);
+      const add = (id, n, side) => { if (!wanted.has(id)) wanted.set(id, [0, 0]); wanted.get(id)[side] += n; };
+      for (const m of materials) if (m.typeId !== recipe.productId) add(m.typeId, m.quantity, 0);
       let cost = 0;
       for (const typeId of order) {
-        const needed = wanted.get(typeId);
-        if (!needed) continue;
+        const wants = wanted.get(typeId);
+        if (!wants) continue;
         wanted.delete(typeId);
-        const have = Math.min(needed, heldOf(typeId)), need = needed - have;
+        const need = sum(fromHangars(typeId, wants, heldOn).rest), have = sum(wants) - need;
         cost += have * priceOf(typeId);
         const made = need ? makingOf(typeId, need) : null;
         const special = except?.typeId === typeId ? except.as : null;
@@ -296,11 +315,11 @@ function planJob(data, calculator, job, stock, prints, { buyReactions, optimal }
         if (made) rows?.set(typeId, { need, made, built });
         if (built) {
           cost += made.fixed;
-          for (const m of made.result.materials) add(m.typeId, m.quantity);
+          for (const m of made.result.materials) add(m.typeId, m.quantity, sideOf(made.recipe.kind));
         } else if (special !== 'free') cost += need * priceOf(typeId);
       }
       // Only recipes that need each other leave something here.
-      for (const [typeId, n] of wanted) cost += n * priceOf(typeId);
+      for (const [typeId, wants] of wanted) cost += sum(wants) * priceOf(typeId);
       return cost;
     }
 
@@ -396,8 +415,9 @@ function planJob(data, calculator, job, stock, prints, { buyReactions, optimal }
   }
 
   const demand = new Map();
-  const want = (typeId, quantity) => demand.set(typeId, (demand.get(typeId) ?? 0) + quantity);
+  const want = (typeId, quantity, side) => { if (!demand.has(typeId)) demand.set(typeId, [0, 0]); demand.get(typeId)[side] += quantity; };
   const buying = [], makes = [];
+  const moves = [[], []]; // what has to go to each side from the other
   // copying, invention and contracts are for the blueprints, on average. contracts: copies bought there
   const costs = { materials: 0, fees: 0, copying: 0, invention: 0, contracts: 0, shipping: job.shipping };
   const payPrint = ({ source, perRun, copyingPerRun = 0 }, n) => {
@@ -409,11 +429,15 @@ function planJob(data, calculator, job, stock, prints, { buyReactions, optimal }
   const lacking = [];
 
   function obtain(typeId, canMake = true) {
-    const needed = demand.get(typeId);
-    if (!needed) return;
+    const wants = demand.get(typeId);
+    if (!wants) return;
     demand.delete(typeId);
-    const { held, elsewhere } = stock.take(typeId, needed, at);
-    const rest = needed - held;
+    const needed = sum(wants), { taken, moved, rest: short } = fromHangars(typeId, wants, (id, side) => stock.count(id, sides[side]));
+    taken.forEach((units, side) => units && stock.take(typeId, units, sides[side]));
+    // What is left at one of the two places only helps the other one, or a side that takes none of it.
+    const elsewhere = at === undefined ? [] : stock.left(typeId).filter(({ location }) =>
+      location === at ? short[1] > 0 : location !== reactAt || short[0] > 0 || !wants[1]);
+    const rest = sum(short), held = needed - rest;
     const each = calculator.materialPrice(typeId);
     const made = rest && canMake && built.has(typeId) ? making(typeId, rest) : null;
     const make = Boolean(made);
@@ -421,7 +445,11 @@ function planJob(data, calculator, job, stock, prints, { buyReactions, optimal }
     const priced = make ? held : needed;
     if (priced && each === null) missing.push(name(typeId));
     else costs.materials += priced * (each ?? 0);
-    if (!make) return buying.push({ typeId, name: name(typeId), needed, held, elsewhere, buy: rest, volume: volume(typeId, rest), each, total: each === null ? null : each * rest });
+    const from = sideOf(data.recipeByProduct.get(typeId)?.kind), carried = moved + (make ? short[1 - from] : 0);
+    if (carried) moves[1 - from].push({ typeId, name: name(typeId), quantity: carried, volume: volume(typeId, carried) });
+    if (!make) return buying.push({ typeId, name: name(typeId), needed, held, elsewhere, buy: rest, volume: volume(typeId, rest), each, total: each === null ? null : each * rest,
+      // The part of it that has to be where the reactions are run
+      toReact: short[1] });
 
     const own = prints.get(made.recipe.blueprintId);
     if (made.print && !own.original) own.copyRuns -= made.runs;
@@ -433,12 +461,14 @@ function planJob(data, calculator, job, stock, prints, { buyReactions, optimal }
       if (readyCopies) prints.get(made.result.blueprint.sourceId).copyRuns -= attempts;
     }
     if (made.result.blueprint.unknown) missing.push(`a blueprint for ${name(typeId)}`);
-    for (const m of made.result.materials) want(m.typeId, m.quantity);
+    const side = sideOf(made.recipe.kind);
+    for (const m of made.result.materials) want(m.typeId, m.quantity, side);
     const units = made.runs * made.recipe.productQuantity;
     makes.push({ step: `make/${typeId}`, typeId, name: name(typeId), kind: made.recipe.kind, runs: made.runs, units, needed: rest, held, elsewhere, spare: units - rest,
       me: made.result.me, fee: made.result.jobFee, seconds: time(made.recipe, made.runs, made.print?.te), blueprint: Boolean(made.print), blueprintSource: made.result.blueprint.source, blueprintId: made.recipe.blueprintId,
-      // Where its blueprint is, when that isn't where this job is built
-      printAt: made.print && at !== undefined && !own.places.has(at) ? [...own.places][0] ?? null : null,
+      // Whether its blueprint is where this is made, and where it is when it isn't
+      printThere: Boolean(made.print) && sides[side] !== undefined && own.places.has(sides[side]),
+      printAt: made.print && sides[side] !== undefined && !own.places.has(sides[side]) ? [...own.places][0] ?? null : null,
       blueprintName: name(made.recipe.blueprintId), materials: made.result.materials.map((m) => ({ typeId: m.typeId, name: name(m.typeId), quantity: m.quantity })) });
   }
 
@@ -463,7 +493,7 @@ function planJob(data, calculator, job, stock, prints, { buyReactions, optimal }
       // Their cost is part of the average cost of a copy, so they don't count as materials.
       for (const [typeId, quantity] of extra) {
         const needed = quantity * attempts, { held, elsewhere } = stock.take(typeId, needed, at), each = calculator.materialPrice(typeId);
-        buying.push({ typeId, name: name(typeId), needed, held, elsewhere, buy: needed - held, volume: volume(typeId, needed - held), each, total: each === null ? null : each * (needed - held), forInvention: true });
+        buying.push({ typeId, name: name(typeId), needed, held, elsewhere, buy: needed - held, volume: volume(typeId, needed - held), each, total: each === null ? null : each * (needed - held), toReact: 0, forInvention: true });
       }
     }
     if (result.blueprint.unknown) missing.push('the blueprint copy');
@@ -471,7 +501,7 @@ function planJob(data, calculator, job, stock, prints, { buyReactions, optimal }
   }
 
   costs.fees += result.jobFee;
-  for (const m of result.materials) want(m.typeId, m.quantity);
+  for (const m of result.materials) want(m.typeId, m.quantity, 0);
   demand.delete(recipe.productId);
   const choice = chooseParts(result.materials, { ignorePrints: optimal, ignoreStock: optimal });
   const built = new Set(choice.rows.filter((r) => r.built).map((r) => r.typeId));
@@ -490,7 +520,11 @@ function planJob(data, calculator, job, stock, prints, { buyReactions, optimal }
     m.level = 1 + Math.max(0, ...m.materials.map((x) => levels.get(x.typeId) ?? 0));
     levels.set(m.typeId, m.level);
   }
-  makes.sort((a, b) => a.level - b.level || b.kind.localeCompare(a.kind) || a.name.localeCompare(b.name));
+  // With reactions in another place, everything there is done in one go: first what the reactions take, then all of them, then the rest.
+  const feeds = new Set();
+  for (const m of makes.toReversed().sort((a, b) => b.level - a.level)) if (m.kind === 'reaction' || feeds.has(m.typeId)) for (const x of m.materials) feeds.add(x.typeId);
+  for (const m of makes) m.phase = !apart ? 0 : m.kind === 'reaction' ? 1 : feeds.has(m.typeId) ? 0 : 2;
+  makes.sort((a, b) => a.phase - b.phase || a.level - b.level || b.kind.localeCompare(a.kind) || a.name.localeCompare(b.name));
 
   const total = missing.length ? null : Object.values(costs).reduce((sum, n) => sum + n, 0);
   // Bought only because the blueprint isn't there. What making them would save shows whether it is worth getting.
@@ -498,6 +532,7 @@ function planJob(data, calculator, job, stock, prints, { buyReactions, optimal }
   const allBought = result.missing.length || result.blueprint.unknown ? null : result.total;
   return {
     result, blueprint, buying: buying.sort((a, b) => (b.total ?? Infinity) - (a.total ?? Infinity) || a.name.localeCompare(b.name)), parts, makes, costs, total, missing,
+    moves: ['build', 'react'].map((to, side) => ({ step: `move/${to}`, to, materials: moves[side].sort((a, b) => a.name.localeCompare(b.name)) })).filter((m) => m.materials.length),
     lacking,
     withBlueprints: saves > 1 ? { count: withAll.rows.filter((r) => r.built && !r.made.print).length, saves } : { count: 0, saves: 0 },
     saved: total === null || allBought === null ? null : allBought + costs.shipping - total,
@@ -528,8 +563,8 @@ function systemFinder(data) {
 /**
  * Plans every queued job, oldest first. They share what someone has: what one job uses, the next can't. Jobs whose materials were
  * bought come before the others in that, or another job would use those while the shopping list leaves out what is then missing.
- * Job fees are those of the system a job is built in. The parts from reactions keep the reaction system of the settings, as
- * they are mostly made elsewhere.
+ * Job fees are those of the system a job is built in, and for the reactions that make its parts, of the system those are run in.
+ * Without a place for reactions they are run where the job is built, or if they can't be, in the reaction system of the settings.
  * @param calculatorIn gives a calculator with these settings changed: buildSystemId and reactionSystemId. It has buildComponents
  *                   off, because the plan decides that itself, and includeInvention on
  * @param stock      from createStock(), what they have or are making, which is used up here
@@ -542,9 +577,9 @@ function systemFinder(data) {
 export function planQueue(data, calculatorIn, queue, { stock, places, everything, usable, buyReactions = false, optimal = false }) {
   const named = new Map([...places].map(([id, name]) => [plain(name), id]));
   const systemOf = systemFinder(data), calculators = new Map();
-  const calculatorFor = (system, reacts) => {
-    const key = system ? `${system.id}/${reacts}` : '';
-    if (!calculators.has(key)) calculators.set(key, calculatorIn(!system ? {} : reacts ? { buildSystemId: system.id, reactionSystemId: system.id } : { buildSystemId: system.id }));
+  const calculatorFor = (system, reactSystem) => {
+    const key = `${system?.id}/${reactSystem?.id}`;
+    if (!calculators.has(key)) calculators.set(key, calculatorIn({ ...(system && { buildSystemId: system.id }), ...(reactSystem && { reactionSystemId: reactSystem.id }) }));
     return calculators.get(key);
   };
   const items = new Map(everything.map((b) => [b.item_id, b]));
@@ -554,23 +589,31 @@ export function planQueue(data, calculatorIn, queue, { stock, places, everything
     const live = items.get(j.item_id);
     const print = j.item_id === null ? null : { me: live?.me ?? j.me, te: live?.te ?? j.te };
     const finished = isFinished(j);
+    const isReaction = data.recipes.get(j.blueprint_id).kind === 'reaction';
+    // A queued reaction is run where it is built, and so are those for its parts.
+    const reactLocation = isReaction ? null : j.react_location ?? null;
+    const apart = j.location !== null && reactLocation !== null && plain(j.location) !== plain(reactLocation);
+    const placeId = (location, nowhere) => named.get(plain(location)) ?? nowhere;
     const job = { blueprintId: j.blueprint_id, runs: j.runs, choices: j.choices, shipping: j.shipping, print,
       // A place where they have nothing doesn't count as anywhere.
-      at: j.location === null ? undefined : named.get(plain(j.location)) ?? NOWHERE };
+      at: j.location === null ? undefined : placeId(j.location, NOWHERE), reactAt: apart ? placeId(reactLocation, NOWHERE_TO_REACT) : undefined };
     const system = j.location === null ? undefined : systemOf(j.location);
-    const isReaction = data.recipes.get(j.blueprint_id).kind === 'reaction';
-    const reactsHere = isReaction && system?.security < HIGH_SECURITY;
-    const calculator = calculatorFor(system, reactsHere);
+    const reactsAt = reactLocation ?? j.location, reactSystem = reactsAt === null ? undefined : systemOf(reactsAt);
+    const canReact = !(reactSystem?.security >= HIGH_SECURITY);
+    const calculator = calculatorFor(system, canReact ? reactSystem : undefined);
+    const known = (id) => id > 0 ? id : null;
     // A finished job takes nothing away from the others.
     const plan = planJob(data, calculator, job, finished ? createStock() : stock, finished ? structuredClone(prints) : prints, { buyReactions, optimal });
-    return { id: j.id, blueprintId: j.blueprint_id, finished, done: j.done, copyRuns: j.copy_runs, mostRuns: j.copy_runs ?? MAX_RUNS, print, location: j.location, builtAt: job.at > 0 ? job.at : null, placeKnown: job.at !== NOWHERE,
-      facilities: calculator.facilities, systemKnown: Boolean(system), noReactions: isReaction && Boolean(system) && !reactsHere,
+    return { id: j.id, printThere: Boolean(live) && job.at !== undefined && live.location === job.at, blueprintId: j.blueprint_id, finished, done: j.done, copyRuns: j.copy_runs, mostRuns: j.copy_runs ?? MAX_RUNS, print, location: j.location, builtAt: known(job.at),
+      // Where the reactions for its parts are run. reactsAt is null while that isn't known.
+      reactLocation, reactsAt: canReact || reactLocation !== null ? reactsAt : null, reactAt: reactsAt === null ? null : known(placeId(reactsAt, NOWHERE)), canReact, reactSystemKnown: Boolean(reactSystem) && canReact, apart, placeKnown: job.at !== NOWHERE,
+      facilities: calculator.facilities, systemKnown: Boolean(system), noReactions: isReaction && Boolean(system) && !canReact,
       printAt: live && job.at !== undefined && live.location !== job.at ? live.location : null, gone: j.item_id !== null && !live, ...plan };
   };
-  const known = queue.filter((j) => data.recipes.has(j.blueprint_id));
+  const planned = queue.filter((j) => data.recipes.has(j.blueprint_id));
   const bought = (j) => j.done.includes('buy');
-  const plans = new Map([...known.filter(bought), ...known.filter((j) => !bought(j))].map((j) => [j, planOne(j)]));
-  return known.map((j) => plans.get(j));
+  const plans = new Map([...planned.filter(bought), ...planned.filter((j) => !bought(j))].map((j) => [j, planOne(j)]));
+  return planned.map((j) => plans.get(j));
 }
 
 /**
@@ -588,48 +631,71 @@ export function needMore(before, after) {
     && [...toBuy(j)].some(([typeId, units]) => units > (earlier.get(j.id).get(typeId) ?? 0)));
 }
 
-/** What the steps of a job that aren't ticked still take out of the hangars, less what those steps make and what is on the list to buy: Map(type -> units) */
-function stillTakes(job, withBuild) {
-  const units = new Map(), add = (typeId, n) => units.set(typeId, (units.get(typeId) ?? 0) + n);
-  const makes = job.makes.filter((m) => !job.done.includes(m.step));
-  for (const step of withBuild ? [...makes, job.build] : makes) for (const m of step.materials) add(m.typeId, m.quantity);
-  for (const m of makes) add(m.typeId, -m.units);
-  if (!job.done.includes('buy')) for (const b of job.buying) if (!b.forInvention) add(b.typeId, -b.buy);
-  return units;
-}
-
 /**
- * Checks whether what the last step of a job takes is at the place it is built, and in which hangars. This only goes by what lies
- * there now, not by what is still being made. Null for a finished job, or one without a place.
+ * Checks whether what each step takes is at the place it is done, and in which hangars. This only goes by what lies there now, not
+ * by what is still being made. Moving things between the two places of a job is a step too, done where they come from.
  * @param jobs   from planQueue()
- * @param stacks from stacksAt(), for the places of these jobs
+ * @param stacks from stacksAt(), for the places these jobs are built and react at
+ * @returns Map(one of a job's makes or moves, or its build -> { ready, together, materials }), without steps that are done, and
+ *          those whose place isn't filled in
  */
-export function finalCheck(data, job, jobs, stacks) {
-  if (job.finished || job.location === null) return null;
-  const others = jobs.filter((j) => j !== job && !j.finished && j.builtAt === job.builtAt).map((j) => ({ name: data.types.get(j.build.typeId).name, takes: stillTakes(j, true) }));
-  const own = stillTakes(job, false);
-  const materials = job.build.materials.map(({ typeId, name, quantity: needed }) => {
-    const where = stacks.filter((s) => s.location === job.builtAt && s.type_id === typeId).map((s) => ({
+export function stepChecks(data, jobs, stacks) {
+  const lying = Map.groupBy(stacks, (s) => `${s.location}/${s.type_id}`), wheres = new Map();
+  /** What there is of something at a place, by hangar and container, with why a job can't use it */
+  const whereIs = (typeId, place) => {
+    const key = `${place}/${typeId}`;
+    if (!wheres.has(key)) wheres.set(key, (lying.get(key) ?? []).map((s) => ({
       owner: s.owner, hangar: s.hangar, units: s.quantity, containerId: s.container_id,
       container: s.container_type_id && (s.container_name ?? data.types.get(s.container_type_id)?.name ?? 'Container'),
       // EVE only takes materials that are packaged and in a hangar, or in a container there.
       problem: data.types.get(s.container_type_id)?.categoryId === SHIP_CATEGORY ? 'ship' : s.assembled ? 'assembled' : s.owner.startsWith('corp:') && s.hangar === 0 ? 'loose' : null,
-    })).sort((a, b) => Boolean(a.problem) - Boolean(b.problem) || b.units - a.units);
-    const there = where.reduce((sum, w) => sum + (w.problem ? 0 : w.units), 0);
-    // Enough for this step, but not once something else has taken its share
-    const wanted = [{ name: null, takes: own }, ...others].map((o) => ({ name: o.name, units: Math.max(0, o.takes.get(typeId) ?? 0) })).filter((o) => o.units > 0);
-    const shared = there >= needed && needed + wanted.reduce((sum, o) => sum + o.units, 0) > there ? wanted : [];
-    return { typeId, name, needed, there, where, shared };
-  });
-  // One job in EVE takes everything from one hangar or container.
-  const inOne = new Map();
-  for (const m of materials) {
-    for (const w of m.where) if (!w.problem && w.units >= m.needed) {
-      const key = [w.owner, w.hangar, w.containerId].join('/');
-      inOne.set(key, (inOne.get(key) ?? 0) + 1);
+    })).sort((a, b) => Boolean(a.problem) - Boolean(b.problem) || b.units - a.units));
+    return wheres.get(key);
+  };
+  const usable = (typeId, place) => whereIs(typeId, place).reduce((sum, w) => sum + (w.problem ? 0 : w.units), 0);
+
+  const steps = [];
+  for (const job of jobs) {
+    if (job.finished) continue;
+    for (const what of [...job.makes, ...job.moves, job.build]) {
+      if (what.step && job.done.includes(what.step)) continue;
+      const reacts = what !== job.build && (what.kind === 'reaction' || what.to === 'build');
+      const place = reacts ? job.reactAt : job.builtAt;
+      steps.push({ job, what, place, known: (reacts ? job.reactsAt : job.location) !== null,
+        // Where what comes out of it ends up
+        leaves: what.to ? { place: what.to === 'build' ? job.builtAt : job.reactAt, items: what.materials } : what === job.build ? null : { place, items: [{ typeId: what.typeId, quantity: what.units }] } });
     }
   }
-  return { ready: materials.filter((m) => m.there >= m.needed).length, together: [...inOne.values()].includes(materials.length), materials };
+  /** What the other steps of a job take at a place, less what its steps still bring there and what is on its list to buy for there */
+  const takes = (job, except, typeId, place) => {
+    let units = 0;
+    for (const s of steps) {
+      if (s.job !== job || s === except) continue;
+      if (s.place === place) for (const m of s.what.materials) if (m.typeId === typeId) units += m.quantity;
+      if (s.leaves?.place === place) for (const i of s.leaves.items) if (i.typeId === typeId) units -= i.quantity;
+    }
+    if (!job.done.includes('buy')) for (const b of job.buying) if (b.typeId === typeId && !b.forInvention) units -= !job.apart ? b.buy : place === job.reactAt ? b.toReact : b.buy - b.toReact;
+    return Math.max(0, units);
+  };
+
+  const checks = new Map();
+  for (const step of steps.filter((s) => s.known)) {
+    const { job, what, place } = step;
+    const inOne = new Map();
+    const materials = what.materials.map(({ typeId, name, quantity: needed }) => {
+      const where = whereIs(typeId, place), there = usable(typeId, place);
+      for (const w of where) if (!w.problem && w.units >= needed) {
+        const key = [w.owner, w.hangar, w.containerId].join('/');
+        inOne.set(key, (inOne.get(key) ?? 0) + 1);
+      }
+      // Enough for this step, but not once something else has taken its share. name: null for another step of this job
+      const others = there < needed ? [] : jobs.map((j) => ({ name: j === job ? null : data.types.get(j.build.typeId).name, units: takes(j, step, typeId, place) })).filter((o) => o.units > 0);
+      return { typeId, name, needed, there, where, shared: needed + others.reduce((sum, o) => sum + o.units, 0) > there ? others : [] };
+    });
+    // One job in EVE takes everything from one hangar or container.
+    checks.set(what, { ready: materials.filter((m) => m.there >= m.needed).length, together: [...inOne.values()].includes(materials.length), materials });
+  }
+  return checks;
 }
 
 /** Everything the unfinished jobs still have to buy, added up. */
