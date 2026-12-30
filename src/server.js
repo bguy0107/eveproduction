@@ -9,7 +9,7 @@ import { copiesForSale } from './blueprint-copies.js';
 import { blueprintToBuy } from './blueprint-sales.js';
 import { loadMarket, topBuyOrders } from './market.js';
 import { createCalculator, readSettings } from './costs.js';
-import { bestBlueprints, blueprintPlaces, blueprintRows, buildableTypes, isListed, itemRows, readOwned, saleFigures } from './inventory.js';
+import { bestBlueprints, blueprintPlaces, blueprintRows, buildableTypes, isListed, itemRows, readOwned, saleFigures, stacksAt } from './inventory.js';
 import {
   archiveProgress, availablePeriods, closestPeriod, compare, createSharedTrades, historyPending, overpriced, PERIODS, priceChanges, tradeReader, typesToFollow,
 } from './history.js';
@@ -23,7 +23,7 @@ import { JITA, STATIONS } from './stations.js';
 import { marginRows, tradeMargin } from './margins.js';
 import { ownedUnits, searchItems, SHORTEST_SEARCH } from './search.js';
 import { inventionJobs } from './invention.js';
-import { addToQueue, changeJob, createStock, needMore, planQueue, QueueError, queuedJobs, removeJob, shoppingList, unfinishedJobs } from './queue.js';
+import { addToQueue, changeJob, createStock, finalCheck, needMore, planQueue, QueueError, queuedJobs, removeJob, shoppingList, unfinishedJobs } from './queue.js';
 import { addWish, changeWish, clearWishes, removeWish, WishError, wishes, wishRows } from './wishlist.js';
 import { JOBS, jobRows, jobWaits } from './jobs.js';
 import { contractDetails, contractRows, CONTRACTS, openContracts } from './contracts.js';
@@ -621,11 +621,13 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     const { station, prices, picked, borrowed } = bases;
     const { planned, places, calculator } = planFor(req, asked, bases);
     const sales = !planned.length ? null : station === JITA ? await salesFor(asked, 30) : hubSales(asked, station, prices, hubPeriodsFor(req, station).period);
-    const jobs = planned.map(({ result, ...job }) => {
+    const stacks = stacksAt(db, ownersFor(req), [...new Set(planned.map((j) => j.builtAt).filter(Boolean))]);
+    const jobs = planned.map((plan) => {
+      const { result, ...job } = plan;
       const buildCost = job.total === null ? null : job.total / result.units;
       const { name, jita, estimate, usualPrice, profit, margin, dailyVolume } = saleFigures(data,
         { ...result, buildCost, ...calculator.profitAt(result.jita, buildCost) }, calculator, sales);
-      return { ...job, typeId: result.productId, name, units: result.units, buildCost, jita, estimate, usualPrice, profit, margin, dailyVolume };
+      return { ...job, final: finalCheck(data, plan, planned, stacks), typeId: result.productId, name, units: result.units, buildCost, jita, estimate, usualPrice, profit, margin, dailyVolume };
     });
     const atJita = new Set(jobs.flatMap((j) => [...j.buying, ...j.parts]).map((b) => b.typeId).filter((id) => borrowed.has(id)));
     await sendPacked(req, res, { ...picked, borrowed: [...atJita], jobs, shopping: shoppingList(jobs), places: Object.fromEntries(places), facilities: calculator.facilities });

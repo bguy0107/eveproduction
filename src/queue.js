@@ -1,6 +1,7 @@
 import { DECRYPTORS, INVENTED_ME } from './invention.js';
 import { samePrints } from './inventory.js';
 
+const SHIP_CATEGORY = 6;
 const BLUEPRINT_CATEGORY = 9;
 const MAX_RUNS = 10_000;
 
@@ -562,7 +563,7 @@ export function planQueue(data, calculatorIn, queue, { stock, places, everything
     const calculator = calculatorFor(system, reactsHere);
     // A finished job takes nothing away from the others.
     const plan = planJob(data, calculator, job, finished ? createStock() : stock, finished ? structuredClone(prints) : prints, { buyReactions, optimal });
-    return { id: j.id, blueprintId: j.blueprint_id, finished, done: j.done, copyRuns: j.copy_runs, mostRuns: j.copy_runs ?? MAX_RUNS, print, location: j.location, placeKnown: job.at !== NOWHERE,
+    return { id: j.id, blueprintId: j.blueprint_id, finished, done: j.done, copyRuns: j.copy_runs, mostRuns: j.copy_runs ?? MAX_RUNS, print, location: j.location, builtAt: job.at > 0 ? job.at : null, placeKnown: job.at !== NOWHERE,
       facilities: calculator.facilities, systemKnown: Boolean(system), noReactions: isReaction && Boolean(system) && !reactsHere,
       printAt: live && job.at !== undefined && live.location !== job.at ? live.location : null, gone: j.item_id !== null && !live, ...plan };
   };
@@ -585,6 +586,50 @@ export function needMore(before, after) {
   const earlier = new Map(before.map((j) => [j.id, toBuy(j)]));
   return after.filter((j) => !j.finished && j.done.includes('buy') && earlier.has(j.id)
     && [...toBuy(j)].some(([typeId, units]) => units > (earlier.get(j.id).get(typeId) ?? 0)));
+}
+
+/** What the steps of a job that aren't ticked still take out of the hangars, less what those steps make and what is on the list to buy: Map(type -> units) */
+function stillTakes(job, withBuild) {
+  const units = new Map(), add = (typeId, n) => units.set(typeId, (units.get(typeId) ?? 0) + n);
+  const makes = job.makes.filter((m) => !job.done.includes(m.step));
+  for (const step of withBuild ? [...makes, job.build] : makes) for (const m of step.materials) add(m.typeId, m.quantity);
+  for (const m of makes) add(m.typeId, -m.units);
+  if (!job.done.includes('buy')) for (const b of job.buying) if (!b.forInvention) add(b.typeId, -b.buy);
+  return units;
+}
+
+/**
+ * Checks whether what the last step of a job takes is at the place it is built, and in which hangars. This only goes by what lies
+ * there now, not by what is still being made. Null for a finished job, or one without a place.
+ * @param jobs   from planQueue()
+ * @param stacks from stacksAt(), for the places of these jobs
+ */
+export function finalCheck(data, job, jobs, stacks) {
+  if (job.finished || job.location === null) return null;
+  const others = jobs.filter((j) => j !== job && !j.finished && j.builtAt === job.builtAt).map((j) => ({ name: data.types.get(j.build.typeId).name, takes: stillTakes(j, true) }));
+  const own = stillTakes(job, false);
+  const materials = job.build.materials.map(({ typeId, name, quantity: needed }) => {
+    const where = stacks.filter((s) => s.location === job.builtAt && s.type_id === typeId).map((s) => ({
+      owner: s.owner, hangar: s.hangar, units: s.quantity, containerId: s.container_id,
+      container: s.container_type_id && (s.container_name ?? data.types.get(s.container_type_id)?.name ?? 'Container'),
+      // EVE only takes materials that are packaged and in a hangar, or in a container there.
+      problem: data.types.get(s.container_type_id)?.categoryId === SHIP_CATEGORY ? 'ship' : s.assembled ? 'assembled' : s.owner.startsWith('corp:') && s.hangar === 0 ? 'loose' : null,
+    })).sort((a, b) => Boolean(a.problem) - Boolean(b.problem) || b.units - a.units);
+    const there = where.reduce((sum, w) => sum + (w.problem ? 0 : w.units), 0);
+    // Enough for this step, but not once something else has taken its share
+    const wanted = [{ name: null, takes: own }, ...others].map((o) => ({ name: o.name, units: Math.max(0, o.takes.get(typeId) ?? 0) })).filter((o) => o.units > 0);
+    const shared = there >= needed && needed + wanted.reduce((sum, o) => sum + o.units, 0) > there ? wanted : [];
+    return { typeId, name, needed, there, where, shared };
+  });
+  // One job in EVE takes everything from one hangar or container.
+  const inOne = new Map();
+  for (const m of materials) {
+    for (const w of m.where) if (!w.problem && w.units >= m.needed) {
+      const key = [w.owner, w.hangar, w.containerId].join('/');
+      inOne.set(key, (inOne.get(key) ?? 0) + 1);
+    }
+  }
+  return { ready: materials.filter((m) => m.there >= m.needed).length, together: [...inOne.values()].includes(materials.length), materials };
 }
 
 /** Everything the unfinished jobs still have to buy, added up. */

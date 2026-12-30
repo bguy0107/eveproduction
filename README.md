@@ -329,6 +329,11 @@ Everyone has a queue of their own. A blueprint you add is a job.
 - **Steps** are in the order they can be done: get the blueprint, buy what is missing, run reactions and build components, and build the item. Parts in one step can be
   made at the same time. Ticking a step only marks it. When you change the runs, **Build at** or what a job makes itself, and there is
   more to buy because of it, the tick for buying comes off, so it is on the shopping list again. The boxes at the top and new prices don't take ticks off. Once the last one is ticked, the job no longer needs any materials.
+- **Final Materials Check** is in the last step of a job. It folds out to a list of what that step takes, with how much is at **Build at** and in whose hangar: a
+  character's, or which of a corporation's seven, and the container it is in. The line itself counts how many of the materials are there in full, like 5/8. It only
+  counts what lies there now, whether or not **Use Items Already In Hangar** is on, for the owner picked at the top. Things in a ship, assembled ships and what
+  isn't in a corporation hangar are listed but don't count, because a job can't use them like that. It warns when another step or job needs the same materials
+  and there isn't enough for all, and when they aren't together in one hangar or container, which a job in EVE needs.
 - **Make or buy:** parts are built, reacted or bought so that the whole job costs the least. Only whole runs count, so a reaction that makes 10,000 units for a job
   that needs 400 costs the whole run, but parts that need the same thing share it. You can choose otherwise for each part, which also overrides **Optimal Profit**. The app
   tries many combinations, and not every one there is, so for large builds there could be a slightly cheaper one.

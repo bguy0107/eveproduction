@@ -5,7 +5,7 @@ import { loadStaticData } from '../src/sde.js';
 import { loadMarket } from '../src/market.js';
 import { seedSampleMarket } from '../src/demo.js';
 import { createCalculator, readSettings } from '../src/costs.js';
-import { createStock, needMore, planQueue, shoppingList } from '../src/queue.js';
+import { createStock, finalCheck, needMore, planQueue, shoppingList } from '../src/queue.js';
 
 const db = openDb(':memory:');
 seedSampleMarket(db);
@@ -311,4 +311,37 @@ test('a tick for buying only comes off when there is more to buy', () => {
   const plenty = new Map([[PLATE, 1e6], [RIFTER, 1e3], ...[34, PYERITE, MEXALLON, 37, 38, 39, 40, COMPOSITE].map((id) => [id, 1e9])]);
   assert.deepEqual(more({ runs: 3 }, plenty), []);
   assert.deepEqual(more({ location: 'Far Station' }, plenty), [base.id]);
+});
+
+test('the last step is checked against what is in the hangars where it is built', () => {
+  const wolf = print(WOLF_BP, -1, 2), rifter = print(RIFTER_BP);
+  const at = { location: 'Here Station' }, SHIP = RIFTER;
+  const stack = (type_id, quantity, more = {}) => ({ owner: 'corp:1', type_id, quantity, location: HERE, hangar: 3, assembled: 0, container_id: null, container_type_id: null, container_name: null, ...more });
+  const check = (queue, stacks) => { const jobs = plan(queue, [wolf, rifter]); return finalCheck(data, jobs[0], jobs, stacks); };
+  const [{ build: { materials } }] = plan([job(wolf, at)], [wolf]);
+  const all = (more) => materials.map((m) => stack(m.typeId, m.quantity, more));
+  const others = (typeId) => all().filter((s) => s.type_id !== typeId);
+
+  assert.equal(check([job(wolf)], all()), null); // no place
+  assert.equal(check([job(wolf, { ...at, done: ['build'] })], all()), null); // finished
+  const none = check([job(wolf, { location: 'Nowhere' })], all());
+  assert.deepEqual([none.ready, none.materials.length, none.together], [0, materials.length, false]);
+  const full = check([job(wolf, at)], all());
+  assert.deepEqual([full.ready, full.together], [materials.length, true]);
+  assert.equal(check([job(wolf, at)], all({ location: THERE })).ready, 0);
+
+  // Spread over two hangars, it is all there but not together
+  const spread = check([job(wolf, at)], [...others(RIFTER), stack(RIFTER, 1, { owner: 'char:1', hangar: 0 })]);
+  assert.deepEqual([spread.ready, spread.together], [materials.length, false]);
+  // What a job can't take is listed and doesn't count
+  for (const [more, problem] of [[{ assembled: 1 }, 'assembled'], [{ hangar: 0 }, 'loose'], [{ container_id: 9, container_type_id: SHIP }, 'ship']]) {
+    const c = check([job(wolf, at)], [...others(RIFTER), stack(RIFTER, 1, more)]), row = c.materials.find((m) => m.typeId === RIFTER);
+    assert.deepEqual([c.ready, row.there, row.where[0].units, row.where[0].problem], [materials.length - 1, 0, 1, problem]);
+  }
+  // Another job that counts on the same Mexallon, because its materials were ticked as bought
+  const shared = (more) => check([job(wolf, at), job(rifter, { ...at, ...more })], all()).materials.find((m) => m.typeId === MEXALLON).shared.map((s) => s.name);
+  assert.deepEqual(shared({ done: ['buy'] }), ['Rifter']);
+  assert.deepEqual(shared({}), []); // still on its list to buy
+  assert.deepEqual(shared({ done: ['buy', 'build'] }), []);
+  assert.deepEqual(shared({ done: ['buy'], location: 'There Station' }), []);
 });

@@ -101,7 +101,9 @@ CREATE TABLE IF NOT EXISTS assets (
   quantity INTEGER NOT NULL, root_location_id INTEGER,
   -- The corporation hangar it is in, from 1 to 7, also when it is in a container there. 0 when it isn't in one, and empty
   -- when it was last read before the app kept this. assembled is 1 for things that are unpacked, such as a container in use.
-  hangar INTEGER, assembled INTEGER, PRIMARY KEY (owner, item_id));
+  hangar INTEGER, assembled INTEGER,
+  -- The container or ship it is in, as for blueprints. Only containers get a name here, not ships.
+  container_id INTEGER, container_type_id INTEGER, container_name TEXT, PRIMARY KEY (owner, item_id));
 CREATE TABLE IF NOT EXISTS blueprints (
   owner TEXT NOT NULL, item_id INTEGER NOT NULL, type_id INTEGER NOT NULL, quantity INTEGER NOT NULL,
   runs INTEGER NOT NULL, me INTEGER NOT NULL, te INTEGER NOT NULL,
@@ -216,7 +218,8 @@ export function openDb(file) {
   const added = [['characters', 'roles_checked_at', 'INTEGER'], ['history_files', 'all_items', 'INTEGER NOT NULL DEFAULT 0'],
     ['types', 'volume', 'REAL'], ['types', 'published', 'INTEGER'], ['blueprints', 'root_location_id', 'INTEGER'],
     ['blueprints', 'container_id', 'INTEGER'], ['blueprints', 'container_type_id', 'INTEGER'], ['blueprints', 'container_name', 'TEXT'],
-    ['assets', 'hangar', 'INTEGER'], ['assets', 'assembled', 'INTEGER'], ['market_books', 'due_at', 'INTEGER'],
+    ['assets', 'hangar', 'INTEGER'], ['assets', 'assembled', 'INTEGER'],
+    ['assets', 'container_id', 'INTEGER'], ['assets', 'container_type_id', 'INTEGER'], ['assets', 'container_name', 'TEXT'], ['market_books', 'due_at', 'INTEGER'],
     ['market_books', 'status', 'TEXT'], ['market_books', 'quiet', 'INTEGER'],
     ['characters', 'order_limit', 'INTEGER'],
     ['characters', 'accounting', 'INTEGER'], ['characters', 'broker_relations', 'INTEGER'],

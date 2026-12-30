@@ -1,12 +1,14 @@
 import { describeItems, worthOf } from './contracts.js';
 
+/** The groups of the containers people keep things in, as a list for SQL */
+export const CONTAINER_GROUPS = "('Cargo Container', 'Secure Cargo Container', 'Audit Log Secure Container', 'Freight Container')";
+
 /*
  * What is waiting in one corporation hangar, by structure. Offices are only what the hangars are in, and an unpacked
  * container usually stays when its contents leave, so neither counts as something to ship.
  */
 const TO_SHIP = `FROM assets a LEFT JOIN types t ON t.id = a.type_id
-  WHERE a.type_id <> 27 AND NOT (a.assembled = 1 AND COALESCE(t.group_name, '') IN
-    ('Cargo Container', 'Secure Cargo Container', 'Audit Log Secure Container', 'Freight Container'))`;
+  WHERE a.type_id <> 27 AND NOT (a.assembled = 1 AND COALESCE(t.group_name, '') IN ${CONTAINER_GROUPS})`;
 
 const list = (owners) => owners.map(() => '?').join();
 

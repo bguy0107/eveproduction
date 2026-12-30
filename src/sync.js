@@ -1,5 +1,6 @@
 import { transaction } from './db.js';
 import { sharedRuns } from './patience.js';
+import { CONTAINER_GROUPS } from './shipping.js';
 
 const ROLE_RECHECK_MS = 3600_000;
 const OFFICE = 27; // what a corporation's hangars are in
@@ -39,9 +40,11 @@ export function saveAssets(db, owner, assets, blueprints, containerNames = new M
   transaction(db, () => {
     db.prepare('DELETE FROM assets WHERE owner = ?').run(owner);
     db.prepare('DELETE FROM blueprints WHERE owner = ?').run(owner);
-    const addAsset = db.prepare('INSERT OR REPLACE INTO assets VALUES (?, ?, ?, ?, ?, ?, ?)');
+    const addAsset = db.prepare('INSERT OR REPLACE INTO assets VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
     for (const a of assets) {
-      addAsset.run(owner, a.item_id, a.type_id, a.quantity, rootLocation(a, byItemId), hangarOf(a, byItemId), a.is_singleton ? 1 : 0);
+      const container = containerOf(a, byItemId);
+      addAsset.run(owner, a.item_id, a.type_id, a.quantity, rootLocation(a, byItemId), hangarOf(a, byItemId), a.is_singleton ? 1 : 0,
+        container?.item_id ?? null, container?.type_id ?? null, containerNames.get(container?.item_id) ?? null);
     }
     const addBlueprint = db.prepare('INSERT OR REPLACE INTO blueprints VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
     for (const b of blueprints) {
@@ -62,10 +65,12 @@ export function createSync({ db, esi, accounts, names, progress, minIntervalMs, 
       UNION SELECT root_location_id FROM blueprints WHERE owner = ? AND root_location_id IS NOT NULL`)
       .all(owner, owner).map((r) => r.id), token);
 
-  /** The names people gave the containers and ships that hold blueprints. */
+  /** The names people gave the containers that hold anything, and the ships that hold blueprints. */
   async function nameContainers(owner, base, token, assets, blueprints) {
     const byItemId = new Map(assets.map((a) => [a.item_id, a]));
-    const ids = [...new Set(blueprints.map((b) => containerOf(b, byItemId)?.item_id).filter(Boolean))];
+    const boxTypes = new Set(db.prepare(`SELECT id FROM types WHERE group_name IN ${CONTAINER_GROUPS}`).all().map((t) => t.id));
+    const boxes = assets.map((a) => containerOf(a, byItemId)).filter((c) => boxTypes.has(c?.type_id));
+    const ids = [...new Set([...blueprints.map((b) => containerOf(b, byItemId)), ...boxes].map((c) => c?.item_id).filter(Boolean))];
     const names = new Map();
     const ask = async (body) => {
       const { data } = await esi.request(`${base}/assets/names`, { token, method: 'POST', body });
@@ -93,7 +98,8 @@ export function createSync({ db, esi, accounts, names, progress, minIntervalMs, 
     } catch (err) {
       // The assets matter more than these names, so keep the ones from last time.
       log(`Container names failed for ${owner}: ${err.message}`);
-      for (const r of db.prepare('SELECT container_id AS id, container_name AS name FROM blueprints WHERE owner = ? AND container_name IS NOT NULL').all(owner)) {
+      for (const r of db.prepare(`SELECT container_id AS id, container_name AS name FROM blueprints WHERE owner = ? AND container_name IS NOT NULL
+        UNION SELECT container_id, container_name FROM assets WHERE owner = ? AND container_name IS NOT NULL`).all(owner, owner)) {
         if (!names.has(r.id)) names.set(r.id, r.name);
       }
     }

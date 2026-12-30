@@ -30,6 +30,12 @@ export function readOwned(db, owners) {
   };
 }
 
+/** What is at some places, for each hangar and container it is in. */
+export const stacksAt = (db, owners, places) => db.prepare(`SELECT owner, type_id, root_location_id AS location, hangar, assembled, container_id, container_type_id,
+    MAX(container_name) AS container_name, SUM(quantity) AS quantity
+  FROM assets WHERE root_location_id IN (${placeholders(places)}) AND owner IN (${placeholders(owners)})
+  GROUP BY owner, type_id, root_location_id, hangar, assembled, container_id, container_type_id`).all(...places, ...owners);
+
 const slim = ({ kind, me, runs, buildCost, jita, estimate, sell, buy, difference, differencePct, profit, margin, blueprint, missing }) =>
   ({ kind, me, runs, buildCost, jita, estimate, sell, buy, difference, differencePct, profit, margin,
     blueprintSource: blueprint.source, blueprintUnknown: Boolean(blueprint.unknown), missing: missing.length });

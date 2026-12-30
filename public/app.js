@@ -1530,6 +1530,26 @@ function feesFor(job) {
   return `Job fees are for ${index(reactions ? reaction : manufacturing)}.${why}${!reactions && job.makes.some((m) => m.kind === 'reaction') ? ` Its reactions are for ${index(reaction)}, from your settings.` : ''}`;
 }
 
+const CANT_USE = { ship: 'move it out of the ship', assembled: 'repackage it first', loose: 'move it to a hangar' };
+/** Whether everything for the last step of a job is at the station, and in whose hangars. Unlike the plan, this only counts what lies there now. */
+function finalMaterials(job) {
+  const key = `queue-final/${job.id}`, label = h('span', {}, 'Final Materials Check');
+  if (job.finished) return null;
+  if (!job.final) return fold(key, label, 'Fill in Build at', h('p', { class: 'fold-note' }, 'Fill in where this is built, at “Build at”, to check whether everything for this step is there.'));
+  const { ready, together, materials } = job.final, owners = new Map(ownerOptions()), all = ready === materials.length;
+  const hangar = (w) => w.owner.startsWith('char:') ? 'Personal hangar' : w.hangar ? `Corporation hangar ${w.hangar}` : w.hangar === 0 ? 'Outside the corporation hangars' : 'Corporation';
+  const line = (w) => h('div', { class: w.problem ? 'caution-text' : '' }, `${whole.format(w.units)} · ${(owners.get(w.owner) ?? 'Unknown owner').replace(' (corporation)', '')} · ${hangar(w)}`,
+    w.container && ` · in ${w.container}`, w.problem && ` (not counted, ${CANT_USE[w.problem]})`);
+  const sharing = (m) => m.shared.length > 0 && h('div', { class: 'caution-text' }, `Not enough for everything here: ${m.shared.map((s) => `${s.name ?? 'an earlier step'} takes ${whole.format(s.units)}`).join(', ')}`);
+  return fold(key, label, h('strong', { class: all ? 'good' : 'caution-text' }, `${ready}/${materials.length}`), [
+    h('div', { class: 'scroll' }, h('table', { class: 'final-check' }, headRow('Material', 'Needed', 'There', 'Hangars'),
+      h('tbody', {}, materials.map((m) => h('tr', {}, h('td', {}, itemCell(m, sharing(m))), h('td', {}, whole.format(m.needed)),
+        h('td', { class: m.there >= m.needed ? 'good' : 'caution-text' }, whole.format(m.there), m.there < m.needed && h('small', {}, `${whole.format(m.needed - m.there)} short`)),
+        h('td', { class: 'hangars' }, m.where.length ? m.where.map(line) : h('span', { class: 'quiet' }, 'None there'))))))),
+    all && !together && h('p', { class: 'fold-note caution-text' }, 'Everything is there, but not in one hangar or container. A job in EVE takes all its materials from one, so move them together first.'),
+    h('p', { class: 'fold-note quiet small' }, `What is at ${job.location} now, for this step alone. EVE updates assets about once an hour, so what you just moved or built can be missing.`)]);
+}
+
 /** place: what to call the station it is sold at. atJita: the materials that count at the Jita price */
 function queuePanel(job, change, places, place, atJita) {
   const at = job.location;
@@ -1562,7 +1582,7 @@ function queuePanel(job, change, places, place, atJita) {
   }
   const b = job.build;
   step(b.kind === 'reaction' ? `React ${job.name}` : `Build ${job.name}`, ['build'], tick('build', `Build ${job.name}`),
-    h('p', {}, `${plural(b.runs, 'run')}, makes ${whole.format(b.units)}. ${facts(b)}. Uses `, uses(b), '.'));
+    h('p', {}, `${plural(b.runs, 'run')}, makes ${whole.format(b.units)}. ${facts(b)}. Uses `, uses(b), '.'), finalMaterials(job));
 
   const partCost = (cost, other) => h('td', { class: cost !== null && (other === null || cost < other) && 'good' }, isk(cost));
   const parts = job.parts.length > 0 && fold(`queue-parts/${job.id}`, h('span', {}, `Make or buy the parts (${job.parts.length})`),

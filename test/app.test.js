@@ -253,7 +253,7 @@ test('each asset has one row that lists its locations, with the value change for
   const { db, browser } = await startApp(t);
   const pilot = browser();
   await pilot.signIn('1-basic');
-  const add = db.prepare("INSERT INTO assets VALUES ('char:1', ?, ?, ?, ?, 0, 0)");
+  const add = db.prepare("INSERT INTO assets VALUES ('char:1', ?, ?, ?, ?, 0, 0, NULL, NULL, NULL)");
   add.run(1, 34, 70, STATION);
   add.run(2, 34, 30, STATION);
   add.run(3, 691, 1, STATION); // a blueprint, which has its own page
@@ -830,7 +830,7 @@ test('an item shows where its blueprints are, only to people who can see them', 
   let rows = await prints(director);
   assert.equal(rows[0].place, 'Unknown location');
   assert.deepEqual([rows[1].count, rows[1].runs], [2, 40]);
-  db.prepare("INSERT INTO assets VALUES ('char:1', 7001, 691, 1, ?, 0, 0)").run(STATION);
+  db.prepare("INSERT INTO assets VALUES ('char:1', 7001, 691, 1, ?, 0, 0, NULL, NULL, NULL)").run(STATION);
   rows = await prints(director);
   assert.equal(rows[0].place, 'Jita 4-4');
 });
@@ -1623,6 +1623,7 @@ test('a database from before hangars were kept reads corporation assets again', 
   t.after(() => rmSync(path.dirname(file), { recursive: true }));
   let db = openDb(file);
   db.exec(`DROP INDEX assets_hangar; ALTER TABLE assets DROP COLUMN hangar; ALTER TABLE assets DROP COLUMN assembled;
+    ALTER TABLE assets DROP COLUMN container_id; ALTER TABLE assets DROP COLUMN container_type_id; ALTER TABLE assets DROP COLUMN container_name;
     INSERT INTO assets VALUES ('corp:1', 1, 34, 5, 60003760); INSERT INTO corporations (id, name, sync_after) VALUES (1, 'Corp', 99)`);
   db.close();
   db = openDb(file);
@@ -1918,6 +1919,13 @@ test('blueprints go into the build queue of whoever adds them, and each copy onl
   assert.deepEqual(await buildAt('o'), [200, [`Unknown location ${STRUCTURE}`, true, 500]]);
   assert.deepEqual((await buildAt(5))[0], 400);
   assert.deepEqual((await buildAt(''))[1].slice(0, 2), [null, true]);
+  // The last step looks at what is in the hangars where it is built
+  assert.equal((await director.get('/queue')).jobs[0].final, null); // nowhere yet
+  await buildAt('unknown');
+  const { final } = (await director.get('/queue?stock=0')).jobs[0], tritanium = final.materials.find((m) => m.typeId === 34);
+  assert.deepEqual([final.ready, final.together, tritanium.there], [0, false, 500]);
+  assert.deepEqual(tritanium.where.map((w) => [w.owner, w.units, w.container]), [['char:1', 500, 'BPO box']]);
+  await buildAt('');
   // Buying is ticked until there is more to buy, going by the page as someone has it
   const put = (what, query = '') => send(director, 'PUT', `/queue/${job.id}${query}`, what);
   const ticks = async () => (await director.get('/queue')).jobs[0].done;
