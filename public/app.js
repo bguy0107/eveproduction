@@ -1826,6 +1826,22 @@ const chanceText = (n) => n > 0.99 && n < 1 ? 'Over 99%' : `${(n * 100).toFixed(
 /** A number that is an average, so it can have a fraction */
 const about = (n) => n.toLocaleString('en-US', { maximumFractionDigits: n < 10 ? 1 : 0 });
 
+/** The Tech I copies at the places of a job, for next to its name */
+function copiesNote({ copiesThere: places, source, finished, attempts }, names) {
+  if (finished || !places.length) return null;
+  const sum = (key) => places.reduce((n, p) => n + p[key], 0);
+  return h('span', { class: 'original-note good', title: `${places.map((p) => `${plural(p.runs, 'run')} of ${source} copies at ${names[p.location] ?? 'an unknown place'}`).join('\n')}\nThis job takes ${plural(attempts, 'run')}.` },
+    `✓ ${plural(sum('copies'), 'Tech I copy', 'Tech I copies')} present, ${plural(sum('runs'), 'run')}`);
+}
+/** Whether the Tech I original to invent from is where a job copies it, for next to the job's name. Relics have none. */
+function originalNote({ original, relic, source, finished, copiesAt, lacking }, places) {
+  if (relic || finished) return null;
+  const where = original && (places[original.location] ?? 'an unknown place');
+  if (original?.there) return h('span', { class: 'original-note good', title: `The original ${source} is at ${where}` }, '✓ Tech I original present');
+  return h('span', { class: 'original-note caution-text', title: original ? `The original ${source} has to be moved to ${copiesAt} to copy it there` : `You don’t have an original ${source}${lacking.length ? '' : ', but your copies are enough for this job'}` },
+    cautionSign(), original ? ` Tech I original is at ${where}` : ' No Tech I original');
+}
+
 function inventionPanel(job, change, places, place, atJita) {
   const id = `invent-${job.id}`, at = job.location, { copies } = job;
   const has = (step) => job.done.includes(step);
@@ -1862,15 +1878,13 @@ function inventionPanel(job, change, places, place, atJita) {
   const profit = job.profit === null ? null : job.profit * job.units;
   const done = job.finished ? 'Finished' : `${count} of ${steps.length} steps done`;
   const missingSkills = job.finished ? [] : job.skills?.filter((s) => s.missing) ?? [];
-  const lacks = !job.finished && needsPrint && !has('blueprint');
   const folder = jobFolder(inventionFolds, job.id, job.name, () => panel, 'job');
   const expected = `about ${about(job.copiesOut)} ${job.copiesOut === 1 ? 'copy' : 'copies'}`;
   const fees = (label, f, known, where) => `${label} fees are for ${f.system}, cost index ${(f.index * 100).toFixed(2)}%.${known ? '' : where ? ` That is from your settings, because the app can’t tell which system “${where}” is in.` : ' That is from your settings, until you fill in where to do it.'}`;
   const panel = h('section', { class: 'panel queued', 'aria-label': job.name },
     wishable(h('div', { class: 'heading' }, folder.button, icon(job.blueprintId, 'bpc'),
-      h('div', {}, h('h2', {}, h('a', { href: `#item/${job.productId}`, target: '_blank' }, job.name)), h('p', { class: 'quiet small' }, `From the ${job.source}`)),
-      h('div', { class: 'job-line' }, lacks && h('span', { class: 'sign', role: 'img', 'aria-label': 'Blueprint missing', title: 'You don’t have the blueprint to invent from' }),
-        h('span', {}, plural(job.attempts, 'attempt')), h('span', {}, expected), h('span', {}, money(profit), ' profit'), h('strong', { class: job.finished && 'good' }, done)),
+      h('div', {}, h('h2', {}, h('a', { href: `#item/${job.productId}`, target: '_blank' }, job.name), originalNote(job, places), copiesNote(job, places)), h('p', { class: 'quiet small' }, `From the ${job.source}`)),
+      h('div', { class: 'job-line' }, h('span', {}, plural(job.attempts, 'attempt')), h('span', {}, expected), h('span', {}, money(profit), ' profit'), h('strong', { class: job.finished && 'good' }, done)),
       h('div', { class: 'in-game' }, h('label', { class: 'check' }, 'Attempts', h('input', { type: 'number', class: 'limit', min: 1, max: 10_000, step: 1, value: job.attempts, 'data-saved': job.attempts, 'aria-label': `Attempts at ${job.name}`,
         onchange: (e) => change(job.id, { runs: Number(e.target.value) }) })),
         h('button', { type: 'button', 'aria-label': `Remove ${job.name} from the invention queue`, onclick: () => change(job.id, null) }, 'Remove'))),

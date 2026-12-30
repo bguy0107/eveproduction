@@ -226,3 +226,10 @@ export function withCopies(job, check, jobs, blueprints) {
 /** How many runs of copies lie where they are copied, ready to be moved to where a job invents */
 export const readyToMove = (job, blueprints) => job.copyAt === null ? 0
   : blueprints.filter((b) => b.type_id === job.sourceId && b.runs !== -1 && b.location === job.copyAt).reduce((sum, b) => sum + b.runs, 0);
+
+/** The copies to invent from that lie where a job copies or invents, or anywhere while no place is filled in: [{ location, copies, runs }] */
+export function copiesThere(job, blueprints) {
+  if (job.relic) return [];
+  const here = blueprints.filter((b) => b.type_id === job.sourceId && b.runs !== -1 && (job.copiesAt === null || job.location === null || [job.builtAt, job.copyAt].includes(b.location)));
+  return [...Map.groupBy(here, (b) => b.location)].map(([location, copies]) => ({ location, copies: copies.length, runs: copies.reduce((sum, b) => sum + b.runs, 0) }));
+}

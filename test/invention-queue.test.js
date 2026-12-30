@@ -6,7 +6,7 @@ import { loadMarket } from '../src/market.js';
 import { seedSampleMarket } from '../src/demo.js';
 import { createCalculator, readSettings } from '../src/costs.js';
 import { createStock, planQueue, stepChecks, needMore, shoppingList } from '../src/queue.js';
-import { addInvention, changeInvention, planInventions, queuedInventions, readyToMove, unfinishedInventions, withCopies } from '../src/invention-queue.js';
+import { addInvention, changeInvention, copiesThere, planInventions, queuedInventions, readyToMove, unfinishedInventions, withCopies } from '../src/invention-queue.js';
 
 const db = openDb(':memory:');
 seedSampleMarket(db);
@@ -62,6 +62,9 @@ test('copies at hand come off what is to be copied, and those at the other place
   assert.deepEqual([job.copies.here, job.copies.there, job.copies.toCopy, job.copies.moving], [3, 4, 3, 7]);
   assert.deepEqual([job.original.there, readyToMove(job, blueprints)], [true, 4]);
   assert.equal(next.copies.toCopy, 10); // the first one uses them
+  assert.deepEqual(copiesThere(next, blueprints), [{ location: HERE, copies: 1, runs: 3 }, { location: THERE, copies: 1, runs: 4 }]); // but they still lie there
+  const lying = (more) => copiesThere(plan([invent(more)], { blueprints }).jobs[0], blueprints).map((c) => c.location);
+  assert.deepEqual([lying({ location: 'Perimeter - Lab' }), lying({ location: 'Nowhere' }), lying({})], [[HERE], [], [HERE, THERE]]);
   // Without a place of its own, copying is done where it is invented
   const [one] = plan([invent({ location: 'Perimeter - Lab' })], { blueprints }).jobs;
   assert.deepEqual([one.copies.toCopy, one.copies.moving, one.copies.elsewhere, one.original.there], [7, 0, 4, false]);

@@ -23,7 +23,7 @@ import { JITA, STATIONS } from './stations.js';
 import { marginRows, tradeMargin } from './margins.js';
 import { ownedUnits, searchItems, SHORTEST_SEARCH } from './search.js';
 import { inventionJobs } from './invention.js';
-import { addInvention, changeInvention, inventedFrom, inventionPlacesToFill, planInventions, queuedInventions, readyToMove, removeInvention, unfinishedInventions, withCopies } from './invention-queue.js';
+import { addInvention, changeInvention, copiesThere, inventedFrom, inventionPlacesToFill, planInventions, queuedInventions, readyToMove, removeInvention, unfinishedInventions, withCopies } from './invention-queue.js';
 import { addToQueue, changeJob, createStock, defaultPlaces, materialsOf, needMore, placeNamed, placesToFill, planQueue, QueueError, queuedJobs, removeJob, shoppingList, stepChecks, unfinishedJobs } from './queue.js';
 import { addWish, changeWish, clearWishes, removeWish, WishError, wishes, wishRows } from './wishlist.js';
 import { JOBS, jobRows, jobWaits } from './jobs.js';
@@ -697,7 +697,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
       const { result, build, makes, moves, reactAt, reactsAt, ...job } = plan;
       const { jita, estimate, usualPrice, profit, margin, dailyVolume } = saleFigures(data,
         { ...result, buildCost: job.buildCost, ...calculator.profitAt(result.jita, job.buildCost) }, calculator, sales);
-      return { ...job, final: withCopies(plan, checks.get(build) ?? null, inventions, blueprints), readyToMove: readyToMove(plan, blueprints), jita, estimate, usualPrice, profit, margin, dailyVolume,
+      return { ...job, final: withCopies(plan, checks.get(build) ?? null, inventions, blueprints), readyToMove: readyToMove(plan, blueprints), copiesThere: copiesThere(plan, blueprints), jita, estimate, usualPrice, profit, margin, dailyVolume,
         // A build job for the same blueprint has inventing it as its first step, with a shopping list of its own.
         alsoBuilt: planned.some((j) => !j.finished && !j.done.includes('blueprint') && j.blueprintId === job.blueprintId && j.blueprint?.source === 'invention'),
         // One of the copies this job may have made, to build with
