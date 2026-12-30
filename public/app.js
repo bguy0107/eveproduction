@@ -5,7 +5,7 @@ const header = document.querySelector('#header');
 const menu = document.querySelector('#menu');
 
 // A list of pages is a part of the menu that folds.
-const MENU = { dashboard: 'Dashboard', assets: 'Assets', Production: { jobs: 'Jobs', blueprints: 'What To Build', queue: 'Build Queue' }, Market: { margins: 'Margin Finder', orders: 'Market Orders', research: 'Market Research' }, Invention: { 'invention-jobs': 'Recommended Jobs', 'invention-queue': 'Invention Queue' }, wishlist: 'Wish List', contracts: 'Contracts', shipping: 'Ready To Sell', courier: 'Shipping Calculator', planets: 'Planetary Industry' };
+const MENU = { dashboard: 'Dashboard', assets: 'Assets', Production: { jobs: 'Jobs', blueprints: 'What To Build', queue: 'Build Queue' }, Market: { margins: 'Margin Finder', orders: 'Market Orders', research: 'Market Research' }, Invention: { 'invention-jobs': 'Recommended Jobs', 'invention-queue': 'Invention Queue', 'bpc-stock': 'T2 BPC Stock' }, wishlist: 'Wish List', contracts: 'Contracts', shipping: 'Ready To Sell', courier: 'Shipping Calculator', planets: 'Planetary Industry' };
 const BANNER_PAGES = { settings: 'Settings', characters: 'Characters' };
 const PAGES = { ...Object.fromEntries(Object.entries(MENU).flatMap(([key, entry]) => typeof entry === 'string' ? [[key, entry]] : Object.entries(entry))), ...BANNER_PAGES };
 const ITEM_TAB = 'Item Details';
@@ -176,7 +176,7 @@ function route() {
   return { page: Object.hasOwn(PAGES, page) ? page : 'assets' };
 }
 
-const drawPage = ({ page, id, whose }) => ({ dashboard: showDashboard, assets: showAssets, blueprints: showBlueprints, margins: showMargins, research: showResearch, 'invention-jobs': showInventionJobs, queue: () => showQueue(), 'invention-queue': () => showInventionQueue(), wishlist: showWishlist, settings: showSettings, characters: showCharacters, jobs: showJobs, contracts: showContracts, orders: showOrders, shipping: showShipping, courier: showCourier, planets: showPlanets, contract: () => showContract(id), item: () => showItem(id, whose) }[page]());
+const drawPage = ({ page, id, whose }) => ({ dashboard: showDashboard, assets: showAssets, blueprints: showBlueprints, margins: showMargins, research: showResearch, 'invention-jobs': showInventionJobs, queue: () => showQueue(), 'invention-queue': () => showInventionQueue(), 'bpc-stock': showBpcStock, wishlist: showWishlist, settings: showSettings, characters: showCharacters, jobs: showJobs, contracts: showContracts, orders: showOrders, shipping: showShipping, courier: showCourier, planets: showPlanets, contract: () => showContract(id), item: () => showItem(id, whose) }[page]());
 
 async function show() {
   const asked = route();
@@ -345,7 +345,7 @@ let clock = null; // { page, shown, latest, ahead, prices, assets, loads, askedA
 /** Pages whose data has a timer of its own */
 const READ_FOR = { queue: 'queue', 'invention-queue': 'queue', wishlist: 'wishlist', jobs: 'jobs', contracts: 'contracts', contract: 'contracts', orders: 'orders', dashboard: 'dashboard', margins: 'margins', planets: 'planets' };
 /** The stations picked on a page that has prices for several */
-const stationsOn = (page) => page === 'margins' ? [marginFilter.station] : page === 'research' ? [research.station] : ['blueprints', 'item', 'queue', 'invention-queue'].includes(page) ? [pickedAt.station, pickedAt.materials] : [];
+const stationsOn = (page) => page === 'margins' ? [marginFilter.station] : page === 'research' ? [research.station] : ['blueprints', 'item', 'queue', 'invention-queue', 'bpc-stock'].includes(page) ? [pickedAt.station, pickedAt.materials] : [];
 /** Tells whether the server has read anything since that the page shows. */
 const dataVersion = (m, page) => JSON.stringify([m.fees, stationsOn(page).map((id) => stationNamed(id, m).pricesAt), READ_FOR[page] ? m[`${READ_FOR[page]}Version`] : [m.pricesAt, [...m.characters, ...m.corporations].map((x) => [x.id, x.syncedAt])]]);
 
@@ -1415,6 +1415,68 @@ async function showInventionJobs() {
       `Inventing counts datacores, copying and job fees, with ${data.inventor ? `the skills of ${data.inventor}. Point at an invention cost to see them. ` : `every invention skill at level ${data.inventionSkill}, from your settings. `}`,
       `It uses the decryptor that makes each item cheapest, or none if that is cheaper. Point at the decryptor to compare them all, because one with more runs can earn more per job.`),
     feesNote(), assumptions(data.facilities));
+}
+
+// ---- Invention: T2 BPC Stock ----
+
+const stockFilter = { text: '', profit: false, sales: '', period: '30' };
+const stockSort = { key: 'totalProfit', down: true };
+
+async function showBpcStock() {
+  const data = await pageData(`/bpc-stock?owner=${owner}&${placesAsked()}&period=${stockFilter.period}`);
+  const { period, rows } = data, { station, from, place, unread } = pickedPlaces();
+  const owners = new Map(ownerOptions());
+  const colored = (n, text) => h('span', { class: n < 0 ? 'bad' : n > 0 ? 'good' : '' }, text);
+  const usual = `The ${place} price is more than 10 times what people have paid this month, so the profit counts with the usual price.`;
+  const columns = [
+    { key: 'name', label: 'Tech II item', value: (r) => r.name, cell: (r) => itemCell(r, r.group, { print: r.blueprintId }) },
+    { key: 'copies', label: 'Copies', help: 'Copies that are alike and in the same place share a row', value: (r) => r.count, cell: (r) => h('div', {}, plural(r.count, 'copy', 'copies'), h('small', {}, `ME ${r.me} · TE ${r.te}`)) },
+    { key: 'runs', label: 'Runs', help: 'Of all copies in the row together', value: (r) => r.runs, cell: (r) => whole.format(r.runs) },
+    { key: 'totalProfit', label: 'Total profit', help: 'Profit on everything the copies in this row can make', value: (r) => r.totalProfit,
+      cell: (r) => h('div', {}, colored(r.totalProfit, signed(r.totalProfit)), h('small', {}, plural(r.units, 'unit'))) },
+    { key: 'profit', label: 'Profit each', help: 'After sales tax and broker fee', value: (r) => r.profit, cell: (r) => colored(r.profit, signed(r.profit)) },
+    { key: 'margin', label: 'Margin', help: 'Profit as a share of the cost', value: (r) => r.margin, cell: (r) => colored(r.margin, percent(r.margin)) },
+    { key: 'cost', label: 'Cost each', help: `Materials from ${from.short} and the job fee, for one unit. The copy counts as free.`, value: (r) => r.buildCost,
+      cell: (r) => !r.borrowed.length || r.buildCost === null ? costCell(r) : h('div', {}, isk(r.buildCost),
+        h('small', { title: `Not for sale in ${from.short}, so at the Jita price: ${r.borrowed.join(', ')}` }, `${r.borrowed.length} at Jita price`)) },
+    { key: 'jita', label: `${place} price`, help: 'What one unit sells for', value: (r) => r.jita,
+      cell: (r) => r.usualPrice === null ? priceCell(r, place) : h('div', { title: usual }, isk(r.jita), h('small', {}, `usually ${isk(r.usualPrice)}`)) },
+    { key: 'sales', label: 'Sold per day', help: `${period === 1 ? 'On the latest day the app has' : `Average over ${periodName(period)}`}, across ${station.region}`, value: (r) => r.dailyVolume, cell: (r) => perDay(r.dailyVolume) },
+    { key: 'location', label: 'Location', help: 'Where the copies are, and whose they are', text: true, value: (r) => r.place, cell: (r) => h('div', { class: 'place', title: r.place }, r.place, r.container && h('small', { title: r.container.type }, `in ${r.container.name ?? r.container.type}`),
+      owner === 'all' && h('small', { title: owners.get(r.owner) }, ownerName(owners, r.owner)[0])) },
+    { key: 'queue', label: 'Build Queue', text: true, cell: (r) => queueCell(r, r.name) },
+  ];
+  // Copies without a sales figure stay in, unless someone asks for a number of sales.
+  const matches = () => unread ? [] : rows.filter((r) => (!stockFilter.profit || r.profit > 0) && (!stockFilter.sales || r.dailyVolume >= Number(stockFilter.sales)) &&
+    `${r.name} ${r.group} ${r.place} ${r.container?.name ?? ''}`.toLowerCase().includes(stockFilter.text.toLowerCase()));
+  const grid = table(columns, matches(), stockSort, unread ? `Prices in ${unread.short} are still loading. This page updates by itself.`
+    : rows.length ? 'Nothing matches these filters.' : 'No Tech II blueprint copies. They appear here after the first sync, which you can check under Characters.');
+  grid.box.classList.add('tight', 'blueprints');
+  const total = h('p', { class: 'total', role: 'status' });
+  const drawTotal = () => {
+    const list = matches(), sum = (of, key) => of.reduce((n, r) => n + r[key], 0), gains = list.filter((r) => r.profit > 0), unpriced = list.filter((r) => r.profit === null);
+    fill(total, h('strong', {}, plural(sum(list, 'count'), 'copy', 'copies')), ` with ${plural(sum(list, 'runs'), 'run')}. Building the profitable ones earns `, h('strong', {}, isk(sum(gains, 'totalProfit'))),
+      unpriced.length > 0 && h('span', { class: 'quiet' }, `, leaving out ${plural(sum(unpriced, 'count'), 'copy', 'copies')} without a known profit`));
+  };
+  const refilter = () => { grid.filter(matches()); drawTotal(); };
+  drawTotal();
+
+  fill(main,
+    h('div', { class: 'page-top' }, h('h1', {}, 'T2 BPC Stock'), placeSelects()),
+    h('p', { class: 'quiet' }, 'The Tech II blueprint copies you own, and what building with them earns at current prices.'),
+    h('div', { class: 'filters' },
+      h('input', { type: 'search', placeholder: 'Search items or locations', 'aria-label': 'Search items or locations', value: stockFilter.text,
+        oninput: (e) => { stockFilter.text = e.target.value; refilter(); } }),
+      select('Whose blueprints', ownerOptions(), owner, (v) => { owner = v; assetFilter.location = ''; show(); }),
+      periodSelect('Sales period', data, (v) => { stockFilter.period = v; show(); }),
+      select('Sold per day', [['', 'Any sales'], ...SALES_CHOICES], stockFilter.sales, (v) => { stockFilter.sales = v; refilter(); }),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: stockFilter.profit,
+        onchange: (e) => { stockFilter.profit = e.target.checked; refilter(); } }), 'Only with a profit'),
+      traderSelect()),
+    !unread && total, grid.box, archiveNote(data.archive, place === 'Jita' ? undefined : `Sales history for ${station.region}`),
+    h('p', { class: 'quiet small' }, `A copy you have counts as free, because what it took to invent is spent either way. Total profit is for selling everything at today’s price, so it can be too high for items that sell slowly. ${materialsNote(data, from)} What it costs to move anything isn’t included.`),
+    feesNote(data, station.short, data.standingsKnown),
+    assumptions(data.facilities, undefined, pricesFrom({ station, from })));
 }
 
 // ---- Build Queue ----

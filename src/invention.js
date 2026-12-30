@@ -1,4 +1,4 @@
-import { saleFigures } from './inventory.js';
+import { samePrints, saleFigures } from './inventory.js';
 
 const BLUEPRINT_CATEGORY = 9;
 export const INVENTED_ME = 2; // without a decryptor
@@ -65,4 +65,23 @@ export function inventionJobs(data, calculator, settings, blueprints, { traded, 
           sourceId: option.sourceId, source: data.types.get(option.sourceId).name, decryptor: decryptor?.name ?? null, chance: print.chance ?? null, copyCost: print.perCopy ?? null, skills: print.skills ?? null,
         }))))));
   return [...build, ...invent];
+}
+
+/** The Tech II copies among someone's blueprints. */
+export const techTwoCopies = (data, blueprints) =>
+  blueprints.filter((b) => b.runs > 0 && data.recipes.has(b.type_id) && sourcesOf(data, b.type_id).length);
+
+/**
+ * What building with each group of Tech II copies earns, for those that are alike and together: Map(item id of the first one -> figures).
+ * Every copy is a job of its own, because materials are rounded up per job. The copies cost nothing: what it took to get them is spent either way.
+ */
+export function copyStock(data, calculator, copies, { traded, usualPrices }) {
+  return new Map([...Map.groupBy(copies, samePrints).values()].map((prints) => {
+    const [{ item_id: itemId, type_id: id, me }] = prints;
+    const jobs = prints.map((b) => calculator.evaluateWith(data.recipes.get(id), { me, ready: true }, b.runs));
+    const units = jobs.reduce((sum, j) => sum + j.units, 0);
+    const buildCost = jobs.some((j) => j.total === null) ? null : jobs.reduce((sum, j) => sum + j.total, 0) / units;
+    const figures = saleFigures(data, { ...jobs[0], buildCost, ...calculator.profitAt(jobs[0].jita, buildCost) }, calculator, { traded, usualPrices });
+    return [itemId, { ...figures, units, borrowed: jobs[0].borrowed.map((typeId) => data.types.get(typeId).name), totalProfit: figures.profit === null ? null : figures.profit * units }];
+  }));
 }

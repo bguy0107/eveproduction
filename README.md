@@ -27,6 +27,7 @@ each item costs to build, and compares that with current Jita 4-4 prices.
   moved over 7, 30 and 90 days, in Jita or at another trade hub you pick. A match opens its details in a new tab. Blueprints open the page of what they make.
 - **Invention**: a part of the menu that folds, for pages about invention. **Recommended Jobs** compares building from the Tech II
   blueprints you have with inventing from your Tech I originals, most profitable job first. **Invention Queue** lays out every step of the ones you plan to run.
+  **T2 BPC Stock** lists the Tech II blueprint copies you own, with the profit of building with them.
 - **Wish List**: things you want to buy. Right-click an item or blueprint on any page to add it, then copy the whole list into the game's Multibuy.
   The menu shows how many are on it.
 - **Contracts**: item exchanges, couriers and auctions your characters and corporation issued, accepted or were offered, in every
@@ -332,6 +333,16 @@ Under Invention in the menu, for the blueprints you plan to invent. It works lik
 - **Sharing with the Build Queue:** the two never count the same item twice. First come builds and then inventions whose step to buy is ticked, or that have **Use Items Already In Hangar** off, then the other inventions, then the other builds.
   A copy that is queued to build with isn't used to invent from. A build job without its Tech II blueprint still plans inventing it by itself, so the Invention Queue warns when both plan the same blueprint.
 - **Left out:** the data sheets that copying a handful of old blueprints takes, and what skills, structures and rigs take off the times.
+
+## T2 BPC Stock
+
+Under Invention in the menu. It lists the Tech II blueprint copies that the Assets page shows under **Blueprints**, most profitable first. Copies that are alike and in the same place share a row.
+
+- **Total profit** is for everything the copies in a row can make, sold at today's price. Each copy counts as a job of its own. It can be too high for items that sell slowly, so compare it with **Sold per day**.
+- **A copy counts as free**, as on [Recommended Jobs](#recommended-jobs), because what it took to invent is spent either way.
+- **Sell at** and **Materials from** pick the stations whose prices count, as on What To Build.
+- **Add to queue** puts one copy in the [Build Queue](#build-queue).
+- **Left out:** Tech II originals, and Tech III copies. Recommended Jobs has the originals.
 
 ## Build Queue
 

@@ -6,7 +6,7 @@ import { loadMarket } from '../src/market.js';
 import { seedSampleMarket } from '../src/demo.js';
 import { createCalculator, readSettings } from '../src/costs.js';
 import { bestBlueprints } from '../src/inventory.js';
-import { inventionJobs } from '../src/invention.js';
+import { copyStock, inventionJobs, techTwoCopies } from '../src/invention.js';
 
 const db = openDb(':memory:');
 seedSampleMarket(db);
@@ -113,4 +113,22 @@ test('the chance follows the real skills of a character, and construction skills
   near(assumed.chance, 0.3 * (1 + 2 / 40 + 4 / 30));
   assert.equal(assumed.skills, null);
   assert.ok(real.copyCost < assumed.copyCost);
+});
+
+test('the stock of Tech II copies earns what each copy makes as a job of its own', () => {
+  const list = [print(RIFTER_BP, 10), print(WOLF_BP, -1, 2), print(WOLF_BP, 1, 2), print(WOLF_BP, 7, 2), print(WOLF_BP, 3, 5)].map((b, i) => ({ ...b, item_id: i, owner: 'char:1', location: 1, container_id: null }));
+  const copies = techTwoCopies(data, list);
+  assert.deepEqual(copies.map((b) => b.item_id), [2, 3, 4]); // no Tech I and no originals
+  const calculator = createCalculator(data, market, readSettings(), bestBlueprints(list));
+  const none = { traded: new Map(), usualPrices: new Map() };
+  const stock = copyStock(data, calculator, copies, none);
+  assert.deepEqual([...stock].map(([id, r]) => [id, r.typeId, r.units]), [[2, WOLF, 8], [4, WOLF, 3]]);
+  const job = (me, runs) => { const r = calculator.evaluateWith(data.recipes.get(WOLF_BP), { me, ready: true }, runs); return r.profit * r.units; };
+  near(stock.get(2).totalProfit, job(2, 1) + job(2, 7));
+  near(stock.get(4).totalProfit, job(5, 3));
+
+  const prices = new Map(market.prices);
+  prices.delete(11545); // a material nobody sells
+  const [[, row]] = copyStock(data, createCalculator(data, { ...market, prices }, readSettings()), copies, none);
+  assert.deepEqual([row.buildCost, row.profit, row.totalProfit], [null, null, null]);
 });

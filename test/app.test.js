@@ -556,6 +556,19 @@ test('Recommended Jobs only counts the blueprints of whoever is picked', async (
   assert.equal((await pilot.send('/api/invention?owner=char:999')).status, 403);
 });
 
+test('T2 BPC Stock lists the Tech II copies on the Assets page of whoever is picked', async (t) => {
+  const { db, browser } = await startApp(t);
+  const pilot = browser();
+  await pilot.signIn('1-corp');
+  assert.deepEqual((await pilot.get('/bpc-stock')).rows, []); // only Rifter blueprints
+  db.exec("INSERT INTO blueprints (owner, item_id, type_id, quantity, runs, me, te, root_location_id) SELECT owner, 7100 + n.runs, 11372, -2, n.runs, 2, 4, root_location_id FROM blueprints, (SELECT 3 AS runs UNION SELECT 4) n WHERE item_id = 7002");
+  const { rows } = await pilot.get('/bpc-stock');
+  const same = (await pilot.get('/blueprint-places')).rows.filter((r) => r.typeId === 11372);
+  assert.deepEqual(rows.map((r) => [r.itemId, r.name, r.count, r.runs, r.units, r.place, r.owner]), same.map((r) => [r.itemId, 'Wolf', 2, 7, 7, r.place, r.owner]));
+  assert.ok(Math.abs(rows[0].totalProfit - rows[0].profit * 7) < 1e-3);
+  assert.equal((await pilot.send('/api/bpc-stock?owner=char:999')).status, 403);
+});
+
 test('inventing counts with the skills of the character someone trades with', async (t) => {
   const { db, browser } = await startApp(t);
   const pilot = browser();

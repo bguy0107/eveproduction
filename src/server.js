@@ -22,7 +22,7 @@ import { createHubTrades, hubPrices, hubPricesAt, materialPricesAt } from './hub
 import { JITA, STATIONS } from './stations.js';
 import { marginRows, tradeMargin } from './margins.js';
 import { ownedUnits, searchItems, SHORTEST_SEARCH } from './search.js';
-import { inventionJobs } from './invention.js';
+import { copyStock, inventionJobs, techTwoCopies } from './invention.js';
 import { addInvention, changeInvention, copiesThere, inventedFrom, inventionPlacesToFill, planInventions, queuedInventions, readyToMove, removeInvention, unfinishedInventions, withCopies } from './invention-queue.js';
 import { addToQueue, changeJob, createStock, defaultPlaces, materialsOf, needMore, placeNamed, placesToFill, planQueue, QueueError, queuedJobs, removeJob, shoppingList, stepChecks, unfinishedJobs } from './queue.js';
 import { addWish, changeWish, clearWishes, removeWish, WishError, wishes, wishRows } from './wishlist.js';
@@ -586,6 +586,21 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
       return { ...b, invents: (targets.get(b.typeId) ?? []).map((id) => ({ blueprintId: id, name: data.types.get(data.recipes.get(id).productId).name })), name: data.types.get(b.typeId)?.name ?? `Type ${b.typeId}`, productId, product: productId && data.types.get(productId).name,
         hasPage: productId !== null && data.recipeByProduct.has(productId) };
     }) });
+  });
+
+  api.get('/bpc-stock', async (req, res) => {
+    const asked = context(req);
+    const { data, holdings } = asked;
+    const { station, prices, picked, calculatorWith } = placesFor(req, asked);
+    const calculator = calculatorWith({});
+    const span = station === JITA ? periodsFor(req, data, 30) : hubPeriodsFor(req, station);
+    const sales = station === JITA ? await salesFor(asked, span.period) : hubSales(asked, station, prices, span.period);
+    const copies = techTwoCopies(data, holdings.blueprints);
+    const stock = copyStock(data, calculator, copies, sales);
+    await sendPacked(req, res, {
+      ...picked, facilities: calculator.facilities, ...span,
+      rows: placedPrints(req, data, copies).map(({ typeId: blueprintId, ...b }) => ({ ...b, blueprintId, ...stock.get(b.itemId) })),
+    });
   });
 
   // ---- Build queue ----
