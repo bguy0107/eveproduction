@@ -377,7 +377,7 @@ Everyone has a queue of their own. A blueprint you add is a job.
   blueprint originals cost isn't counted. The chance of inventing still goes by real skills. With it off, only parts whose blueprint you have are made.
 - **Force Buy Reactions** buys everything that comes from a reaction, and finds the cheapest way to do the rest. It works with **Optimal Profit** on or off. A reaction
   you queued yourself is still run.
-- **Use Items Already In Hangar** is a check box on each job, on for a new one. It uses what you have toward the build, so it isn't on the list to buy. It still counts as a
+- **Use Items Already In Hangar** is a check box on each job, off for a new one. (In the Invention Queue it starts on.) It uses what you have toward the build, so it isn't on the list to buy. It still counts as a
   cost: what it costs to buy or, when that is less, what it costs this job to make. It never counts for more than what it saves the job, so checking the box doesn't make a job look worse. With it off, the job takes nothing from your hangars and everything it needs is on the list to buy.
 - **How jobs share what is in your hangars:** an item is never counted for two jobs.
   1. First come jobs whose step to buy materials is ticked, because those were bought for them, from the top of the queue down. For a job with the check box off, what you

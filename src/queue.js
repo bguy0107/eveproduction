@@ -39,7 +39,8 @@ export function addToQueue(db, data, userId, blueprints, { itemId, blueprintId }
   const copyRuns = print && print.runs !== -1 ? print.runs : null;
   // What one invented copy makes, or the job size from the settings
   const runs = copyRuns ?? (print || !invented ? Math.min(settings.runs, recipe.maxRuns || Infinity) : Math.max(...invented.map((o) => o.runs)));
-  db.prepare('INSERT INTO build_queue (user_id, blueprint_id, item_id, me, te, copy_runs, runs, location, react_location, added_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+  // A new job leaves what is in the hangars alone until they tick the box. The column's own default is only for jobs from before there was one.
+  db.prepare('INSERT INTO build_queue (user_id, blueprint_id, item_id, me, te, copy_runs, runs, location, react_location, added_at, use_stock) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)')
     .run(userId, id, print?.item_id ?? null, print?.me ?? null, print?.te ?? null, copyRuns, runs, (recipe.kind === 'reaction' ? defaults.react : defaults.build) ?? places.get(print?.location) ?? null, defaults.react, now);
   return { name: data.types.get(recipe.productId).name, runs };
 }

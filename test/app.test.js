@@ -1941,13 +1941,14 @@ test('blueprints go into the build queue of whoever adds them, and each copy onl
   assert.deepEqual([job.name, job.build.runs, job.print, job.copyRuns, job.gone], ['Rifter', 20, { me: 5, te: 10 }, 20, false]);
   // It is built where the blueprint is, until they fill in something else
   assert.equal(job.location, 'Jita 4-4');
-  // The corporation has a million Tritanium, which covers it
-  assert.equal(job.buying.find((b) => b.typeId === 34).buy, 0);
-  // Unless this job isn't to use what they have
+  // A new job doesn't use what they have, until they tick the box
+  assert.deepEqual([job.useStock, job.buying.find((b) => b.typeId === 34).buy > 0], [false, true]);
   const useStock = async (on) => { assert.equal((await send(director, 'PUT', `/queue/${job.id}`, { useStock: on }))[0], 200); return (await director.get('/queue')).jobs[0]; };
   const without = await useStock(false);
   assert.deepEqual([without.useStock, without.buying.find((b) => b.typeId === 34).buy > 0], [false, true]);
-  assert.equal((await useStock(true)).useStock, true);
+  // The corporation has a million Tritanium, which covers it
+  job = await useStock(true);
+  assert.deepEqual([job.useStock, job.buying.find((b) => b.typeId === 34).buy], [true, 0]);
   assert.ok(job.profit !== undefined && job.total > 0);
 
   assert.equal((await send(director, 'PUT', `/queue/${job.id}`, { runs: 21 }))[0], 400);
