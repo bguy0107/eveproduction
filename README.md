@@ -365,8 +365,11 @@ Everyone has a queue of their own. A blueprint you add is a job.
   them first, or you come up short.
 - **Build at** is where a job is built. Type part of a station's or structure's name, or pick one from the list that appears. Only what is there counts as something you
   have, and the job says when its blueprint is somewhere else. What you have at other places is still on the list to buy, with how many and where under
-  **Elsewhere**. A new job starts at the place its blueprint is. Leave the field empty to count everything you have.
-- **React at** is where the reactions for the parts are run. A new job starts with that of your last one. Leave it empty when that is where the job is built, which can't be in high
+  **Elsewhere**. Leave the field empty to count everything you have.
+- **Both places start with those from Settings**, and can be changed for each job. Settings has a station or structure under Manufacturing and one under Reactions. While
+  one is empty, a job gets the only place you have something in the system from Settings. If there is none or more than one, it is built where its blueprint is, and **React at** stays empty.
+  Changing Settings later leaves the places of jobs alone, except where none was ever filled in. A field you emptied yourself stays empty.
+- **React at** is where the reactions for the parts are run. Leave it empty when that is where the job is built, which can't be in high
   security. What reactions take then has to be there, and the list of materials says what to bring there. A **Transport** step after the reactions lists what to
   move to **Build at**, with amounts, m³ and how much is ready. If you build something reactions take, such as fuel blocks, another one before them brings that over.
   Everything in the reaction station is done in one go, so all reactions come before the components.

@@ -131,7 +131,7 @@ CREATE TABLE IF NOT EXISTS finished_jobs (
 CREATE TABLE IF NOT EXISTS job_reads (owner TEXT PRIMARY KEY, read_at INTEGER, changed_at INTEGER, error TEXT);
 
 -- What people plan to build, one line per job. item_id is the blueprint they picked, and empty when they still have to get one.
--- location is the name of the place to build at, as typed, and empty for anywhere. react_location is the same for the reactions
+-- location is the name of the place to build at, as typed, and an empty text for anywhere. Without a value it is still to be filled in from Settings. react_location is the same for the reactions
 -- that make parts, and empty when that is where it is built.
 -- use_stock is 1 when the job uses what is in the hangars. shipping is what moving everything costs, in ISK. copy_runs is empty for originals. choices says which parts to 'build' or 'buy' instead of what is cheapest, done which steps are ticked.
 CREATE TABLE IF NOT EXISTS build_queue (

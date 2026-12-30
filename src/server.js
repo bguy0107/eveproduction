@@ -23,7 +23,7 @@ import { JITA, STATIONS } from './stations.js';
 import { marginRows, tradeMargin } from './margins.js';
 import { ownedUnits, searchItems, SHORTEST_SEARCH } from './search.js';
 import { inventionJobs } from './invention.js';
-import { addToQueue, changeJob, createStock, needMore, planQueue, QueueError, queuedJobs, removeJob, shoppingList, stepChecks, unfinishedJobs } from './queue.js';
+import { addToQueue, changeJob, createStock, defaultPlaces, needMore, placeNamed, placesToFill, planQueue, QueueError, queuedJobs, removeJob, shoppingList, stepChecks, unfinishedJobs } from './queue.js';
 import { addWish, changeWish, clearWishes, removeWish, WishError, wishes, wishRows } from './wishlist.js';
 import { JOBS, jobRows, jobWaits } from './jobs.js';
 import { contractDetails, contractRows, CONTRACTS, openContracts } from './contracts.js';
@@ -613,9 +613,28 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     return { planned, places, calculator: calculatorIn({}) };
   }
 
+  /**
+   * Runs a change to the queue. More to buy than when someone ticked that step would stay off the shopping list, so the tick
+   * comes off. Returns the names of the jobs that happened to.
+   */
+  function untickBought(req, change, asked = null, bases = null) {
+    if (!queuedJobs(db, req.user.id).some((j) => j.done.includes('buy'))) { change(); return []; }
+    asked ??= context(req);
+    bases ??= placesFor(req, asked);
+    const before = planFor(req, asked, bases).planned;
+    change();
+    const unticked = needMore(before, planFor(req, asked, bases).planned);
+    for (const j of unticked) changeJob(db, req.user.id, j.id, new Map(), { step: 'buy', isDone: false });
+    return unticked.map((j) => asked.data.types.get(j.build.typeId).name);
+  }
+
+  const placesFromSettings = (req, data, places) => defaultPlaces(data, settingsOf(req.user, data.systems), places);
+
   api.get('/queue', async (req, res) => {
     const asked = context(req);
     const { data } = asked, bases = placesFor(req, asked);
+    const fillIn = placesToFill(db, data, req.user.id, placesFromSettings(req, data, buildPlaces(req, data).places));
+    const unticked = fillIn ? untickBought(req, fillIn, asked, bases) : [];
     const { station, prices, picked, borrowed } = bases;
     const { planned, places, calculator } = planFor(req, asked, bases);
     const sales = !planned.length ? null : station === JITA ? await salesFor(asked, 30) : hubSales(asked, station, prices, hubPeriodsFor(req, station).period);
@@ -629,27 +648,21 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
       return { ...job, final: checks.get(job.build) ?? null, makes: withChecks(job.makes), moves: withChecks(job.moves), typeId: result.productId, name, units: result.units, buildCost, jita, estimate, usualPrice, profit, margin, dailyVolume };
     });
     const atJita = new Set(jobs.flatMap((j) => [...j.buying, ...j.parts]).map((b) => b.typeId).filter((id) => borrowed.has(id)));
-    await sendPacked(req, res, { ...picked, borrowed: [...atJita], jobs, shopping: shoppingList(jobs), places: Object.fromEntries(places), facilities: calculator.facilities });
+    await sendPacked(req, res, { ...picked, borrowed: [...atJita], unticked, jobs, shopping: shoppingList(jobs), places: Object.fromEntries(places), facilities: calculator.facilities });
   });
 
   api.post('/queue', (req, res) => {
     const data = staticData();
     const { itemId, blueprintId } = req.body ?? {};
     const { places, blueprints } = buildPlaces(req, data);
-    res.json(changeQueue(() => addToQueue(db, data, req.user.id, blueprints, { itemId, blueprintId }, { settings: settingsOf(req.user, data.systems), places, now: Date.now() })));
+    res.json(changeQueue(() => addToQueue(db, data, req.user.id, blueprints, { itemId, blueprintId }, { settings: settingsOf(req.user, data.systems), places, defaults: placesFromSettings(req, data, places), now: Date.now() })));
   });
 
   api.put('/queue/:id', (req, res) => {
-    const what = req.body ?? {}, { places } = buildPlaces(req, staticData());
-    const change = (id, asked) => changeQueue(() => changeJob(db, req.user.id, id, places, asked));
-    // More to buy than when someone ticked that step would stay off the shopping list, so the tick comes off.
-    const matters = ['runs', 'part', 'location', 'reactLocation', 'useStock'].some((key) => what[key] !== undefined) && queuedJobs(db, req.user.id).some((j) => j.done.includes('buy'));
-    const asked = matters && context(req), bases = matters && placesFor(req, asked);
-    const before = matters && planFor(req, asked, bases).planned;
-    change(Number(req.params.id), what);
-    const unticked = matters ? needMore(before, planFor(req, asked, bases).planned) : [];
-    for (const j of unticked) change(j.id, { step: 'buy', isDone: false });
-    res.json({ ok: true, unticked: unticked.map((j) => asked.data.types.get(j.build.typeId).name) });
+    const what = req.body ?? {}, id = Number(req.params.id), { places } = buildPlaces(req, staticData());
+    const change = () => changeQueue(() => changeJob(db, req.user.id, id, places, what));
+    const matters = ['runs', 'part', 'location', 'reactLocation', 'useStock'].some((key) => what[key] !== undefined);
+    res.json({ ok: true, unticked: matters ? untickBought(req, change) : (change(), []) });
   });
 
   api.delete('/queue/:id', (req, res) => {
@@ -846,10 +859,13 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
   });
 
   api.get('/settings', (req, res) => {
-    const { systems } = staticData();
-    const settings = settingsOf(req.user, systems);
+    const data = staticData(), { systems } = data;
+    const settings = settingsOf(req.user, systems), { places } = buildPlaces(req, data);
     res.json({
       ...settings,
+      places: [...new Set(places.values())].sort((a, b) => a.localeCompare(b)),
+      // What new jobs in the build queue get while no place is filled in
+      onlyPlaces: defaultPlaces(data, { ...settings, buildPlace: '', reactPlace: '' }, places),
       tradeCharacter: defaultCharacter(req),
       buildSystem: systems.get(settings.buildSystemId)?.name,
       reactionSystem: systems.get(settings.reactionSystemId)?.name,
@@ -866,13 +882,15 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
       if (!typed) continue;
       input[`${kind}SystemId`] = systemNamed(typed).id;
     }
+    const { places } = buildPlaces(req, staticData());
+    for (const key of ['buildPlace', 'reactPlace']) if (input[key] !== undefined) input[key] = changeQueue(() => placeNamed(input[key], places)) ?? '';
     let settings;
     try { settings = readSettings(input, systems); } catch (err) { throw new HttpError(400, err.message); }
     if (settings.tradeCharacter !== 'none' && !accounts.userCharacters(req.user.id).some((c) => String(c.id) === settings.tradeCharacter)) {
       throw new HttpError(400, 'That isn’t one of your characters.');
     }
     db.prepare('UPDATE users SET settings = ? WHERE id = ?').run(JSON.stringify(settings), req.user.id);
-    res.json({ ok: true });
+    res.json({ ok: true, buildPlace: settings.buildPlace, reactPlace: settings.reactPlace });
   });
 
   api.get('/systems', (req, res) => {

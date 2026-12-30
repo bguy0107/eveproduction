@@ -31,10 +31,12 @@ export const DEFAULT_SETTINGS = {
   buildComponents: false,     // build components when that is cheaper than buying them
   defaultMe: 10,              // for blueprints you don't own
   buildSystemId: 30000144,    // Perimeter, next to Jita but with much lower job fees
+  buildPlace: '',             // the station or structure new jobs in the build queue are built at, by name. Empty: see defaultPlaces()
   structure: 'station',
   rig: 'none',
   facilityTax: 0.25,          // percent
   reactionSystemId: 30002813, // Tama
+  reactPlace: '',             // and where their reactions are run
   reactionRig: 'none',
   reactionTax: 0.25,
   includeInvention: true,
@@ -71,6 +73,7 @@ export function readSettings(input = {}, systems = null) {
         (!WHOLE.has(key) || Number.isInteger(value));
     } else if (key === 'tradeCharacter') ok = typeof value === 'string' && /^(none|\d{1,15})$/.test(value);
     else if (CHOICES[key]) ok = CHOICES[key].includes(value);
+    else if (key.endsWith('Place')) ok = typeof value === 'string' && value.length <= 200;
     else if (key.endsWith('SystemId')) ok = Number.isInteger(value) && (!systems || systems.has(value));
     else ok = typeof value === 'boolean';
     if (!ok) throw new RangeError(`"${key}" has a value that is not allowed.`);

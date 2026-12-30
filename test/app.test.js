@@ -1923,13 +1923,30 @@ test('blueprints go into the build queue of whoever adds them, and each copy onl
   assert.deepEqual(await buildAt('o'), [200, [`Unknown location ${STRUCTURE}`, true, 500]]);
   assert.deepEqual((await buildAt(5))[0], 400);
   assert.deepEqual((await buildAt(''))[1].slice(0, 2), [null, true]);
-  // Reactions can have a place of their own, which the next job starts with
-  assert.equal((await send(director, 'PUT', `/queue/${job.id}`, { reactLocation: 'unknown' }))[0], 200);
-  assert.equal((await director.get('/queue')).jobs[0].reactLocation, `Unknown location ${STRUCTURE}`);
+  // Both places start with those from Settings
+  const settings = await director.get('/settings');
+  assert.deepEqual([settings.buildPlace, settings.reactPlace, settings.places.includes('Jita 4-4')], ['', '', true]);
+  assert.equal((await send(director, 'PUT', '/settings', { ...settings, reactPlace: 5 }))[0], 400);
+  assert.equal((await send(director, 'PUT', '/settings', { ...settings, buildPlace: 'Amarr Factory', reactPlace: 'unknown' }))[0], 200);
+  assert.equal((await director.get('/settings')).reactPlace, `Unknown location ${STRUCTURE}`);
+  const placesOf = async () => (await director.get('/queue')).jobs.map((j) => [j.location, j.reactLocation]);
+  assert.deepEqual(await placesOf(), [[null, `Unknown location ${STRUCTURE}`]]); // Build at was emptied by hand, React at never filled in
   await send(director, 'POST', '/queue', { blueprintId: 11372 });
+  assert.deepEqual((await placesOf())[1], ['Amarr Factory', `Unknown location ${STRUCTURE}`]);
   const next = (await director.get('/queue')).jobs[1];
-  assert.equal(next.reactLocation, `Unknown location ${STRUCTURE}`);
+  await send(director, 'PUT', `/queue/${next.id}`, { reactLocation: 'Amarr' });
+  await send(director, 'PUT', '/settings', { ...settings, buildPlace: '', reactPlace: '' });
+  assert.deepEqual((await placesOf())[1], ['Amarr Factory', 'Amarr']);
   await send(director, 'DELETE', `/queue/${next.id}`);
+  // Filling in a place where the materials aren't takes the tick for buying off
+  assert.equal((await send(director, 'PUT', `/queue/${job.id}`, { step: 'buy', isDone: true }))[0], 200);
+  db.exec('UPDATE build_queue SET location = NULL');
+  await send(director, 'PUT', '/settings', { ...settings, buildPlace: 'Amarr Factory' });
+  const filled = await director.get('/queue');
+  assert.deepEqual([filled.unticked, filled.jobs[0].location, filled.jobs[0].done], [[job.name], 'Amarr Factory', []]);
+  assert.deepEqual((await director.get('/queue')).unticked, []);
+  await send(director, 'PUT', '/settings', { ...settings, buildPlace: '' });
+  await send(director, 'PUT', `/queue/${job.id}`, { location: '' });
   assert.equal((await send(director, 'PUT', `/queue/${job.id}`, { step: 'move/build', isDone: true }))[0], 200);
   assert.equal((await send(director, 'PUT', `/queue/${job.id}`, { reactLocation: '', step: 'move/build', isDone: false }))[0], 200);
   // The last step looks at what is in the hangars where it is built

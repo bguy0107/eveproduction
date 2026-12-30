@@ -8,7 +8,7 @@ const MAX_RUNS = 10_000;
 /** A change to the queue that can't be made, with a reason for the person who asked. */
 export class QueueError extends Error {}
 
-const parsed = ({ choices, done, ...job }) => ({ ...job, choices: JSON.parse(choices), done: JSON.parse(done) });
+const parsed = ({ choices, done, ...job }) => ({ ...job, location: job.location || null, react_location: job.react_location || null, choices: JSON.parse(choices), done: JSON.parse(done) });
 export const queuedJobs = (db, userId) => db.prepare('SELECT * FROM build_queue WHERE user_id = ? ORDER BY id').all(userId).map(parsed);
 
 /** Someone ticked the last step, so the job needs nothing any more. */
@@ -18,10 +18,11 @@ export const unfinishedJobs = (db, userId) => queuedJobs(db, userId).filter((j) 
 /**
  * Adds a job for one of these blueprints. itemId: a blueprint they have. A job uses up a copy, so of the same copies in
  * the same place, the one with the most runs that isn't queued yet is taken. blueprintId: one they still have to get.
- * The job is built where the blueprint is, until they fill in another place. Its reactions are run where those of the last job are.
+ * The job starts with the places from Settings, or is built where the blueprint is without one there. They can fill in others.
  * @param places Map(location -> name) of the places they have something
+ * @param defaults from defaultPlaces()
  */
-export function addToQueue(db, data, userId, blueprints, { itemId, blueprintId }, { settings, places, now }) {
+export function addToQueue(db, data, userId, blueprints, { itemId, blueprintId }, { settings, places, defaults, now }) {
   let print = null;
   if (itemId !== undefined) {
     const asked = blueprints.find((b) => b.item_id === itemId);
@@ -38,9 +39,8 @@ export function addToQueue(db, data, userId, blueprints, { itemId, blueprintId }
   const copyRuns = print && print.runs !== -1 ? print.runs : null;
   // What one invented copy makes, or the job size from the settings
   const runs = copyRuns ?? (print || !invented ? Math.min(settings.runs, recipe.maxRuns || Infinity) : Math.max(...invented.map((o) => o.runs)));
-  const reactsAt = db.prepare('SELECT react_location AS at FROM build_queue WHERE user_id = ? ORDER BY id DESC LIMIT 1').get(userId)?.at ?? null;
   db.prepare('INSERT INTO build_queue (user_id, blueprint_id, item_id, me, te, copy_runs, runs, location, react_location, added_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(userId, id, print?.item_id ?? null, print?.me ?? null, print?.te ?? null, copyRuns, runs, places.get(print?.location) ?? null, reactsAt, now);
+    .run(userId, id, print?.item_id ?? null, print?.me ?? null, print?.te ?? null, copyRuns, runs, (recipe.kind === 'reaction' ? defaults.react : defaults.build) ?? places.get(print?.location) ?? null, defaults.react, now);
   return { name: data.types.get(recipe.productId).name, runs };
 }
 
@@ -52,7 +52,7 @@ const plain = (name) => name.trim().toLowerCase();
  * The full name of the place someone means, when what they typed is part of the name of one place they have something. A place
  * where they have nothing yet is kept as they typed it.
  */
-function placeNamed(typed, places) {
+export function placeNamed(typed, places) {
   if (typeof typed !== 'string' || typed.length > MAX_PLACE) throw new QueueError('That isn’t the name of a place.');
   const asked = plain(typed), names = [...places.values()];
   if (!asked) return null;
@@ -98,7 +98,10 @@ export function changeJob(db, userId, id, places, { shipping, location, reactLoc
     job.done = job.done.filter((s) => s !== step);
     if (isDone) job.done.push(step);
   }
-  db.prepare('UPDATE build_queue SET shipping = ?, location = ?, react_location = ?, use_stock = ?, runs = ?, choices = ?, done = ? WHERE id = ?').run(job.shipping, job.location, job.react_location, job.use_stock, job.runs, JSON.stringify(job.choices), JSON.stringify(job.done), id);
+  // Emptied by hand, so Settings doesn't fill it in again
+  if (location !== undefined) db.prepare('UPDATE build_queue SET location = ? WHERE id = ?').run(job.location ?? '', id);
+  if (reactLocation !== undefined) db.prepare('UPDATE build_queue SET react_location = ? WHERE id = ?').run(job.react_location ?? '', id);
+  db.prepare('UPDATE build_queue SET shipping = ?, use_stock = ?, runs = ?, choices = ?, done = ? WHERE id = ?').run(job.shipping, job.use_stock, job.runs, JSON.stringify(job.choices), JSON.stringify(job.done), id);
 }
 
 export const removeJob = (db, userId, id) => db.prepare('DELETE FROM build_queue WHERE user_id = ? AND id = ?').run(userId, id);
@@ -560,6 +563,26 @@ function systemFinder(data) {
       if (system) return system;
     }
   };
+}
+
+/**
+ * Where new jobs are built and their reactions are run: the places from Settings. Without one there, it is the only place where
+ * they have something in the system from Settings. Null when there are none or more.
+ */
+export function defaultPlaces(data, settings, places) {
+  const systemOf = systemFinder(data);
+  const onlyIn = (systemId) => { const names = [...new Set(places.values())].filter((name) => systemOf(name)?.id === systemId); return names.length === 1 ? names[0] : null; };
+  return { build: settings.buildPlace || onlyIn(settings.buildSystemId),
+    react: settings.reactPlace || (data.systems.get(settings.reactionSystemId)?.security < HIGH_SECURITY ? onlyIn(settings.reactionSystemId) : null) };
+}
+
+/** Fills in the places from Settings for jobs that never got any. Returns what does that, or null when there is nothing to fill in. */
+export function placesToFill(db, data, userId, { build, react }) {
+  const rows = db.prepare('SELECT * FROM build_queue WHERE user_id = ?').all(userId).filter((j) => !JSON.parse(j.done).includes('build')).map((j) => {
+    const isReaction = data.recipes.get(j.blueprint_id)?.kind === 'reaction';
+    return { id: j.id, location: j.location ?? (isReaction ? react : build), reactLocation: j.react_location ?? (isReaction ? null : react), was: j };
+  }).filter((j) => j.location !== j.was.location || j.reactLocation !== j.was.react_location);
+  return rows.length === 0 ? null : () => { for (const j of rows) db.prepare('UPDATE build_queue SET location = ?, react_location = ? WHERE id = ?').run(j.location, j.reactLocation, j.id); };
 }
 
 /** The steps of a planned job that aren't ticked yet, with the place each is done and where what comes out of it ends up. */

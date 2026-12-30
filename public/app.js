@@ -1699,6 +1699,7 @@ async function showQueue(place) {
   const data = await forThisPage(api(`/queue?${view}`));
   const { jobs, shopping, facilities, places: built } = data, atJita = new Set(data.borrowed);
   const { station, from, place: market, unread } = pickedPlaces();
+  const sayUnticked = (names) => notify(`There is more to buy for ${names.join(' and ')} now, so “Buy what you’re missing” isn’t ticked any more.`);
   /** Saves a change and draws the page again where it was. what: null removes the job */
   const change = async (id, what) => {
     let unticked = [];
@@ -1708,7 +1709,7 @@ async function showQueue(place) {
       notice.hidePopover(); // what it said about the last try
     } catch (err) { if (me) notify(err.message); }
     try { await showQueue(true); } catch (err) { if (me && !(err instanceof LeftPage)) notify(err.message); }
-    if (me && unticked.length) notify(`There is more to buy for ${unticked.join(' and ')} now, so “Buy what you’re missing” isn’t ticked any more.`);
+    if (me && unticked.length) sayUnticked(unticked);
     refreshMenu();
   };
   foldJobs([...foldedJobs].filter((id) => !jobs.some((j) => j.id === id)), false); // jobs that are gone
@@ -1736,6 +1737,7 @@ async function showQueue(place) {
       h('p', { class: 'quiet small' }, `${materialsNote(data, from)} Sold per day is for all of ${station.region}.`),
       feesNote(data, station.short, data.standingsKnown), assumptions(facilities, 'In your settings: building in', pricesFrom({ station, from }))]);
   if (before) restorePlace(before);
+  if (data.unticked.length) sayUnticked(data.unticked); // the places from Settings were filled in
 }
 
 // ---- Wish List ----
@@ -2772,6 +2774,8 @@ async function showSettings() {
     h('input', { type: 'checkbox', name: key, checked: s[key] }), h('span', {}, label, note && h('small', { class: 'quiet' }, h('br'), note)));
   const system = (key, label) => h('label', { class: 'field' }, label,
     h('input', { name: key, value: s[key] ?? '', list: 'systems', autocomplete: 'off', required: true, oninput: suggestSystems(systems) }));
+  const place = (key, label, only, note) => h('label', { class: 'field' }, label,
+    h('input', { name: key, value: s[key], list: 'my-places', autocomplete: 'off', maxLength: 200, placeholder: only ?? '' }), h('small', {}, note));
   const feesOf = h('div', { role: 'status' });
   const usualTrader = select('Default trade character', [['none', 'None (remember the last one picked)'], ...me.characters.map((c) => [String(c.id), c.name])], s.tradeCharacter, () => drawFees());
   usualTrader.name = 'tradeCharacter';
@@ -2797,7 +2801,8 @@ async function showSettings() {
     }
     status.className = 'small';
     try {
-      await api('/settings', { method: 'PUT', body: JSON.stringify(body) });
+      const saved = await api('/settings', { method: 'PUT', body: JSON.stringify(body) });
+      for (const key of ['buildPlace', 'reactPlace']) form.elements[key].value = saved[key]; // the full names
       if (body.tradeCharacter !== s.tradeCharacter) for (const key of [TRADER, TRADER_INSTEAD]) localStorage.removeItem(key);
       s.tradeCharacter = body.tradeCharacter;
       kept.clear(); // every cost may be different now
@@ -2816,8 +2821,10 @@ async function showSettings() {
     check('characterFees', 'Use this character’s skills and standings', 'Turn this off to use the two fees here instead. They also count while the app doesn’t know the character’s skills.'),
     number('salesTax', 'Sales tax (%)', '3.375 with Accounting V'),
     number('brokerFee', 'Broker fee (%)', 'Charged on your own sell and buy orders. 1.5 with Broker Relations V, before standings.'))),
+  h('datalist', { id: 'my-places' }, s.places.map((name) => h('option', { value: name }))),
   h('section', { class: 'panel' }, h('h2', {}, 'Manufacturing'), h('div', { class: 'fields' },
     system('buildSystem', 'System'),
+    place('buildPlace', 'Station or structure', s.onlyPlaces.build, 'New jobs in the Build Queue start with this as Build at. Left empty, it is your only station in this system, or else where the blueprint is.'),
     choice('structure', 'Structure', [['station', 'NPC station'], ['raitaru', 'Raitaru'], ['azbel', 'Azbel'], ['sotiyo', 'Sotiyo']]),
     choice('rig', 'Material rig', rigs, 'Applied to everything you build, and stronger in low and null security. Ignored in an NPC station.'),
     number('facilityTax', 'Facility tax (%)', '0.25 in NPC stations'),
@@ -2825,6 +2832,7 @@ async function showSettings() {
     number('defaultMe', 'ME for blueprints you don’t own', 'Invented blueprints use 2, and copies nobody sells as an original use 0.', 1))),
   h('section', { class: 'panel' }, h('h2', {}, 'Reactions'), h('div', { class: 'fields' },
     system('reactionSystem', 'System'),
+    place('reactPlace', 'Station or structure', s.onlyPlaces.react, 'New jobs in the Build Queue start with this as React at. Left empty, it is your only station in this system.'),
     choice('reactionRig', 'Material rig', rigs),
     number('reactionTax', 'Facility tax (%)'))),
   h('section', { class: 'panel' }, h('h2', {}, 'Ready To Sell'), h('div', { class: 'fields' },

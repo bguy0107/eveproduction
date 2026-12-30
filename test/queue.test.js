@@ -5,7 +5,7 @@ import { loadStaticData } from '../src/sde.js';
 import { loadMarket } from '../src/market.js';
 import { seedSampleMarket } from '../src/demo.js';
 import { createCalculator, readSettings } from '../src/costs.js';
-import { createStock, needMore, planQueue, shoppingList, stepChecks } from '../src/queue.js';
+import { createStock, defaultPlaces, needMore, planQueue, shoppingList, stepChecks } from '../src/queue.js';
 
 const db = openDb(':memory:');
 seedSampleMarket(db);
@@ -414,4 +414,13 @@ test('a job can leave what is in the hangars to the others, and keep what is its
   assert.equal(first(plates([])), 59);
   assert.equal(first(plates([`make/${PLATE}`])), 1);
   assert.equal(first(plates([`make/${PLATE}`, 'buy'])), 1);
+});
+
+test('new jobs get the places from Settings, or the only one in the system from there', () => {
+  const settings = readSettings({}); // Perimeter and Tama
+  const at = (names, more) => defaultPlaces(data, { ...settings, ...more }, new Map(names.map((name, i) => [i, name])));
+  assert.deepEqual(at(['Perimeter - Factory', 'Tama - Refinery', 'Jita IV']), { build: 'Perimeter - Factory', react: 'Tama - Refinery' });
+  assert.deepEqual(at(['Perimeter - Factory', 'Perimeter - Other', 'Jita IV']), { build: null, react: null });
+  assert.deepEqual(at(['Perimeter - Factory', 'Tama - Refinery'], { buildPlace: 'Jita IV', reactPlace: 'Tama - New' }), { build: 'Jita IV', react: 'Tama - New' });
+  assert.equal(at(['Perimeter - Factory'], { reactionSystemId: settings.buildSystemId }).react, null); // no reactions in high security
 });
