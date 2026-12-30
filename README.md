@@ -47,7 +47,44 @@ each item costs to build, and compares that with current Jita 4-4 prices.
 While assets or prices load, a warning at the top says the app may be slow and about how long it will take. While older
 market history loads, it says longer time frames may be missing, and while Jita price history loads, that those prices may be. Loads that take under 10 seconds don't show one.
 
+**Something blank, old or missing?** That is often a limit of the data EVE gives out, and expected on a new server. See
+[Data limitations](#data-limitations) first.
+
 It runs in Docker. You need Docker with the Compose plugin, version 2.24 or newer.
+
+## Data limitations
+
+These are not errors. The app shows "–" when it doesn't know something, instead of a guess or a zero.
+
+**On a new server, some figures need time:**
+
+| What you see | Why | When it fills in |
+| --- | --- | --- |
+| **Jita IV-4 "Sold per day (estimate)" shows "–"** | EVE doesn't publish what sells in Jita alone. The app works it out by watching the orders, so it knows nothing from before it was installed. | [After the first full EVE day the app ran](#why-the-server-has-to-keep-running), from about 11:05 EVE time the day after. Installed on Monday afternoon: the first figure is Tuesday's, and shows on Wednesday. |
+| That estimate says "From 3 days" next to a longer period | Only that many days were watched so far. | One day is added every day. |
+| 2 and 3 year time frames are missing, or some value changes show "–" | Older history is still loading. | [About 2 hours](#the-first-load-takes-a-while) after the first start |
+| The Dashboard has no daily or weekly change for assets and market orders, and a short graph | EVE doesn't tell what those were worth earlier. | A day and a week after the first reading |
+| A contract says "Contents still loading" | EVE limits how many can be read at a time. | By itself, [oldest contracts last](#contracts) |
+
+Every server does its own watching. A test server and a live one have different Jita estimates, and a new one starts from nothing
+unless you [bring the database along](#update-and-back-up).
+
+**Always, because of what EVE offers:**
+
+- **Jita sales are an estimate**, shown as a low and a high figure. The app can't tell an order that sold out from one that was cancelled. A day the app
+  watched for less than 20 hours stays "–" for good.
+- **All other sales figures are for a whole region**, such as The Forge for Jita. EVE has none per station.
+- **Sales figures are never from today.** EVE publishes a day's sales at about 11:05 EVE time the next day. For the other trade hubs, and for some items
+  in The Forge, they are 2 to 3 days old.
+- **Changes in the game take a while to show.** New purchases and moved assets take about an hour. Industry jobs and your own market orders take
+  about 20 minutes, contracts about 15. Prices are read every 30 minutes unless you changed that.
+- **Planetary colonies are as old as your last visit.** EVE only updates one when you open it in the game, so the app can't see that factories ran out of materials or that storage is full.
+  When an extractor stops is always right.
+- **Items that rarely sell** can show "–" for a price or value change, however long the app runs. There were too few sales to compare.
+- **Items nobody sells in Jita** show the average price across EVE, marked with "~".
+- **Player structures** only show their market to characters who can use it. Otherwise your order there says "Can't compare".
+
+If a figure is still blank after the time given here, check that the app kept running and look for errors with `docker compose logs app`.
 
 ## Try it without an EVE login
 
