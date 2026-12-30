@@ -1517,10 +1517,38 @@ const AT_JITA = 'At Jita price';
 const volumeCell = (i) => h('td', {}, i.volume === null ? '–' : i.volume ? cubic(i.volume) : h('span', { class: 'quiet' }, '–'));
 const headRow = (...labels) => h('thead', {}, h('tr', {}, labels.map((label, i) => h('th', { scope: 'col', class: i === 0 && 'text' }, label))));
 
-/** How many of something are at other places than where a job is built. Point at it for where. */
-const elsewhereCell = ({ elsewhere }, places) => h('td', {}, !elsewhere.length ? h('span', { class: 'quiet' }, '–')
-  : withCard(h('span', { class: 'more-places', tabIndex: 0, 'aria-describedby': 'hover-card' }, whole.format(elsewhere.reduce((sum, e) => sum + e.units, 0))),
-    () => h('table', {}, h('tbody', {}, elsewhere.map((e) => h('tr', {}, h('td', {}, places[e.location] ?? 'In space or an unknown place'), h('td', {}, whole.format(e.units))))))));
+const hangarsPopup = h('div', { class: 'popup places-popup', role: 'dialog', 'aria-labelledby': 'places-title', popover: 'auto' });
+document.body.append(hangarsPopup);
+window.addEventListener('hashchange', () => hangarsPopup.hidePopover());
+
+const CANT_USE = { ship: 'move it out of the ship', assembled: 'repackage it first', loose: 'move it to a hangar' };
+/** Whose hangar something is in, and the container there */
+function hangarText(w) {
+  const hangar = w.owner.startsWith('char:') ? 'Personal hangar' : w.hangar ? hangarName(w.owner, w.hangar) : w.hangar === 0 ? 'Outside the corporation hangars' : 'Corporation';
+  return `${(new Map(ownerOptions()).get(w.owner) ?? 'Unknown owner').replace(' (corporation)', '')} · ${hangar}${w.container ? ` · in ${w.container}` : ''}`;
+}
+
+/** A button that shows where else there is some of what a job needs, and how much. items: { name, needed, there, elsewhere: [{ location, units, and the hangar if known }] } */
+function elsewhereButton(label, items, places, props) {
+  const total = (list) => whole.format(list.reduce((sum, e) => sum + e.units, 0));
+  const show = () => {
+    fill(hangarsPopup, h('h2', { id: 'places-title' }, 'Available in other locations'), items.map((m) => [
+      h('h3', {}, `${m.name}${m.copies ? ' copies' : ''}`), h('p', { class: 'quiet small' }, `${whole.format(m.needed)}${m.copies ? ' runs' : ''} needed, ${whole.format(m.there)} where the job is, ${total(m.elsewhere)} in other locations`),
+      h('table', {}, h('tbody', {}, [...Map.groupBy(m.elsewhere, (e) => e.location)].map(([location, here]) => [here.reduce((sum, e) => sum + e.units, 0), location, here]).sort((a, b) => b[0] - a[0])
+        .map(([units, location, here]) => h('tr', {}, h('td', {}, places[location] ?? 'In space or an unknown place',
+          here.filter((e) => e.owner).map((e) => h('small', {}, `${whole.format(e.units)} · ${hangarText(e)}${e.problem ? ` (${CANT_USE[e.problem]})` : ''}`))), h('td', {}, h('strong', {}, whole.format(units)))))))]),
+    // Without hangars it comes from the plan, which has already given other jobs their share.
+    h('p', { class: 'quiet small' }, items[0].elsewhere[0].owner ? 'Other jobs can need some of this too.' : 'What other jobs take is already left out.'),
+    h('button', { type: 'button', autofocus: true, onclick: () => hangarsPopup.hidePopover() }, 'Close'));
+    hangarsPopup.showPopover();
+  };
+  return h('button', { type: 'button', class: 'elsewhere', 'aria-haspopup': 'dialog', onclick: show, ...props }, label);
+}
+const locationsOf = (m) => new Set(m.elsewhere.map((e) => e.location)).size;
+
+/** How many of something are at other places than where a job is built. Press it for where. */
+const elsewhereCell = ({ name, needed, held, elsewhere }, places) => h('td', {}, !elsewhere.length ? h('span', { class: 'quiet' }, '–')
+  : elsewhereButton(whole.format(elsewhere.reduce((sum, e) => sum + e.units, 0)), [{ name, needed, there: held, elsewhere }], places, { 'aria-label': `${name} in other locations` }));
 
 /** at: the place that was checked, if it wasn't everywhere. reactAt: where the reactions are run, if that is another one. own: whether the job uses what they have. atJita: what counts at the Jita price */
 const buyTable = (items, at, reactAt, own, places, atJita) => h('div', { class: 'scroll' }, h('table', {}, headRow('Material', 'Needed', ...(!own ? [] : at ? ['There', 'Elsewhere'] : ['You have']), 'To buy', 'Volume to buy', 'Each', 'Total'),
@@ -1576,52 +1604,56 @@ function feesFor(job) {
   return `Job fees are for ${index(reactions ? reaction : manufacturing)}.${why}${!reactions && job.makes.some((m) => m.kind === 'reaction') ? ` Its reactions are for ${index(reaction)}${job.reactSystemKnown ? '' : ', from your settings'}.` : ''}`;
 }
 
-const CANT_USE = { ship: 'move it out of the ship', assembled: 'repackage it first', loose: 'move it to a hangar' };
 const NOT_TOGETHER = 'Everything is there, but not in one hangar or container. A job in EVE takes all its materials from one, so move them together first.';
-/** The materials of a step, with how many lie where it is done and in whose hangars. volumeCell: for what has to be moved */
-function checkTable(materials, nameCell, volumeCell) {
-  const owners = new Map(ownerOptions());
-  const hangar = (w) => w.owner.startsWith('char:') ? 'Personal hangar' : w.hangar ? hangarName(w.owner, w.hangar) : w.hangar === 0 ? 'Outside the corporation hangars' : 'Corporation';
-  const line = (w) => h('div', { class: w.problem ? 'caution-text' : 'good' }, `${whole.format(w.units)} · ${(owners.get(w.owner) ?? 'Unknown owner').replace(' (corporation)', '')} · ${hangar(w)}`,
-    w.container && ` · in ${w.container}`, w.problem && ` (not counted, ${CANT_USE[w.problem]})`);
+/** The materials of a step, with how many lie where it is done and in whose hangars. places: the names of all locations, for the buttons that show where else there is some. Without them that is only a note. volumeCell: for what has to be moved */
+function checkTable(materials, nameCell, places, volumeCell) {
+  const line = (w) => h('div', { class: w.problem ? 'caution-text' : 'good' }, `${whole.format(w.units)} · ${hangarText(w)}`, w.problem && ` (not counted, ${CANT_USE[w.problem]})`);
   const sharing = (m) => m.shared.length > 0 && h('div', { class: 'caution-text' }, `Not enough for everything here: ${m.shared.map((s) => `${s.name ?? 'another step'} takes ${whole.format(s.units)}`).join(', ')}`);
+  const other = (m) => { const label = `Available in ${plural(locationsOf(m), 'other location')}`; return m.elsewhere.length > 0 && h('div', {}, places ? elsewhereButton(label, [m], places) : h('span', { class: 'quiet' }, label)); };
   return h('table', { class: 'final-check' }, headRow(...(volumeCell ? ['Item', 'To move', 'Volume'] : ['Material', 'Needed']), 'There', 'Hangars'),
     h('tbody', {}, materials.map((m) => h('tr', {}, h('td', {}, nameCell(m, sharing(m))), h('td', {}, whole.format(m.needed)), volumeCell?.(m),
       h('td', { class: m.there >= m.needed ? 'good' : 'caution-text' }, whole.format(m.there), m.there < m.needed && h('small', {}, `${whole.format(m.needed - m.there)} short`)),
-      h('td', { class: 'hangars' }, m.where.length ? m.where.map(line) : h('span', { class: 'quiet' }, 'None there'))))));
+      h('td', { class: 'hangars' }, m.where.length ? m.where.map(line) : h('span', { class: 'quiet' }, 'None there'), other(m))))));
 }
 
 /** Whether everything for the last step of a job is at the station, and in whose hangars. Unlike the plan, this only counts what lies there now. */
-function finalMaterials(job, field = 'Build at', key = `queue-final/${job.id}`) {
+function finalMaterials(job, places, field = 'Build at', key = `queue-final/${job.id}`) {
   const label = h('span', {}, 'Final Materials Check');
   if (job.finished) return null;
   if (!job.final) return fold(key, label, `Fill in ${field}`, h('p', {}, `Fill in where this is done, at “${field}”, to check whether everything for this step is there.`));
   const { ready, together, materials } = job.final, all = ready === materials.length;
   return fold(key, label, h('strong', { class: all ? 'good' : 'caution-text' }, `${ready}/${materials.length}`), [
-    h('div', { class: 'scroll' }, checkTable(materials, (m, note) => m.copies ? h('div', { class: 'item' }, icon(m.typeId, 'bpc'), h('div', {}, `${m.name} copies`, h('small', {}, 'Counted in runs', note))) : itemCell(m, note))),
+    h('div', { class: 'scroll' }, checkTable(materials, (m, note) => m.copies ? h('div', { class: 'item' }, icon(m.typeId, 'bpc'), h('div', {}, `${m.name} copies`, h('small', {}, 'Counted in runs', note))) : itemCell(m, note), places)),
     all && !together && h('p', { class: 'caution-text' }, NOT_TOGETHER),
     h('p', { class: 'quiet small' }, `What is at ${job.location} now, for this step alone. EVE updates assets about once an hour, so what you just moved or built can be missing.`)]);
 }
 
+/** Says that some of what a job still has to buy is at other places. buying: those materials */
+const awayNote = (buying, places) => buying.length > 0 && h('p', { class: 'small' }, `You have some of ${buying.length === 1 ? 'one material' : `${buying.length} of the materials`} on the list to buy: `,
+  elsewhereButton('available in other locations', buying.map((b) => ({ ...b, there: b.held })), places));
+
 /** Whether everything for one reaction or component is where it is made. Pointing at it lists the materials and their hangars. */
-function materialsThere(m, job) {
+function materialsThere(m, job, places) {
   const { check } = m, reaction = m.kind === 'reaction', complete = job.finished || job.done.includes(m.step);
   const shared = check?.materials.some((x) => x.shared.length), all = check?.ready === m.materials.length;
   const card = () => !check ? h('table', {}, h('tbody', {}, m.materials.map((x) => h('tr', {}, h('td', {}, x.name), h('td', {}, whole.format(x.quantity))))))
     : [checkTable(check.materials, (x, note) => [x.name, note && h('small', {}, note)]), h('p', { class: 'quiet small' }, `What is at ${reaction ? job.reactsAt : job.location} now.`),
       all && !check.together && h('p', { class: 'caution-text small' }, NOT_TOGETHER)];
-  return withCard(h('div', { class: 'more-places step-check', tabIndex: 0, 'aria-describedby': 'hover-card' },
+  const elsewhere = check?.materials.filter((x) => x.elsewhere.length) ?? [], short = check ? m.materials.length - check.ready : 0;
+  const label = `${elsewhere.length < short ? `${elsewhere.length} of ${short} missing available` : 'Available'} in other locations`;
+  return [withCard(h('div', { class: 'more-places step-check', tabIndex: 0, 'aria-describedby': 'hover-card' },
     complete ? h('strong', { class: 'good' }, 'Complete') : !check ? plural(m.materials.length, 'material') : h('strong', { class: all ? 'good' : 'caution-text' }, `${all ? '✓ ' : ''}${check.ready}/${m.materials.length} there`),
     check && !all && h('small', {}, `Missing ${check.materials.filter((x) => x.there < x.needed).map((x) => x.name).join(', ')}`),
     all && shared && h('small', { class: 'caution-text' }, 'Something else here needs them too'), all && !shared && !check.together && h('small', { class: 'caution-text' }, 'In different hangars'),
-    !check && !complete && h('small', {}, `Fill in ${reaction ? 'React at' : 'Build at'} to check`)), card);
+    !check && !complete && h('small', {}, `Fill in ${reaction ? 'React at' : 'Build at'} to check`)), card),
+  elsewhere.length > 0 && elsewhereButton(label, elsewhere, places, { 'aria-label': `${label}: materials for ${m.name}` })];
 }
 
 /** What has to go from one of a job's places to the other, and how much of it is ready to be moved. */
-function transportList({ materials, check }) {
+function transportList({ materials, check }, places) {
   const volumes = new Map(materials.map((m) => [m.typeId, m.volume]));
   const volume = (m) => h('td', {}, volumes.get(m.typeId) === null ? '–' : cubic(volumes.get(m.typeId)));
-  return h('div', { class: 'scroll' }, check ? checkTable(check.materials, itemCell, volume)
+  return h('div', { class: 'scroll' }, check ? checkTable(check.materials, itemCell, places, volume)
     : h('table', {}, headRow('Item', 'To move', 'Volume'), h('tbody', {}, materials.map((m) => h('tr', {}, h('td', {}, itemCell(m)), h('td', {}, whole.format(m.quantity)), volume(m))))));
 }
 
@@ -1645,14 +1677,14 @@ function queuePanel(job, change, places, place, atJita) {
     h('div', { class: 'step-line' }, h('p', { class: !toBuy.length && 'good' }, toBuy.length ? [`${plural(toBuy.length, 'material')} for ${isk(toBuy.reduce((sum, b) => sum + (b.total ?? 0), 0))} ISK, `, volumeToBuy(toBuy), ' to ship.'] : at ? `Everything this takes is at ${at}${job.apart ? ` and ${job.reactLocation}` : ''}.` : 'You have everything this takes.'),
       toBuy.length > 0 && copyButton('shopping list', multibuy(toBuy), 'Copy for Multibuy')),
     fold(`queue-buy/${job.id}`, h('span', {}, `All materials (${job.buying.length})`), `${isk(job.buying.reduce((sum, b) => sum + (b.each ?? 0) * b.needed, 0))}${job.useStock ? ' with what you have' : ''}`, buyTable(job.buying, at, job.apart && job.reactLocation, job.useStock, places, atJita)));
-  const away = job.finished ? 0 : toBuy.filter((b) => b.elsewhere.length).length;
+  const away = job.finished ? [] : toBuy.filter((b) => b.elsewhere.length);
   /** The step to move things between where the reactions are run and where it is built */
   const transport = (to) => {
     const move = job.moves.find((m) => m.to === to);
     if (!move) return;
     const [from, there] = to === 'build' ? [job.reactLocation, at] : [at, job.reactLocation], title = `Transport to ${there}`, ready = move.check?.ready;
     step(title, [move.step], tick(move.step, title),
-      h('p', {}, `${plural(move.materials.length, 'item')} from ${from}, `, volumeToBuy(move.materials), '.', move.check && [' ', h('span', { class: ready === move.materials.length ? 'good' : 'caution-text' }, `${ready} of ${move.materials.length} ready to move.`)]), transportList(move));
+      h('p', {}, `${plural(move.materials.length, 'item')} from ${from}, `, volumeToBuy(move.materials), '.', move.check && [' ', h('span', { class: ready === move.materials.length ? 'good' : 'caution-text' }, `${ready} of ${move.materials.length} ready to move.`)]), transportList(move, places));
   };
   const groups = [...Map.groupBy(job.makes, (m) => `${m.phase}/${m.level}/${m.kind}`).values()];
   groups.forEach((makes, n) => {
@@ -1665,12 +1697,12 @@ function queuePanel(job, change, places, place, atJita) {
       headRow(reaction ? 'Reaction' : 'Component', 'Runs', 'Makes', 'Needed', 'Left over', 'Materials'),
       h('tbody', {}, makes.map((m) => h('tr', { class: has(m.step) && 'done' },
         h('td', {}, h('div', { class: 'with-tick' }, tick(m.step, m.name), itemCell(m, [facts(m), !m.blueprint && h('div', { class: 'caution-text' }, !has(m.step) && [cautionSign(), ' '], noPrint(m.blueprintSource)), m.blueprint && h('div', { class: m.printMoves ? 'caution-text' : 'good' }, m.printThere ? 'Blueprint is there' : `Blueprint is at ${places[m.printAt] ?? 'an unknown place'}`)], { print: !m.blueprint && m.blueprintId }))),
-        h('td', {}, whole.format(m.runs)), h('td', {}, whole.format(m.units)), h('td', {}, whole.format(m.needed)), h('td', { class: 'quiet' }, whole.format(m.spare)), h('td', {}, materialsThere(m, job))))))));
+        h('td', {}, whole.format(m.runs)), h('td', {}, whole.format(m.units)), h('td', {}, whole.format(m.needed)), h('td', { class: 'quiet' }, whole.format(m.spare)), h('td', {}, materialsThere(m, job, places))))))));
   });
   if ((groups.at(-1)?.[0].phase ?? 0) < 2) transport('build');
   const b = job.build;
   step(b.kind === 'reaction' ? `React ${job.name}` : `Build ${job.name}`, ['build'], tick('build', `Build ${job.name}`),
-    h('p', {}, `${plural(b.runs, 'run')}, makes ${whole.format(b.units)}. ${facts(b)}. Uses `, uses(b), '.'), finalMaterials(job));
+    h('p', {}, `${plural(b.runs, 'run')}, makes ${whole.format(b.units)}. ${facts(b)}. Uses `, uses(b), '.'), finalMaterials(job, places));
 
   const partCost = (cost, other) => h('td', { class: cost !== null && (other === null || cost < other) && 'good' }, isk(cost));
   const parts = job.parts.length > 0 && fold(`queue-parts/${job.id}`, h('span', {}, `Make or buy the parts (${job.parts.length})`),
@@ -1711,7 +1743,7 @@ function queuePanel(job, change, places, place, atJita) {
     !job.finished && job.reactLocation !== null && (!job.canReact ? h('p', { class: 'caution' }, `Reactions can’t be run at “${job.reactLocation}”, because it is in high security.`)
       : job.reactAt === null && h('p', { class: 'caution' }, `You have nothing at “${job.reactLocation}” right now. If you do, check the name.`)),
     job.printAt && !job.finished && h('p', { class: 'caution' }, `The blueprint is at ${places[job.printAt] ?? 'another place'}, so it has to be moved to ${at}.`),
-    away > 0 && h('p', { class: 'small' }, `You have ${away === 1 ? '1 of the materials' : `${away} of the materials`} to buy at other places. “Elsewhere” in the list of all materials shows how many and where.`),
+    awayNote(away, places),
     job.gone && !job.finished && h('p', { class: 'caution' }, 'This blueprint is no longer among the ones you can see. A copy is gone once its job is delivered.'),
     job.missing.length > 0 && h('p', { class: 'caution' }, `The total isn’t known, because there is no price for ${job.missing.join(', ')}.`),
     h('dl', { class: 'queue-sums' }, [['Total cost', isk(job.total)], ['Cost each', isk(job.buildCost)], [job.estimate ? 'EVE average each' : `${place} price each`, job.usualPrice === null ? isk(job.jita) : `${isk(job.jita)}, usually ${isk(job.usualPrice)}`],
@@ -1803,6 +1835,7 @@ function inventionPanel(job, change, places, place, atJita) {
   const facts = (...list) => list.filter(Boolean).join(' · ');
   const upTo = (seconds) => seconds !== null && `up to ${buildTime(seconds)}`;
   const runsOf = (n) => `${plural(n, 'run')} of ${job.source} copies`;
+  const copiesAway = job.final?.materials.find((m) => m.copies);
 
   const needsPrint = job.lacking.length > 0;
   if (needsPrint) step('blueprint', 'Get the blueprint', h('p', {}, job.lacking[0].source === 'market' ? `Buy the original ${job.source}. Its price isn’t included.` : `Find ${runsOf(job.attempts)}. The market doesn’t sell an original, and what copies cost isn’t included.`));
@@ -1810,7 +1843,8 @@ function inventionPanel(job, change, places, place, atJita) {
   step('buy', toBuy.length ? 'Buy what you’re missing' : 'Gather the materials',
     h('div', { class: 'step-line' }, h('p', { class: !toBuy.length && 'good' }, toBuy.length ? [`${plural(toBuy.length, 'item')} for ${isk(toBuy.reduce((sum, b) => sum + (b.total ?? 0), 0))} ISK, `, volumeToBuy(toBuy), ' to ship.'] : at ? `Every item this takes is at ${at}.` : 'You have every item this takes.'),
       toBuy.length > 0 && copyButton('shopping list', multibuy(toBuy), 'Copy for Multibuy')),
-    fold(`invention-buy/${job.id}`, h('span', {}, `All materials (${job.buying.length})`), `${isk(job.costs.materials)}${job.useStock ? ' with what you have' : ''}`, buyTable(job.buying, at, null, job.useStock, places, atJita)));
+    fold(`invention-buy/${job.id}`, h('span', {}, `All materials (${job.buying.length})`), `${isk(job.costs.materials)}${job.useStock ? ' with what you have' : ''}`, buyTable(job.buying, at, null, job.useStock, places, atJita)),
+    !job.finished && awayNote(toBuy.filter((b) => b.elsewhere.length), places));
   if (copies?.toCopy) {
     const count = copies.perCopy && Math.ceil(copies.toCopy / copies.perCopy);
     step('copy', `Copy the ${job.source}`, h('p', {}, `${plural(copies.toCopy, 'run')} in total, one for each attempt${copies.here + copies.there ? ` your copies don’t cover` : ''}. ${count ? `A copy can have up to ${plural(copies.perCopy, 'run')}, so that takes at least ${plural(count, 'copy', 'copies')}. ` : ''}${facts(`${isk(job.costs.copying)} job fee`, upTo(job.copySeconds))}.`),
@@ -1820,7 +1854,7 @@ function inventionPanel(job, change, places, place, atJita) {
   step('invent', `Invent ${job.name}`,
     h('p', {}, `${plural(job.attempts, 'attempt')} at a ${chanceText(job.chance)} chance${job.decryptorName ? `, with one ${job.decryptorName} decryptor for each` : ', without a decryptor'}. ${facts(`${isk(job.costs.invention)} job fee`, upTo(job.seconds) && `${upTo(job.seconds)}${job.attempts > 1 ? ' one after another' : ''}`)}. `,
       `A success gives a copy of ${plural(job.runsEach, 'run')} at ME ${job.me}.${job.relic ? '' : ' Each job in EVE uses one copy, with as many attempts as that has runs.'}`),
-    finalMaterials({ ...job, id }, 'Invent at', `invention-final/${job.id}`));
+    finalMaterials({ ...job, id }, places, 'Invent at', `invention-final/${job.id}`));
 
   const count = steps.filter((s) => s.classList.contains('done')).length;
   if (!queueSeen.has(id)) { queueSeen.add(id); if (!job.finished) unfolded.add(`invention/${job.id}`); }
@@ -1856,7 +1890,8 @@ function inventionPanel(job, change, places, place, atJita) {
     job.alsoBuilt && !job.finished && h('p', { class: 'caution' }, `A job in the `, h('a', { href: '#queue' }, 'Build Queue'), ` also has inventing this blueprint as its first step, so datacores for it are on both shopping lists. Buy them for only one of the two.`),
     !job.placeKnown && !job.finished && h('p', { class: 'caution' }, `You have nothing at “${at}” right now, so everything is on the list to buy. If you do, check the name.`),
     !job.copyPlaceKnown && !job.finished && h('p', { class: 'caution' }, `You have nothing at “${job.copyLocation}” right now. If you do, check the name.`),
-    copies?.toCopy > 0 && copies.elsewhere > 0 && !job.finished && at && h('p', { class: 'small' }, `You have or are making ${runsOf(copies.elsewhere)} that this job doesn’t count, because they are at other places${job.useStock ? '' : ' or “Use Items Already In Hangar” is off'}.`),
+    copies?.toCopy > 0 && copies.elsewhere > 0 && !job.finished && at && h('p', { class: 'small' }, `You have or are making ${runsOf(copies.elsewhere)} that this job doesn’t count, because they are at other places${job.useStock ? '' : ' or “Use Items Already In Hangar” is off'}. `,
+      copiesAway?.elsewhere.length > 0 && elsewhereButton('Show where', [copiesAway], places)),
     job.missing.length > 0 && h('p', { class: 'caution' }, `The total isn’t known, because there is no price for ${job.missing.join(', ')}.`),
     h('dl', { class: 'queue-sums' }, [['Total cost', isk(job.total)], ['Success chance', chanceText(job.chance)], ['Copies on average', about(job.copiesOut)], ['At least one', chanceText(job.atLeastOne)], ['Cost per copy', isk(job.total === null || !job.copiesOut ? null : job.total / job.copiesOut)],
       [`Cost of each ${job.product}`, isk(job.buildCost)], [job.estimate ? 'EVE average each' : `${place} price each`, job.usualPrice === null ? isk(job.jita) : `${isk(job.jita)}, usually ${isk(job.usualPrice)}`],

@@ -323,7 +323,7 @@ Under Invention in the menu, for the blueprints you plan to invent. It works lik
 
 - **Adding a job:** press **Add to queue** on Recommended Jobs, **Invent** next to a blueprint on the Assets page under **Blueprints**, or **Add to invention queue** on
   the page of a Tech II or III item. A job from a copy starts with as many attempts as that copy has runs, and others with what one success takes on average without skills.
-- **Steps:** getting the Tech I blueprint if you have none, buying datacores, decryptors and relics, copying, moving the copies, and inventing. The last one has a Final Materials Check, which counts the copies in runs.
+- **Steps:** getting the Tech I blueprint if you have none, buying datacores, decryptors and relics, copying, moving the copies, and inventing. The last one has a Final Materials Check, which counts the copies in runs. What is missing but **available in other locations** opens the same popup as in the Build Queue.
 - **Invent at** and **Copy at** start with the two stations under Components and invention in Settings, and each job can change them. Without one in Settings, inventing starts where you build, and copying is
   done where you invent. Only datacores at Invent at count as yours, and only copies at one of the two places, along with those your running jobs there will make. Each place's system sets the cost index for its fees.
 - **Decryptor:** starts on the one that makes each item cheapest, or none. **Compare decryptors** lists them all.
@@ -351,6 +351,9 @@ Everyone has a queue of their own. A blueprint you add is a job.
   counts what lies there now, whether or not **Use Items Already In Hangar** is on for the job, for the owner picked at the top. Things in a ship, assembled ships and what
   isn't in a corporation hangar are listed but don't count, because a job can't use them like that. It warns when another step or job needs the same materials
   and there isn't enough for all, and when they aren't together in one hangar or container, which a job in EVE needs.
+- **Available in other locations** shows when a step lacks something that you have at another station or structure. Press it for a popup with each place, how much is there, and
+  in which hangar and container. It is in the Final Materials Check, on the lines of reactions and components, in the list of what to transport, and with what there is to buy.
+  Next to a check it counts everything that lies there, even if another job needs it. Next to what to buy, what other jobs take is left out.
 - **Materials** on the line of each reaction and component says how many of its materials are there in full, like 2/3, which are missing, and when something else
   needs the same ones. Point at it for the amounts and hangars. It follows the same rules as the Final Materials Check. Components are checked at **Build at**, and reactions at
   **React at**. A line that is ticked says **Complete** instead. What is at the right place, a blueprint too, is green. A blueprint is also green while
@@ -382,8 +385,8 @@ Everyone has a queue of their own. A blueprint you add is a job.
   Materials for an original you still have to buy are counted at **ME for blueprints you don't own** in Settings. A new one has ME 0, so set that to 0 unless you research
   them first, or you come up short.
 - **Build at** is where a job is built. Type part of a station's or structure's name, or pick one from the list that appears. Only what is there counts as something you
-  have, and the job says when its blueprint is somewhere else. What you have at other places is still on the list to buy, with how many and where under
-  **Elsewhere**. Leave the field empty to count everything you have.
+  have, and the job says when its blueprint is somewhere else. What you have at other places is still on the list to buy, with how many under
+  **Elsewhere**. Press the number for where. Leave the field empty to count everything you have.
 - **Both places start with those from Settings**, and can be changed for each job. Settings has a station or structure under Manufacturing and one under Reactions. While
   one is empty, a job gets the only place you have something in the system from Settings. If there is none or more than one, it is built where its blueprint is, and **React at** stays empty.
   Changing Settings later leaves the places of jobs alone, except where none was ever filled in. A field you emptied yourself stays empty.

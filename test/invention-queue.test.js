@@ -123,6 +123,7 @@ test('the last step checks the datacores and copies that lie where it is invente
   const stacks = [{ owner: 'char:1', type_id: CORE_A, location: HERE, quantity: 10 }];
   const check = withCopies(jobs[0], stepChecks(data, jobs, stacks).get(jobs[0].build), jobs, blueprints);
   assert.deepEqual([check.ready, check.materials.map((m) => [m.typeId, m.needed, m.there])], [1, [[RIFTER_BP, 5, 4], [CORE_A, 10, 10], [CORE_B, 10, 0]]]);
+  assert.deepEqual(check.materials.map((m) => m.elsewhere.map((e) => [e.location, e.units])), [[[THERE, 8]], [], []]);
 });
 
 test('jobs are added from a blueprint, and refuse what is impossible', () => {

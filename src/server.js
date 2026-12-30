@@ -9,7 +9,7 @@ import { copiesForSale } from './blueprint-copies.js';
 import { blueprintToBuy } from './blueprint-sales.js';
 import { loadMarket, topBuyOrders } from './market.js';
 import { createCalculator, readSettings } from './costs.js';
-import { bestBlueprints, blueprintPlaces, blueprintRows, buildableTypes, isListed, itemRows, readOwned, saleFigures, stacksAt } from './inventory.js';
+import { bestBlueprints, blueprintPlaces, blueprintRows, buildableTypes, isListed, itemRows, readOwned, saleFigures, stacksOf } from './inventory.js';
 import {
   archiveProgress, availablePeriods, closestPeriod, compare, createSharedTrades, historyPending, overpriced, PERIODS, priceChanges, tradeReader, typesToFollow,
 } from './history.js';
@@ -24,7 +24,7 @@ import { marginRows, tradeMargin } from './margins.js';
 import { ownedUnits, searchItems, SHORTEST_SEARCH } from './search.js';
 import { inventionJobs } from './invention.js';
 import { addInvention, changeInvention, inventedFrom, inventionPlacesToFill, planInventions, queuedInventions, readyToMove, removeInvention, unfinishedInventions, withCopies } from './invention-queue.js';
-import { addToQueue, changeJob, createStock, defaultPlaces, needMore, placeNamed, placesToFill, planQueue, QueueError, queuedJobs, removeJob, shoppingList, stepChecks, unfinishedJobs } from './queue.js';
+import { addToQueue, changeJob, createStock, defaultPlaces, materialsOf, needMore, placeNamed, placesToFill, planQueue, QueueError, queuedJobs, removeJob, shoppingList, stepChecks, unfinishedJobs } from './queue.js';
 import { addWish, changeWish, clearWishes, removeWish, WishError, wishes, wishRows } from './wishlist.js';
 import { JOBS, jobRows, jobWaits } from './jobs.js';
 import { contractDetails, contractRows, CONTRACTS, openContracts } from './contracts.js';
@@ -650,8 +650,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     const { station, prices, picked, borrowed } = bases;
     const { planned, inventions, places, calculator } = planFor(req, asked, bases);
     const sales = !planned.length ? null : station === JITA ? await salesFor(asked, 30) : hubSales(asked, station, prices, hubPeriodsFor(req, station).period);
-    const stacks = stacksAt(db, ownersFor(req), [...new Set(planned.flatMap((j) => [j.builtAt, j.reactAt]).filter(Boolean))]);
-    const checks = stepChecks(data, [...planned, ...inventions], stacks), withChecks = (steps) => steps.map((s) => ({ ...s, check: checks.get(s) ?? null }));
+    const checks = stepChecks(data, [...planned, ...inventions], stacksOf(db, ownersFor(req), materialsOf(planned))), withChecks = (steps) => steps.map((s) => ({ ...s, check: checks.get(s) ?? null }));
     const jobs = planned.map((plan) => {
       const { result, ...job } = plan;
       const buildCost = job.total === null ? null : job.total / result.units;
@@ -692,7 +691,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     const { station, prices, picked, borrowed } = bases;
     const { planned, inventions, places, calculator } = planFor(req, asked, bases);
     const sales = !inventions.length ? null : station === JITA ? await salesFor(asked, 30) : hubSales(asked, station, prices, hubPeriodsFor(req, station).period);
-    const checks = stepChecks(data, [...inventions, ...planned], stacksAt(db, ownersFor(req), [...new Set(inventions.map((j) => j.builtAt).filter(Boolean))]));
+    const checks = stepChecks(data, [...inventions, ...planned], stacksOf(db, ownersFor(req), materialsOf(inventions)));
     const queued = new Set(queuedJobs(db, req.user.id).map((j) => j.item_id));
     const jobs = inventions.map((plan) => {
       const { result, build, makes, moves, reactAt, reactsAt, ...job } = plan;

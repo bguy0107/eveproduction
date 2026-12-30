@@ -701,16 +701,20 @@ export function needMore(before, after) {
     && [...toBuy(j)].some(([typeId, units]) => units > (earlier.get(j.id).get(typeId) ?? 0)));
 }
 
+/** The types of everything the steps of these jobs take */
+export const materialsOf = (jobs) => [...new Set(jobs.flatMap((j) => [...j.makes, ...j.moves, j.build]).flatMap((s) => s.materials.map((m) => m.typeId)))];
+
 /**
  * Checks whether what each step takes is at the place it is done, and in which hangars. This only goes by what lies there now, not
  * by what is still being made. Moving things between the two places of a job is a step too, done where they come from.
  * @param jobs   from planQueue()
- * @param stacks from stacksAt(), for the places these jobs are built and react at
+ * @param stacks from stacksOf(), for the types in materialsOf()
  * @returns Map(one of a job's makes or moves, or its build -> { ready, together, materials }), without steps that are done, and
- *          those whose place isn't filled in
+ *          those whose place isn't filled in. A material there isn't enough of says in elsewhere at which other places there is some.
  */
 export function stepChecks(data, jobs, stacks) {
   const lying = Map.groupBy(stacks, (s) => `${s.location}/${s.type_id}`), wheres = new Map();
+  const placesOf = Map.groupBy(stacks, (s) => s.type_id);
   /** What there is of something at a place, by hangar and container, with why a job can't use it */
   const whereIs = (typeId, place) => {
     const key = `${place}/${typeId}`;
@@ -722,6 +726,8 @@ export function stepChecks(data, jobs, stacks) {
     })).sort((a, b) => Boolean(a.problem) - Boolean(b.problem) || b.units - a.units));
     return wheres.get(key);
   };
+  const notAt = (typeId, place) => [...new Set((placesOf.get(typeId) ?? []).map((s) => s.location))].filter((l) => l !== place)
+    .flatMap((location) => whereIs(typeId, location).map((w) => ({ ...w, location })));
   const usable = (typeId, place) => whereIs(typeId, place).reduce((sum, w) => sum + (w.problem ? 0 : w.units), 0);
 
   const steps = new Map(jobs.map((job) => [job, openSteps(job)]));
@@ -737,7 +743,7 @@ export function stepChecks(data, jobs, stacks) {
       }
       // Enough for this step, but not once something else has taken its share. name: null for another step of this job
       const others = there < needed ? [] : jobs.map((j) => ({ name: j === job ? null : data.types.get(j.build.typeId).name, units: stillTakes(j, steps.get(j).filter((s) => s !== step), typeId, place) })).filter((o) => o.units > 0);
-      return { typeId, name, needed, there, where, shared: needed + others.reduce((sum, o) => sum + o.units, 0) > there ? others : [] };
+      return { typeId, name, needed, there, where, elsewhere: there < needed ? notAt(typeId, place) : [], shared: needed + others.reduce((sum, o) => sum + o.units, 0) > there ? others : [] };
     });
     // One job in EVE takes everything from one hangar or container.
     checks.set(what, { ready: materials.filter((m) => m.there >= m.needed).length, together: [...inOne.values()].includes(materials.length), materials });

@@ -5,7 +5,7 @@ import { loadStaticData } from '../src/sde.js';
 import { loadMarket } from '../src/market.js';
 import { seedSampleMarket } from '../src/demo.js';
 import { createCalculator, readSettings } from '../src/costs.js';
-import { createStock, defaultPlaces, needMore, planQueue, shoppingList, stepChecks } from '../src/queue.js';
+import { createStock, defaultPlaces, materialsOf, needMore, planQueue, shoppingList, stepChecks } from '../src/queue.js';
 
 const db = openDb(':memory:');
 seedSampleMarket(db);
@@ -326,6 +326,11 @@ test('the last step is checked against what is in the hangars where it is built'
   assert.equal(check([job(wolf, { ...at, done: ['build'] })], all()), null); // finished
   const none = check([job(wolf, { location: 'Nowhere' })], all());
   assert.deepEqual([none.ready, none.materials.length, none.together], [0, materials.length, false]);
+  // What is missing says where else it is, and what isn't missing doesn't
+  const far = all({ location: 777, hangar: 5 }), split = check([job(wolf, at)], [...others(PLATE), ...far]);
+  assert.deepEqual(none.materials.every((m) => m.elsewhere.length === 1 && m.elsewhere[0].location === HERE), true);
+  assert.deepEqual(split.materials.filter((m) => m.elsewhere.length).map((m) => [m.typeId, m.there, m.elsewhere.map((e) => [e.location, e.owner, e.hangar, e.units === m.needed])]), [[PLATE, 0, [[777, 'corp:1', 5, true]]]]);
+  assert.ok(materialsOf(plan([job(wolf, at)], [wolf])).includes(PLATE));
   const full = check([job(wolf, at)], all());
   assert.deepEqual([full.ready, full.together], [materials.length, true]);
   assert.equal(check([job(wolf, at)], all({ location: THERE })).ready, 0);

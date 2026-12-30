@@ -214,11 +214,12 @@ export function planInventions(data, calculatorIn, product, queue, { stock, prin
  */
 export function withCopies(job, check, jobs, blueprints) {
   if (!check || job.relic) return check;
-  const where = blueprints.filter((b) => b.type_id === job.sourceId && b.runs !== -1 && b.location === job.builtAt).map((b) => ({ owner: b.owner, hangar: b.hangar ?? null, units: b.runs,
+  const all = blueprints.filter((b) => b.type_id === job.sourceId && b.runs !== -1).map((b) => ({ location: b.location, owner: b.owner, hangar: b.hangar ?? null, units: b.runs,
     containerId: b.container_id, container: b.container_type_id ? b.container_name ?? 'Container' : null, problem: null })).sort((a, b) => b.units - a.units);
+  const where = all.filter((w) => w.location === job.builtAt);
   const there = where.reduce((sum, w) => sum + w.units, 0);
   const others = there < job.attempts ? [] : jobs.filter((j) => j !== job && !j.finished && j.sourceId === job.sourceId && j.builtAt === job.builtAt).map((j) => ({ name: j.name, units: j.attempts }));
-  const copies = { typeId: job.sourceId, name: job.source, copies: true, needed: job.attempts, there, where, shared: job.attempts + others.reduce((sum, o) => sum + o.units, 0) > there ? others : [] };
+  const copies = { typeId: job.sourceId, name: job.source, copies: true, needed: job.attempts, there, where, elsewhere: there < job.attempts ? all.filter((w) => w.location !== job.builtAt) : [], shared: job.attempts + others.reduce((sum, o) => sum + o.units, 0) > there ? others : [] };
   return { ...check, ready: check.ready + (there >= job.attempts ? 1 : 0), materials: [copies, ...check.materials] };
 }
 

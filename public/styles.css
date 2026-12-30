@@ -260,6 +260,13 @@ td .units { width: 5.5rem; padding: .2rem .5rem; text-align: right; }
 .popup p > small { display: block; }
 .popup .figure > small { display: inline; }
 .popup button { margin-top: .75rem; }
+.places-popup { max-width: min(38rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); overflow: auto; }
+.places-popup h3 { margin: 1rem 0 0; font-size: 1rem; }
+.places-popup table { width: 100%; }
+.places-popup td { white-space: normal; vertical-align: top; }
+.places-popup td:first-child { text-align: left; }
+button.elsewhere { padding: 0; border: 0; background: none; color: var(--accent); text-align: inherit; text-decoration: underline; text-underline-offset: .2em; }
+.step-check + .elsewhere { font-size: .85em; }
 .name, .moves { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem 1.25rem; }
 .name h1 { margin: 0; }
 .moves { color: var(--quiet); font-variant-numeric: tabular-nums; }
