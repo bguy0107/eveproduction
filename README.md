@@ -219,7 +219,8 @@ Items nobody is selling in Jita, such as capital ships, use the average price ac
 
 ## Trading fees
 
-Profits and margins count with the fees the character picked under **Trading as** pays in Jita 4-4, or at the station you pick on the Margin Finder, What To Build, the Build Queue and an item's page. With one character there is nothing to pick. The browser remembers it.
+Profits and margins count with the fees the character picked under **Trading as** pays in Jita 4-4, or at the station you pick on the Margin Finder, What To Build, the Build Queue and an item's page. With one character there is nothing to pick.
+**Trading as** starts on the **Default trade character** from Settings. The browser remembers it when you pick another one, until you change that default.
 
 - Sales tax: `7.5% × (1 − 11% × Accounting)`
 - Broker fee: `3% − 0.3% × Broker Relations − 0.03% × standing with the Caldari State − 0.02% × standing with the Caldari Navy`. At the other trade hubs, the standings that count are
@@ -425,7 +426,7 @@ login. The same people can see them who can see the corporation's assets.
 ## Open the market in game
 
 **Open market in game** on an item's page, and **Open** on each row of Market Orders, show that item's market window with all its
-active orders in the running EVE client. With several characters, pick whose client under **Trading as**. The browser remembers it. Profits count with the fees of that same character.
+active orders in the running EVE client. With several characters, pick whose client under **Trading as**. It starts on the default trade character from Settings. Profits count with the fees of that same character.
 
 The character has to be logged in to the game. EVE doesn't tell the app whether the window opened. This uses
 `esi-ui.open_window.v1`, which can only open windows: the app can't place, change or cancel orders.

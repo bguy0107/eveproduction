@@ -40,6 +40,7 @@ export const DEFAULT_SETTINGS = {
   includeInvention: true,
   characterInvention: true,   // use a character's real skills for the chance of an invention, once those are known
   inventionSkill: 4,          // else the level of every skill it uses
+  tradeCharacter: 'none',     // the character that "Trading as" starts on, by id
   characterFees: true,        // work out both fees below from a character's skills and standings, once those are known
   salesTax: 3.375,            // percent, Accounting V
   brokerFee: 1.5,             // percent, Broker Relations V
@@ -68,7 +69,8 @@ export function readSettings(input = {}, systems = null) {
     if (LIMITS[key]) {
       ok = typeof value === 'number' && value >= LIMITS[key][0] && value <= LIMITS[key][1] &&
         (!WHOLE.has(key) || Number.isInteger(value));
-    } else if (CHOICES[key]) ok = CHOICES[key].includes(value);
+    } else if (key === 'tradeCharacter') ok = typeof value === 'string' && /^(none|\d{1,15})$/.test(value);
+    else if (CHOICES[key]) ok = CHOICES[key].includes(value);
     else if (key.endsWith('SystemId')) ok = Number.isInteger(value) && (!systems || systems.has(value));
     else ok = typeof value === 'boolean';
     if (!ok) throw new RangeError(`"${key}" has a value that is not allowed.`);

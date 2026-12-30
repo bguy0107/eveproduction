@@ -35,11 +35,13 @@ const fill = (el, ...children) => el.replaceChildren(...visible(children));
 
 /** Where this browser remembers whose fees count and whose game the market window opens in. Every request tells the server. */
 const TRADER = 'game-character'; // from when it was only for the window
+// The default it was picked over. Changing the default in Settings ends the pick.
+const TRADER_INSTEAD = 'game-character-instead';
 
 async function api(path, options = {}) {
   const res = await fetch(`/api${path}`, {
     ...options,
-    headers: { 'X-Requested-With': 'eveproduction', 'X-Character': localStorage.getItem(TRADER) ?? '', ...(options.body && { 'Content-Type': 'application/json' }) },
+    headers: { 'X-Requested-With': 'eveproduction', 'X-Character': localStorage.getItem(TRADER) ?? '', 'X-Character-Instead': localStorage.getItem(TRADER_INSTEAD) ?? '', ...(options.body && { 'Content-Type': 'application/json' }) },
   });
   const body = await res.json().catch(() => ({}));
   if (res.status === 401) { me = null; showSignIn(); throw new Error('signed out'); }
@@ -537,13 +539,14 @@ function notify(...content) {
 }
 window.addEventListener('hashchange', () => notice.hidePopover());
 
-/** The character someone trades with: its fees count, and the market window opens in its game. The server picks one until they do. */
-const trader = () => me.characters.find((c) => String(c.id) === localStorage.getItem(TRADER))
-  ?? me.characters.find((c) => c.id === me.fees.characterId) ?? me.characters[0];
+/** The character someone trades with: its fees count, and the market window opens in its game. Until they pick one it is their default, or one the server picks. */
+const trader = () => ((localStorage.getItem(TRADER_INSTEAD) || 'none') === me.fees.defaultCharacter && me.characters.find((c) => String(c.id) === localStorage.getItem(TRADER)))
+  || me.characters.find((c) => String(c.id) === me.fees.defaultCharacter)
+  || me.characters.find((c) => c.id === me.fees.characterId) || me.characters[0];
 
 /** Lets someone with several characters choose. Profits on the open page may be different for another one, so it is loaded again. */
 const traderSelect = (onchange = show) => me.characters.length > 1 && select('Character you trade with', me.characters.map((c) => [String(c.id), `Trading as: ${c.name}`]),
-  String(trader().id), (v) => { localStorage.setItem(TRADER, v); onchange(); });
+  String(trader().id), (v) => { localStorage.setItem(TRADER, v); localStorage.setItem(TRADER_INSTEAD, me.fees.defaultCharacter); onchange(); });
 
 const feeText = (n) => `${Number(n.toFixed(3))}%`;
 const loginLink = (c, text = 'Sign in again') => h('a', { href: `/auth/login${c.corpLogin ? '?corp=1' : ''}` }, text);
@@ -2686,8 +2689,10 @@ async function showSettings() {
   const system = (key, label) => h('label', { class: 'field' }, label,
     h('input', { name: key, value: s[key] ?? '', list: 'systems', autocomplete: 'off', required: true, oninput: suggestSystems(systems) }));
   const feesOf = h('div', { role: 'status' });
+  const usualTrader = select('Default trade character', [['none', 'None (remember the last one picked)'], ...me.characters.map((c) => [String(c.id), c.name])], s.tradeCharacter, () => drawFees());
+  usualTrader.name = 'tradeCharacter';
   const drawFees = () => {
-    const c = trader(), f = c.fees;
+    const c = me.characters.find((x) => String(x.id) === usualTrader.value) ?? trader(), f = c.fees;
     const standing = (n) => Number(n.toFixed(2));
     fill(feesOf, h('p', {}, !f.known ? `The app doesn’t know the skills of ${c.name} yet. `
       : [h('strong', {}, `${feeText(f.salesTax)} sales tax and ${feeText(f.brokerFee)} broker fee`), ` for ${c.name} in Jita 4-4. `],
@@ -2709,6 +2714,8 @@ async function showSettings() {
     status.className = 'small';
     try {
       await api('/settings', { method: 'PUT', body: JSON.stringify(body) });
+      if (body.tradeCharacter !== s.tradeCharacter) for (const key of [TRADER, TRADER_INSTEAD]) localStorage.removeItem(key);
+      s.tradeCharacter = body.tradeCharacter;
       kept.clear(); // every cost may be different now
       status.textContent = 'Saved. All pages now use these settings.';
       // The menu may count another hangar now. If this fails, the next round of the timers does it.
@@ -2720,7 +2727,8 @@ async function showSettings() {
     choice('materialsStation', 'Default station for materials', [['same', 'Same as where you sell'], ...stations]),
     choice('materialPrice', 'Buy materials with', [['sell', 'Sell orders (buy now)'], ['buy', 'Your own buy orders (wait)']], 'Materials you already own count at this price too. With your own buy orders, the broker fee is added.'),
     choice('productPrice', 'Sell what you build with', [['sell', 'Your own sell orders (wait)'], ['buy', 'Buy orders (sell now)']]))),
-  h('section', { class: 'panel' }, h('h2', {}, 'Trading fees'), traderSelect(drawFees), feesOf, h('div', { class: 'fields' },
+  h('section', { class: 'panel' }, h('h2', {}, 'Trading fees'), me.characters.length > 1 && h('div', { class: 'fields' },
+    h('label', { class: 'field' }, 'Default trade character', usualTrader, h('small', {}, '“Trading as” starts on this character. You can still pick another on a page, until you change this default.'))), feesOf, h('div', { class: 'fields' },
     check('characterFees', 'Use this character’s skills and standings', 'Turn this off to use the two fees here instead. They also count while the app doesn’t know the character’s skills.'),
     number('salesTax', 'Sales tax (%)', '3.375 with Accounting V'),
     number('brokerFee', 'Broker fee (%)', 'Charged on your own sell and buy orders. 1.5 with Broker Relations V, before standings.'))),

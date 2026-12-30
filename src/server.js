@@ -185,14 +185,23 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     try { return readSettings(JSON.parse(user.settings), systems); } catch { return readSettings(); }
   };
 
+  /** The id of the character someone set as their default, or 'none', also when it isn't theirs any more. */
+  function defaultCharacter(req) {
+    const { tradeCharacter } = settingsOf(req.user, null);
+    return accounts.userCharacters(req.user.id).some((c) => String(c.id) === tradeCharacter) ? tradeCharacter : 'none';
+  }
+
   /**
-   * The character a person trades with: the one picked on the page, which it sends along, or else the first that can open windows
-   * in the game.
+   * The character a person trades with: the one picked on the page, which it sends along, or else their default, or else
+   * the first that can open windows in the game.
    */
   function tradingCharacter(req) {
     const characters = accounts.userCharacters(req.user.id);
-    return characters.find((c) => c.id === Number(req.get('X-Character')))
-      ?? characters.find((c) => config.demo || accounts.canOpenWindows(c)) ?? characters[0];
+    const usual = defaultCharacter(req);
+    // A pick only counts until the default is changed, so the page says which one it was picked over.
+    const picked = (req.get('X-Character-Instead') || 'none') === usual && characters.find((c) => c.id === Number(req.get('X-Character')));
+    return picked || characters.find((c) => String(c.id) === usual)
+      || characters.find((c) => config.demo || accounts.canOpenWindows(c)) || characters[0];
   }
 
   /** The station someone trades at: ?station= or another key, or Jita. */
@@ -265,7 +274,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     res.json({
       now: Date.now(),
       // What counts on every page. The characters below say what theirs come from.
-      fees: { characterId: tradingCharacter(req)?.id ?? null, fromCharacter, salesTax, brokerFee, skillsVersion: sha256(JSON.stringify(skillLevels)) },
+      fees: { characterId: tradingCharacter(req)?.id ?? null, defaultCharacter: defaultCharacter(req), fromCharacter, salesTax, brokerFee, skillsVersion: sha256(JSON.stringify(skillLevels)) },
       pagesVersion,
       demo: config.demo,
       sampleMarket: getMeta(db, 'sample_market') === '1',
@@ -817,6 +826,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     const settings = settingsOf(req.user, systems);
     res.json({
       ...settings,
+      tradeCharacter: defaultCharacter(req),
       buildSystem: systems.get(settings.buildSystemId)?.name,
       reactionSystem: systems.get(settings.reactionSystemId)?.name,
       // EVE only tells the names of hangars with another scope, so this helps to recognize them.
@@ -834,6 +844,9 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     }
     let settings;
     try { settings = readSettings(input, systems); } catch (err) { throw new HttpError(400, err.message); }
+    if (settings.tradeCharacter !== 'none' && !accounts.userCharacters(req.user.id).some((c) => String(c.id) === settings.tradeCharacter)) {
+      throw new HttpError(400, 'That isn’t one of your characters.');
+    }
     db.prepare('UPDATE users SET settings = ? WHERE id = ?').run(JSON.stringify(settings), req.user.id);
     res.json({ ok: true });
   });

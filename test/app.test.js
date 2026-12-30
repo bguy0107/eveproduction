@@ -525,6 +525,23 @@ test('profits count with the fees of the character someone trades with', async (
   assert.deepEqual([saved.characterFees, saved.salesTax, saved.brokerFee], [false, 6, 2]);
 });
 
+test('trading starts as the default character, until another is picked over it', async (t) => {
+  const { browser } = await startApp(t);
+  const pilot = browser();
+  await pilot.signIn('1-basic');
+  await pilot.signIn('2-basic');
+  const save = async (tradeCharacter) => (await pilot.send('/api/settings', { method: 'PUT', body: JSON.stringify({ tradeCharacter }) })).status;
+  const trading = async (picked = '', instead = '') => (await (await pilot.send('/api/me', { headers: { 'X-Character': picked, 'X-Character-Instead': instead } })).json()).fees.characterId;
+  assert.deepEqual([await trading(), await trading('2'), await trading('2', 'none')], [1, 2, 2]);
+  assert.equal(await save('2'), 200);
+  assert.equal((await pilot.get('/me')).fees.defaultCharacter, '2');
+  assert.deepEqual([await trading(), await trading('1'), await trading('1', '2'), await trading('3', '2')], [2, 2, 1, 2]); // the second was picked before there was a default
+  for (const wrong of ['3', 'x', 2.5, null]) assert.equal(await save(wrong), 400);
+  await pilot.send('/api/characters/2', { method: 'DELETE' });
+  assert.equal((await pilot.get('/settings')).tradeCharacter, 'none');
+  assert.equal(await trading(), 1);
+});
+
 test('Recommended Jobs only counts the blueprints of whoever is picked', async (t) => {
   const { browser } = await startApp(t);
   const pilot = browser();
