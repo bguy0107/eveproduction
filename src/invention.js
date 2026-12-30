@@ -38,7 +38,7 @@ export function inventionJobs(data, calculator, settings, blueprints, { traded, 
     // Without a price for a datacore, inventing would look free.
     if (result.blueprint.unknown) Object.assign(figures, { buildCost: null, profit: null, margin: null });
     return {
-      job, ...figures, me: result.me, runs, units: result.units,
+      job, blueprintId: recipe.blueprintId, ...figures, me: result.me, runs, units: result.units,
       jobProfit: figures.profit === null ? null : figures.profit * result.units, ...more(result.blueprint),
     };
   };
@@ -62,7 +62,7 @@ export function inventionJobs(data, calculator, settings, blueprints, { traded, 
     sourcesOf(data, id).filter((option) => originals.has(option.sourceId)).map((option) =>
       bestWay([null, ...DECRYPTORS].map((decryptor) => row('invent', data.recipes.get(id),
         { me: INVENTED_ME + (decryptor?.me ?? 0), inventFrom: option.sourceId, decryptor }, option.runs + (decryptor?.runs ?? 0), (print) => ({
-          source: data.types.get(option.sourceId).name, decryptor: decryptor?.name ?? null, chance: print.chance ?? null, copyCost: print.perCopy ?? null, skills: print.skills ?? null,
+          sourceId: option.sourceId, source: data.types.get(option.sourceId).name, decryptor: decryptor?.name ?? null, chance: print.chance ?? null, copyCost: print.perCopy ?? null, skills: print.skills ?? null,
         }))))));
   return [...build, ...invent];
 }

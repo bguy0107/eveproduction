@@ -26,7 +26,7 @@ each item costs to build, and compares that with current Jita 4-4 prices.
 - **Market Research**: a search bar for every item in the game, whether you own it or not. It shows how many you have, what those are worth, and how the price
   moved over 7, 30 and 90 days, in Jita or at another trade hub you pick. A match opens its details in a new tab. Blueprints open the page of what they make.
 - **Invention**: a part of the menu that folds, for pages about invention. **Recommended Jobs** compares building from the Tech II
-  blueprints you have with inventing from your Tech I originals, most profitable job first.
+  blueprints you have with inventing from your Tech I originals, most profitable job first. **Invention Queue** lays out every step of the ones you plan to run.
 - **Wish List**: things you want to buy. Right-click an item or blueprint on any page to add it, then copy the whole list into the game's Multibuy.
   The menu shows how many are on it.
 - **Contracts**: item exchanges, couriers and auctions your characters and corporation issued, accepted or were offered, in every
@@ -317,6 +317,21 @@ Under Invention in the menu. Each row is one job, for the characters and corpora
 - **Profit per job** is the profit on everything one copy makes: the copy with the most runs you have, or a newly invented one. For a Tech II original it uses the job size from Settings.
 - **Sold per day** covers The Forge. Items below 1 a day are left out unless you pick **Any sales**.
 
+## Invention Queue
+
+Under Invention in the menu, for the blueprints you plan to invent. It works like the [Build Queue](#build-queue), and everyone has one of their own.
+
+- **Adding a job:** press **Add to queue** on Recommended Jobs, **Invent** next to a blueprint on the Assets page under **Blueprints**, or **Add to invention queue** on
+  the page of a Tech II or III item. A job from a copy starts with as many attempts as that copy has runs, and others with what one success takes on average without skills.
+- **Steps:** getting the Tech I blueprint if you have none, buying datacores, decryptors and relics, copying, moving the copies, and inventing. The last one has a Final Materials Check, which counts the copies in runs.
+- **Invent at** and **Copy at** start with the two stations under Components and invention in Settings, and each job can change them. Without one in Settings, inventing starts where you build, and copying is
+  done where you invent. Only datacores at Invent at count as yours, and only copies at one of the two places, along with those your running jobs there will make. Each place's system sets the cost index for its fees.
+- **Decryptor:** starts on the one that makes each item cheapest, or none. **Compare decryptors** lists them all.
+- **What comes out** is an average: attempts times the chance, with [your character's skills](#how-costs-are-worked-out). The profit is for building with all of it.
+- **Sharing with the Build Queue:** the two never count the same item twice. First come builds and then inventions whose step to buy is ticked, or that have **Use Items Already In Hangar** off, then the other inventions, then the other builds.
+  A copy that is queued to build with isn't used to invent from. A build job without its Tech II blueprint still plans inventing it by itself, so the Invention Queue warns when both plan the same blueprint.
+- **Left out:** the data sheets that copying a handful of old blueprints takes, and what skills, structures and rigs take off the times.
+
 ## Build Queue
 
 Everyone has a queue of their own. A blueprint you add is a job.
@@ -352,8 +367,9 @@ Everyone has a queue of their own. A blueprint you add is a job.
 - **How jobs share what is in your hangars:** an item is never counted for two jobs.
   1. First come jobs whose step to buy materials is ticked, because those were bought for them, from the top of the queue down. For a job with the check box off, what you
      bought or made for it is set aside in the same way, as far as its unticked steps still take it, so no other job counts on it.
-  2. Then the other jobs with the check box on, from the top of the queue down. What the first one takes, the next can't, so that is on the next one's list to buy.
-  3. A finished job takes nothing.
+  2. Then the [Invention Queue](#invention-queue) takes what it needs.
+  3. Then the other jobs with the check box on, from the top of the queue down. What the first one takes, the next can't, so that is on the next one's list to buy.
+  4. A finished job takes nothing.
 
   The checks of each step are different: they show what lies in the hangars right now, also for a job with the check box off, because what you buy for it ends up there. They warn
   when another job takes the same items and there isn't enough for both.
@@ -657,6 +673,7 @@ With [Node.js](https://nodejs.org) 22.13 or newer you can also run it without Do
 | `src/fees.js` | Sales tax and broker fee from a character's skills and standings |
 | `src/margins.js` | What is left between a station's buy and sell orders after fees |
 | `src/stations.js`, `src/hubs.js` | The trade hubs, and prices and sales at those besides Jita |
+| `src/invention-queue.js` | The Invention Queue: what each job buys, copies and moves, and what comes out |
 | `src/invention.js` | Tech II jobs to build or invent with the blueprints someone has |
 | `src/sync.js`, `src/jobs.js`, `src/contracts.js` | Reads assets and blueprints, industry jobs, and contracts |
 | `src/planets.js` | Reads planetary colonies, and when each extractor stops |

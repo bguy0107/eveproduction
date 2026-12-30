@@ -2011,6 +2011,51 @@ test('blueprints go into the build queue of whoever adds them, and each copy onl
   assert.equal((await director.get('/queue')).jobs.length, 0);
 });
 
+test('the invention queue starts with the stations from Settings, and each job can change them', async (t) => {
+  const { db, browser } = await startApp(t);
+  const pilot = browser(), other = browser();
+  await pilot.signIn('1-corp');
+  await other.signIn('2-basic');
+  const send = async (who, method, path, body) => { const res = await who.send(`/api${path}`, { method, body: body && JSON.stringify(body) }); return [res.status, await res.json()]; };
+  const row = (await pilot.get('/blueprint-places')).rows.find((r) => r.itemId === 7002);
+  assert.deepEqual(row.invents, [{ blueprintId: 11372, name: 'Wolf' }]);
+  assert.equal((await pilot.get('/items/11371')).canInvent, true);
+  const { queueVersion } = await pilot.get('/me'), settings = await pilot.get('/settings');
+  assert.deepEqual((await send(pilot, 'PUT', '/settings', { ...settings, inventPlace: 'unknown', copyPlace: 'Jita' }))[1], { ok: true, buildPlace: '', reactPlace: '', inventPlace: `Unknown location ${STRUCTURE}`, copyPlace: 'Jita 4-4' });
+  assert.deepEqual(await send(pilot, 'POST', '/invention-queue', { blueprintId: 11372, itemId: 7002 }), [200, { name: 'Wolf Blueprint', runs: 20 }]);
+  assert.equal((await send(other, 'POST', '/invention-queue', { blueprintId: 11372, itemId: 7002 }))[0], 400);
+  assert.equal((await send(pilot, 'POST', '/invention-queue', { blueprintId: 34 }))[0], 400);
+  const me = await pilot.get('/me');
+  assert.equal(me.queuedInventions, 1);
+  assert.notEqual(me.queueVersion, queueVersion);
+  assert.deepEqual((await other.get('/invention-queue')).jobs, []);
+
+  const jobs = async () => (await pilot.get('/invention-queue')).jobs;
+  const [job] = await jobs();
+  assert.deepEqual([job.location, job.copyLocation, job.apart, job.copies.there, job.copies.toCopy], [`Unknown location ${STRUCTURE}`, 'Jita 4-4', true, 20, 0]);
+  assert.deepEqual([job.final.materials.length, job.readyToMove], [3, 20]);
+  assert.ok(job.total > 0 && job.profit !== undefined);
+  const put = (what) => send(pilot, 'PUT', `/invention-queue/${job.id}`, what);
+  assert.deepEqual(await put({ location: 'Jita', copyLocation: '' }), [200, { ok: true, unticked: [] }]);
+  assert.deepEqual((await jobs()).map((j) => [j.location, j.copyLocation, j.apart, j.copies.here]), [['Jita 4-4', null, false, 20]]);
+  // More attempts take the tick for buying off
+  await put({ step: 'buy', isDone: true });
+  assert.deepEqual((await put({ runs: 25 }))[1].unticked, ['Wolf Blueprint']);
+  assert.equal((await put({ runs: 0 }))[0], 400);
+  assert.equal((await send(other, 'PUT', `/invention-queue/${job.id}`, { runs: 2 }))[0], 400);
+  await send(pilot, 'POST', '/queue', { blueprintId: 11372 });
+  assert.equal((await jobs())[0].alsoBuilt, true);
+
+  await put({ step: 'invent', isDone: true });
+  assert.deepEqual((await jobs()).map((j) => [j.finished, j.copyId]), [[true, null]]);
+  db.exec("INSERT INTO blueprints (owner, item_id, type_id, quantity, runs, me, te) VALUES ('char:1', 7100, 11372, -2, 1, 2, 4)");
+  assert.deepEqual([(await jobs())[0].copyId, (await pilot.get('/me')).queuedInventions], [7100, 0]);
+  await send(other, 'DELETE', `/invention-queue/${job.id}`);
+  assert.equal((await jobs()).length, 1);
+  await send(pilot, 'DELETE', `/invention-queue/${job.id}`);
+  assert.equal((await jobs()).length, 0);
+});
+
 test('everyone has a Wish List of their own, for items and blueprints', async (t) => {
   const { browser } = await startApp(t);
   const director = browser(), member = browser();

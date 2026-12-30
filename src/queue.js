@@ -3,7 +3,7 @@ import { samePrints } from './inventory.js';
 
 const SHIP_CATEGORY = 6;
 const BLUEPRINT_CATEGORY = 9;
-const MAX_RUNS = 10_000;
+export const MAX_RUNS = 10_000;
 
 /** A change to the queue that can't be made, with a reason for the person who asked. */
 export class QueueError extends Error {}
@@ -45,8 +45,8 @@ export function addToQueue(db, data, userId, blueprints, { itemId, blueprintId }
 }
 
 const MAX_PLACE = 200;
-const NOWHERE = -1, NOWHERE_TO_REACT = -2; // stand for places where someone has nothing
-const plain = (name) => name.trim().toLowerCase();
+export const NOWHERE = -1, NOWHERE_TO_REACT = -2; // stand for places where someone has nothing
+export const plain = (name) => name.trim().toLowerCase();
 
 /**
  * The full name of the place someone means, when what they typed is part of the name of one place they have something. A place
@@ -66,7 +66,7 @@ export function placeNamed(typed, places) {
 const MOST_SHIPPING = 1e12;
 
 /** An amount of ISK as people type it: 25000000, 25,000,000, 25m or 1.5b. Empty is nothing. */
-function iskTyped(typed) {
+export function iskTyped(typed) {
   const text = typeof typed === 'string' ? typed.toLowerCase().replace(/isk|\s/g, '') : null;
   if (text === '') return 0;
   const [, digits, unit] = /^((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+)([kmb]?)$/.exec(text ?? '') ?? [];
@@ -143,7 +143,7 @@ export function createStock() {
 }
 
 /** The blueprints to make parts with: the best original, or else all copies together, at the lowest ME among them. */
-function usablePrints(blueprints) {
+export function usablePrints(blueprints) {
   const prints = new Map();
   for (const b of blueprints) {
     const p = prints.get(b.type_id) ?? { original: null, copyRuns: 0, me: Infinity, te: Infinity, places: new Set() };
@@ -553,7 +553,7 @@ const HIGH_SECURITY = 0.45;
  * Finds the system a place is in by its name. EVE starts the name of every station and structure with it, like
  * "Jita IV - Moon 4 - …" or "Perimeter - …". Returns undefined for a name that starts with anything else.
  */
-function systemFinder(data) {
+export function systemFinder(data) {
   const systems = new Map([...data.systems.values()].map((s) => [plain(s.name), s]));
   return (place) => {
     const words = plain(place).split(/\s+/);
@@ -573,6 +573,8 @@ export function defaultPlaces(data, settings, places) {
   const systemOf = systemFinder(data);
   const onlyIn = (systemId) => { const names = [...new Set(places.values())].filter((name) => systemOf(name)?.id === systemId); return names.length === 1 ? names[0] : null; };
   return { build: settings.buildPlace || onlyIn(settings.buildSystemId),
+    // Without a place of their own, inventions go where things are built, and copying where they are invented.
+    invent: settings.inventPlace || settings.buildPlace || onlyIn(settings.buildSystemId), copy: settings.copyPlace || null,
     react: settings.reactPlace || (data.systems.get(settings.reactionSystemId)?.security < HIGH_SECURITY ? onlyIn(settings.reactionSystemId) : null) };
 }
 
@@ -608,7 +610,7 @@ function stillTakes(job, steps, typeId, place) {
 }
 
 /** Takes out what was bought or made for a job that doesn't use what is in the hangars, so the others can't use it either. */
-function keepApart(job, stock) {
+export function keepApart(job, stock) {
   const steps = openSteps(job);
   for (const place of new Set(steps.map((s) => s.place))) {
     if (place === null && job.location !== null) continue; // they have nothing there
@@ -632,8 +634,10 @@ function keepApart(job, stock) {
  * @param usable     the blueprints to make parts with
  * @param buyReactions buys the parts that come from reactions. A queued reaction itself is still run.
  * @param optimal chooses what is cheapest whether or not they have the blueprints and materials
+ * @param reserve plans what else uses their things, such as the invention queue. It comes after the jobs whose materials were bought and
+ *                before the others, and gets { stock, prints, taken }: what is left, and the item ids of the blueprints queued here
  */
-export function planQueue(data, calculatorIn, queue, { stock, places, everything, usable, buyReactions = false, optimal = false }) {
+export function planQueue(data, calculatorIn, queue, { stock, places, everything, usable, buyReactions = false, optimal = false, reserve = () => {} }) {
   const named = new Map([...places].map(([id, name]) => [plain(name), id]));
   const systemOf = systemFinder(data), calculators = new Map();
   const calculatorFor = (system, reactSystem) => {
@@ -676,7 +680,9 @@ export function planQueue(data, calculatorIn, queue, { stock, places, everything
   };
   const planned = queue.filter((j) => data.recipes.has(j.blueprint_id));
   const first = (j) => j.done.includes('buy') || !j.use_stock;
-  const plans = new Map([...planned.filter(first), ...planned.filter((j) => !first(j))].map((j) => [j, planOne(j)]));
+  const plans = new Map(planned.filter(first).map((j) => [j, planOne(j)]));
+  reserve({ stock, prints, taken });
+  for (const j of planned) if (!plans.has(j)) plans.set(j, planOne(j));
   return planned.map((j) => plans.get(j));
 }
 

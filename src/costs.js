@@ -31,6 +31,8 @@ export const DEFAULT_SETTINGS = {
   buildComponents: false,     // build components when that is cheaper than buying them
   defaultMe: 10,              // for blueprints you don't own
   buildSystemId: 30000144,    // Perimeter, next to Jita but with much lower job fees
+  inventPlace: '',            // where new jobs in the invention queue are run, by name. Empty: where new jobs are built
+  copyPlace: '',              // and where blueprints are copied for them. Empty: where they are invented
   buildPlace: '',             // the station or structure new jobs in the build queue are built at, by name. Empty: see defaultPlaces()
   structure: 'station',
   rig: 'none',
@@ -150,20 +152,28 @@ export function createCalculator(data, market, settings, owned = new Map(), sale
     return isSold(recipe.blueprintId) ? settings.defaultMe : 0;
   };
 
+  const scienceFee = (recipe, activity) => itemValue(recipe) * SCIENCE_JOB_SHARE * feeRate(facilities.manufacturing, activity);
+
+  /** The chance that one attempt succeeds, and the skills that go into it. option: one of the ways in data.inventions */
+  function inventionChance(option, decryptor = null) {
+    const levels = settings.skillLevels;
+    const skills = option.skills?.map((s) => ({ ...s, has: levels ? levels[s.id] ?? 0 : settings.inventionSkill }));
+    const skill = 1 + (skills ? skills.reduce((sum, s) => sum + s.has * s.perLevel, 0) : settings.inventionSkill * (1 / 40 + 2 / 30));
+    return { chance: Math.min(1, option.probability * skill * (decryptor?.chance ?? 1)),
+      // Only known for a real character
+      skills: levels && skills ? skills.map(({ name, level, has }) => ({ name, has, missing: has < level })) : null };
+  }
+
   /** Cost of one invented blueprint copy, on average, counting failed attempts. from: only looks at inventing from this blueprint. decryptor: { id, chance, runs }, used up by each attempt. copied: the copies to invent from are there already, so copying costs nothing */
   function invention(blueprintId, from = null, decryptor = null, copied = false) {
     const recipe = data.recipes.get(blueprintId);
-    const facility = facilities.manufacturing;
     let best = null;
     for (const option of data.inventions.get(blueprintId) ?? []) {
       if (from && option.sourceId !== from) continue;
-      const levels = settings.skillLevels;
-      const skills = option.skills?.map((s) => ({ ...s, has: levels ? levels[s.id] ?? 0 : settings.inventionSkill }));
-      const skill = 1 + (skills ? skills.reduce((sum, s) => sum + s.has * s.perLevel, 0) : settings.inventionSkill * (1 / 40 + 2 / 30));
-      const chance = Math.min(1, option.probability * skill * (decryptor?.chance ?? 1));
+      const { chance, skills } = inventionChance(option, decryptor);
       const runs = option.runs + (decryptor?.runs ?? 0);
       if (!chance) continue;
-      let attempt = itemValue(recipe) * SCIENCE_JOB_SHARE * feeRate(facility, 'invention');
+      let attempt = scienceFee(recipe, 'invention');
       let known = true, copyFee = 0;
       const buy = (typeId, quantity) => {
         const each = materialPrice(typeId);
@@ -174,7 +184,7 @@ export function createCalculator(data, market, settings, owned = new Map(), sale
       if (decryptor) buy(decryptor.id, 1);
       if (data.types.get(option.sourceId)?.categoryId === BLUEPRINT_CATEGORY) {
         const source = data.recipes.get(option.sourceId);
-        if (source && !copied) copyFee = itemValue(source) * SCIENCE_JOB_SHARE * feeRate(facility, 'copying');
+        if (source && !copied) copyFee = scienceFee(source, 'copying');
         attempt += copyFee;
       } else {
         buy(option.sourceId, 1); // Tech III: an ancient relic is used up instead of a copy
@@ -182,9 +192,7 @@ export function createCalculator(data, market, settings, owned = new Map(), sale
       if (!known) continue;
       const perCopy = attempt / chance;
       if (!best || perCopy / runs < best.perCopy / best.runs) {
-        best = { perCopy, copying: copyFee / chance, runs, chance, sourceId: option.sourceId,
-          // Only known for a real character
-          skills: levels && skills ? skills.map(({ name, level, has }) => ({ name, has, missing: has < level })) : null };
+        best = { perCopy, copying: copyFee / chance, runs, chance, sourceId: option.sourceId, skills };
       }
     }
     return best;
@@ -362,11 +370,17 @@ export function createCalculator(data, market, settings, owned = new Map(), sale
      * maybe the decryptor to use and whether the copies for it are there (copied).
      */
     evaluateWith: evaluate,
+    inventionChance,
+    /** The job fee of one attempt at inventing a blueprint, and of copying one run of the blueprint it is invented from. */
+    inventionFee: (blueprintId) => scienceFee(data.recipes.get(blueprintId), 'invention'),
+    copyingFee: (blueprintId) => data.recipes.has(blueprintId) ? scienceFee(data.recipes.get(blueprintId), 'copying') : 0,
     /** Where a blueprint they don't have comes from: 'market', 'contract', 'invention' or 'unknown'. */
     blueprintSource: (blueprintId) => data.recipes.has(blueprintId) ? blueprintCost(data.recipes.get(blueprintId), null).source : 'unknown',
     facilities: {
       manufacturing: { system: buildSystem?.name ?? 'Unknown', index: index(facilities.manufacturing, 'manufacturing') },
       reaction: { system: reactionSystem?.name ?? 'Unknown', index: index(facilities.reaction, 'reaction') },
+      invention: { system: buildSystem?.name ?? 'Unknown', index: index(facilities.manufacturing, 'invention') },
+      copying: { system: buildSystem?.name ?? 'Unknown', index: index(facilities.manufacturing, 'copying') },
     },
   };
 }

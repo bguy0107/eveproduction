@@ -142,6 +142,14 @@ CREATE TABLE IF NOT EXISTS build_queue (
   choices TEXT NOT NULL DEFAULT '{}', done TEXT NOT NULL DEFAULT '[]', added_at INTEGER NOT NULL,
   location TEXT, shipping REAL NOT NULL DEFAULT 0, react_location TEXT, use_stock INTEGER NOT NULL DEFAULT 1);
 CREATE INDEX IF NOT EXISTS build_queue_user ON build_queue (user_id);
+-- What people plan to invent, one line per job. source_id is the blueprint or relic it is invented from, and runs the number of attempts.
+-- decryptor is the item, 0 for none, and empty for the one that makes the item cheapest. location and copy_location are like location and react_location above.
+CREATE TABLE IF NOT EXISTS invention_queue (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  blueprint_id INTEGER NOT NULL, source_id INTEGER NOT NULL, runs INTEGER NOT NULL, decryptor INTEGER,
+  location TEXT, copy_location TEXT, shipping REAL NOT NULL DEFAULT 0, use_stock INTEGER NOT NULL DEFAULT 1,
+  done TEXT NOT NULL DEFAULT '[]', added_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS invention_queue_user ON invention_queue (user_id);
 -- What people want to buy, items and blueprints alike
 CREATE TABLE IF NOT EXISTS wish_list (
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, type_id INTEGER NOT NULL, quantity INTEGER NOT NULL,

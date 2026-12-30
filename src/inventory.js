@@ -23,7 +23,7 @@ export function readOwned(db, owners) {
     assets: db.prepare(`SELECT type_id, root_location_id AS location, SUM(quantity) AS quantity
       FROM assets WHERE ${inOwners} GROUP BY type_id, root_location_id`).all(...owners),
     // Blueprints read before their location was kept may still be found among the assets.
-    blueprints: db.prepare(`SELECT b.*, COALESCE(b.root_location_id, a.root_location_id) AS location FROM blueprints b
+    blueprints: db.prepare(`SELECT b.*, COALESCE(b.root_location_id, a.root_location_id) AS location, a.hangar FROM blueprints b
       LEFT JOIN assets a ON a.owner = b.owner AND a.item_id = b.item_id WHERE b.${inOwners}`).all(...owners),
     locations: db.prepare(`SELECT DISTINCT root_location_id AS id, locations.name FROM assets
       LEFT JOIN locations ON locations.id = root_location_id WHERE ${inOwners}`).all(...owners),

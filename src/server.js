@@ -23,6 +23,7 @@ import { JITA, STATIONS } from './stations.js';
 import { marginRows, tradeMargin } from './margins.js';
 import { ownedUnits, searchItems, SHORTEST_SEARCH } from './search.js';
 import { inventionJobs } from './invention.js';
+import { addInvention, changeInvention, inventedFrom, inventionPlacesToFill, planInventions, queuedInventions, readyToMove, removeInvention, unfinishedInventions, withCopies } from './invention-queue.js';
 import { addToQueue, changeJob, createStock, defaultPlaces, needMore, placeNamed, placesToFill, planQueue, QueueError, queuedJobs, removeJob, shoppingList, stepChecks, unfinishedJobs } from './queue.js';
 import { addWish, changeWish, clearWishes, removeWish, WishError, wishes, wishRows } from './wishlist.js';
 import { JOBS, jobRows, jobWaits } from './jobs.js';
@@ -292,7 +293,9 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
       jobWaits: jobWaits(db, visibleOwners(req.user.id), Date.now()),
       jobsVersion: readsVersion(db, JOBS, visibleOwners(req.user.id)),
       queuedJobs: unfinishedJobs(db, req.user.id),
-      queueVersion: sha256(JSON.stringify([getMeta(db, 'prices_at'), queuedJobs(db, req.user.id), readsVersion(db, JOBS, visible),
+      queuedInventions: unfinishedInventions(db, req.user.id),
+      // Of both queues, because they share what someone has
+      queueVersion: sha256(JSON.stringify([getMeta(db, 'prices_at'), queuedJobs(db, req.user.id), queuedInventions(db, req.user.id), readsVersion(db, JOBS, visible),
         ...accounts.userCharacters(req.user.id).map((c) => c.synced_at), ...corporations.map((c) => c.synced_at)])),
       wishes: wishes(db, req.user.id).length,
       wishlistVersion: sha256(JSON.stringify([getMeta(db, 'prices_at'), wishes(db, req.user.id),
@@ -577,9 +580,10 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
   api.get('/blueprint-places', async (req, res) => {
     const data = staticData();
     const { blueprints } = readOwned(db, ownersFor(req));
+    const targets = inventedFrom(data);
     await sendPacked(req, res, { rows: placedPrints(req, data, blueprints).map((b) => {
       const productId = data.recipes.get(b.typeId)?.productId ?? null;
-      return { ...b, name: data.types.get(b.typeId)?.name ?? `Type ${b.typeId}`, productId, product: productId && data.types.get(productId).name,
+      return { ...b, invents: (targets.get(b.typeId) ?? []).map((id) => ({ blueprintId: id, name: data.types.get(data.recipes.get(id).productId).name })), name: data.types.get(b.typeId)?.name ?? `Type ${b.typeId}`, productId, product: productId && data.types.get(productId).name,
         hasPage: productId !== null && data.recipeByProduct.has(productId) };
     }) });
   });
@@ -600,7 +604,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     return { blueprints, places: new Map([...ids].filter((id) => id >= FIRST_STATION).map((id) => [id, placeName(data, id, nameOf.get(id)?.name)])) };
   }
 
-  /** Plans the queue the way someone has the page set: whose things count, where they buy, and the boxes at the top. */
+  /** Plans both queues the way someone has the page set: whose things count, where they buy, and the boxes at the top. They share what someone has. */
   function planFor(req, asked, { calculatorWith }) {
     const { data, holdings } = asked;
     // The plan itself decides which parts to make.
@@ -608,26 +612,32 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     const stock = createStock();
     for (const a of holdings.assets) stock.add(a.type_id, a.location, a.quantity);
     // What is being made right now will be there in time.
-    for (const j of jobRows(db, data, ownersFor(req), Date.now())) if (j.units) stock.add(j.typeId, j.locationId, j.units);
+    const running = jobRows(db, data, ownersFor(req), Date.now());
+    for (const j of running) if (j.units) stock.add(j.typeId, j.locationId, j.units);
+    const copying = running.filter((j) => j.activity === 'copying' && j.runsPerCopy).map((j) => ({ typeId: j.typeId, location: j.locationId, runs: j.runs * j.runsPerCopy }));
     const queue = queuedJobs(db, req.user.id);
     const { places, blueprints } = buildPlaces(req, data);
-    const planned = planQueue(data, calculatorIn, queue, { stock, places, buyReactions: req.query.reactions === 'buy', optimal: req.query.optimal === '1', usable: holdings.blueprints, everything: blueprints });
-    return { planned, places, calculator: calculatorIn({}) };
+    let inventions = [];
+    const planned = planQueue(data, calculatorIn, queue, { stock, places, buyReactions: req.query.reactions === 'buy', optimal: req.query.optimal === '1', usable: holdings.blueprints, everything: blueprints,
+      reserve: (left) => { inventions = planInventions(data, calculatorIn, calculatorWith({}), queuedInventions(db, req.user.id), { ...left, places, blueprints: holdings.blueprints, copying }); } });
+    return { planned, inventions, places, calculator: calculatorIn({}) };
   }
 
   /**
-   * Runs a change to the queue. More to buy than when someone ticked that step would stay off the shopping list, so the tick
+   * Runs a change to either queue. More to buy than when someone ticked that step would stay off the shopping list, so the tick
    * comes off. Returns the names of the jobs that happened to.
    */
   function untickBought(req, change, asked = null, bases = null) {
-    if (!queuedJobs(db, req.user.id).some((j) => j.done.includes('buy'))) { change(); return []; }
+    if (![...queuedJobs(db, req.user.id), ...queuedInventions(db, req.user.id)].some((j) => j.done.includes('buy'))) { change(); return []; }
     asked ??= context(req);
     bases ??= placesFor(req, asked);
-    const before = planFor(req, asked, bases).planned;
+    const before = planFor(req, asked, bases);
     change();
-    const unticked = needMore(before, planFor(req, asked, bases).planned);
-    for (const j of unticked) changeJob(db, req.user.id, j.id, new Map(), { step: 'buy', isDone: false });
-    return unticked.map((j) => asked.data.types.get(j.build.typeId).name);
+    const after = planFor(req, asked, bases), untick = { step: 'buy', isDone: false };
+    const builds = needMore(before.planned, after.planned), inventions = needMore(before.inventions, after.inventions);
+    for (const j of builds) changeJob(db, req.user.id, j.id, new Map(), untick);
+    for (const j of inventions) changeInvention(db, asked.data, req.user.id, j.id, new Map(), untick);
+    return [...builds, ...inventions].map((j) => asked.data.types.get(j.build.typeId).name);
   }
 
   const placesFromSettings = (req, data, places) => defaultPlaces(data, settingsOf(req.user, data.systems), places);
@@ -638,10 +648,10 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     const fillIn = placesToFill(db, data, req.user.id, placesFromSettings(req, data, buildPlaces(req, data).places));
     const unticked = fillIn ? untickBought(req, fillIn, asked, bases) : [];
     const { station, prices, picked, borrowed } = bases;
-    const { planned, places, calculator } = planFor(req, asked, bases);
+    const { planned, inventions, places, calculator } = planFor(req, asked, bases);
     const sales = !planned.length ? null : station === JITA ? await salesFor(asked, 30) : hubSales(asked, station, prices, hubPeriodsFor(req, station).period);
     const stacks = stacksAt(db, ownersFor(req), [...new Set(planned.flatMap((j) => [j.builtAt, j.reactAt]).filter(Boolean))]);
-    const checks = stepChecks(data, planned, stacks), withChecks = (steps) => steps.map((s) => ({ ...s, check: checks.get(s) ?? null }));
+    const checks = stepChecks(data, [...planned, ...inventions], stacks), withChecks = (steps) => steps.map((s) => ({ ...s, check: checks.get(s) ?? null }));
     const jobs = planned.map((plan) => {
       const { result, ...job } = plan;
       const buildCost = job.total === null ? null : job.total / result.units;
@@ -669,6 +679,52 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
 
   api.delete('/queue/:id', (req, res) => {
     removeJob(db, req.user.id, Number(req.params.id));
+    res.json({ ok: true });
+  });
+
+  // ---- Invention queue ----
+
+  api.get('/invention-queue', async (req, res) => {
+    const asked = context(req);
+    const { data, settings, holdings: { blueprints } } = asked, bases = placesFor(req, asked);
+    const fillIn = inventionPlacesToFill(db, req.user.id, placesFromSettings(req, data, buildPlaces(req, data).places));
+    const unticked = fillIn ? untickBought(req, fillIn, asked, bases) : [];
+    const { station, prices, picked, borrowed } = bases;
+    const { planned, inventions, places, calculator } = planFor(req, asked, bases);
+    const sales = !inventions.length ? null : station === JITA ? await salesFor(asked, 30) : hubSales(asked, station, prices, hubPeriodsFor(req, station).period);
+    const checks = stepChecks(data, [...inventions, ...planned], stacksAt(db, ownersFor(req), [...new Set(inventions.map((j) => j.builtAt).filter(Boolean))]));
+    const queued = new Set(queuedJobs(db, req.user.id).map((j) => j.item_id));
+    const jobs = inventions.map((plan) => {
+      const { result, build, makes, moves, reactAt, reactsAt, ...job } = plan;
+      const { jita, estimate, usualPrice, profit, margin, dailyVolume } = saleFigures(data,
+        { ...result, buildCost: job.buildCost, ...calculator.profitAt(result.jita, job.buildCost) }, calculator, sales);
+      return { ...job, final: withCopies(plan, checks.get(build) ?? null, inventions, blueprints), readyToMove: readyToMove(plan, blueprints), jita, estimate, usualPrice, profit, margin, dailyVolume,
+        // A build job for the same blueprint has inventing it as its first step, with a shopping list of its own.
+        alsoBuilt: planned.some((j) => !j.finished && !j.done.includes('blueprint') && j.blueprintId === job.blueprintId && j.blueprint?.source === 'invention'),
+        // One of the copies this job may have made, to build with
+        copyId: job.finished ? blueprints.find((b) => b.type_id === job.blueprintId && b.runs !== -1 && !queued.has(b.item_id))?.item_id ?? null : null };
+    });
+    const atJita = [...new Set(jobs.flatMap((j) => j.buying).map((b) => b.typeId).filter((id) => borrowed.has(id)))];
+    await sendPacked(req, res, { ...picked, borrowed: atJita, unticked, jobs, shopping: shoppingList(jobs), places: Object.fromEntries(places), facilities: calculator.facilities,
+      inventionSkill: settings.inventionSkill, inventor: settings.inventor ?? null });
+  });
+
+  api.post('/invention-queue', (req, res) => {
+    const data = staticData(), { blueprintId, sourceId, itemId } = req.body ?? {};
+    const { places } = buildPlaces(req, data);
+    res.json(changeQueue(() => addInvention(db, data, req.user.id, readOwned(db, visibleOwners(req.user.id)), { blueprintId, sourceId, itemId },
+      { places, defaults: placesFromSettings(req, data, places), now: Date.now() })));
+  });
+
+  api.put('/invention-queue/:id', (req, res) => {
+    const data = staticData(), what = req.body ?? {}, { places } = buildPlaces(req, data);
+    const change = () => changeQueue(() => changeInvention(db, data, req.user.id, Number(req.params.id), places, what));
+    const matters = ['runs', 'decryptor', 'sourceId', 'location', 'copyLocation', 'useStock'].some((key) => what[key] !== undefined);
+    res.json({ ok: true, unticked: matters ? untickBought(req, change) : (change(), []) });
+  });
+
+  api.delete('/invention-queue/:id', (req, res) => {
+    removeInvention(db, req.user.id, Number(req.params.id));
     res.json({ ok: true });
   });
 
@@ -767,6 +823,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
       blueprints: placedPrints(req, data, holdings.blueprints, typeId),
       buyBlueprint: toBuy && { typeId: toBuy.typeId, name: name(toBuy.typeId), invent: toBuy.invent },
       copies: blueprintCopies(data, recipe.blueprintId, mine),
+      canInvent: data.inventions.has(recipe.blueprintId),
       inventionSkills: skillsToInvent(req, data, recipe.blueprintId, result.blueprint.sourceId),
       materials: result.materials.map((m) => ({ ...m, name: name(m.typeId), held: stock.get(m.typeId) ?? 0 })),
     });
@@ -867,7 +924,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
       ...settings,
       places: [...new Set(places.values())].sort((a, b) => a.localeCompare(b)),
       // What new jobs in the build queue get while no place is filled in
-      onlyPlaces: defaultPlaces(data, { ...settings, buildPlace: '', reactPlace: '' }, places),
+      onlyPlaces: defaultPlaces(data, { ...settings, buildPlace: '', reactPlace: '', inventPlace: '', copyPlace: '' }, places),
       tradeCharacter: defaultCharacter(req),
       buildSystem: systems.get(settings.buildSystemId)?.name,
       reactionSystem: systems.get(settings.reactionSystemId)?.name,
@@ -885,14 +942,14 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
       input[`${kind}SystemId`] = systemNamed(typed).id;
     }
     const { places } = buildPlaces(req, staticData());
-    for (const key of ['buildPlace', 'reactPlace']) if (input[key] !== undefined) input[key] = changeQueue(() => placeNamed(input[key], places)) ?? '';
+    for (const key of ['buildPlace', 'reactPlace', 'inventPlace', 'copyPlace']) if (input[key] !== undefined) input[key] = changeQueue(() => placeNamed(input[key], places)) ?? '';
     let settings;
     try { settings = readSettings(input, systems); } catch (err) { throw new HttpError(400, err.message); }
     if (settings.tradeCharacter !== 'none' && !accounts.userCharacters(req.user.id).some((c) => String(c.id) === settings.tradeCharacter)) {
       throw new HttpError(400, 'That isn’t one of your characters.');
     }
     db.prepare('UPDATE users SET settings = ? WHERE id = ?').run(JSON.stringify(settings), req.user.id);
-    res.json({ ok: true, buildPlace: settings.buildPlace, reactPlace: settings.reactPlace });
+    res.json({ ok: true, ...Object.fromEntries(['buildPlace', 'reactPlace', 'inventPlace', 'copyPlace'].map((key) => [key, settings[key]])) });
   });
 
   api.get('/systems', (req, res) => {

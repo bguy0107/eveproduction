@@ -5,7 +5,7 @@ const header = document.querySelector('#header');
 const menu = document.querySelector('#menu');
 
 // A list of pages is a part of the menu that folds.
-const MENU = { dashboard: 'Dashboard', assets: 'Assets', Production: { jobs: 'Jobs', blueprints: 'What To Build', queue: 'Build Queue' }, Market: { margins: 'Margin Finder', orders: 'Market Orders', research: 'Market Research' }, Invention: { 'invention-jobs': 'Recommended Jobs' }, wishlist: 'Wish List', contracts: 'Contracts', shipping: 'Ready To Sell', courier: 'Shipping Calculator', planets: 'Planetary Industry' };
+const MENU = { dashboard: 'Dashboard', assets: 'Assets', Production: { jobs: 'Jobs', blueprints: 'What To Build', queue: 'Build Queue' }, Market: { margins: 'Margin Finder', orders: 'Market Orders', research: 'Market Research' }, Invention: { 'invention-jobs': 'Recommended Jobs', 'invention-queue': 'Invention Queue' }, wishlist: 'Wish List', contracts: 'Contracts', shipping: 'Ready To Sell', courier: 'Shipping Calculator', planets: 'Planetary Industry' };
 const BANNER_PAGES = { settings: 'Settings', characters: 'Characters' };
 const PAGES = { ...Object.fromEntries(Object.entries(MENU).flatMap(([key, entry]) => typeof entry === 'string' ? [[key, entry]] : Object.entries(entry))), ...BANNER_PAGES };
 const ITEM_TAB = 'Item Details';
@@ -79,8 +79,8 @@ function showSignIn() {
     h('p', { class: 'quiet small' }, 'You sign in on EVE’s own site. The app can read your assets, blueprints, industry jobs, contracts, market orders, wallets, skills, standings and planetary colonies. It can also open the market window in your game when you ask it to. It can’t change anything else in game.')));
 }
 
-/** How many builds are queued, things are on the Wish List, jobs are ready to deliver, contracts are open, orders are beaten, structures have items to ship and characters have an extractor that stopped, in the menu on every page. */
-const bubbles = Object.fromEntries(['queue', 'wishlist', 'jobs', 'contracts', 'orders', 'shipping', 'planets'].map((key) => [key, h('span', { class: 'bubble', hidden: true })]));
+/** How many builds and inventions are queued, things are on the Wish List, jobs are ready to deliver, contracts are open, orders are beaten, structures have items to ship and characters have an extractor that stopped, in the menu on every page. */
+const bubbles = Object.fromEntries(['queue', 'invention-queue', 'wishlist', 'jobs', 'contracts', 'orders', 'shipping', 'planets'].map((key) => [key, h('span', { class: 'bubble', hidden: true })]));
 
 /** Where this browser remembers which parts of the menu someone folded. */
 const foldedKey = (name) => `menu-folded-${name}`;
@@ -176,7 +176,7 @@ function route() {
   return { page: Object.hasOwn(PAGES, page) ? page : 'assets' };
 }
 
-const drawPage = ({ page, id, whose }) => ({ dashboard: showDashboard, assets: showAssets, blueprints: showBlueprints, margins: showMargins, research: showResearch, 'invention-jobs': showInventionJobs, queue: () => showQueue(), wishlist: showWishlist, settings: showSettings, characters: showCharacters, jobs: showJobs, contracts: showContracts, orders: showOrders, shipping: showShipping, courier: showCourier, planets: showPlanets, contract: () => showContract(id), item: () => showItem(id, whose) }[page]());
+const drawPage = ({ page, id, whose }) => ({ dashboard: showDashboard, assets: showAssets, blueprints: showBlueprints, margins: showMargins, research: showResearch, 'invention-jobs': showInventionJobs, queue: () => showQueue(), 'invention-queue': () => showInventionQueue(), wishlist: showWishlist, settings: showSettings, characters: showCharacters, jobs: showJobs, contracts: showContracts, orders: showOrders, shipping: showShipping, courier: showCourier, planets: showPlanets, contract: () => showContract(id), item: () => showItem(id, whose) }[page]());
 
 async function show() {
   const asked = route();
@@ -343,9 +343,9 @@ const timers = h('div', { class: 'timers' });
 let clock = null; // { page, shown, latest, ahead, prices, assets, loads, askedAt }
 
 /** Pages whose data has a timer of its own */
-const READ_FOR = { queue: 'queue', wishlist: 'wishlist', jobs: 'jobs', contracts: 'contracts', contract: 'contracts', orders: 'orders', dashboard: 'dashboard', margins: 'margins', planets: 'planets' };
+const READ_FOR = { queue: 'queue', 'invention-queue': 'queue', wishlist: 'wishlist', jobs: 'jobs', contracts: 'contracts', contract: 'contracts', orders: 'orders', dashboard: 'dashboard', margins: 'margins', planets: 'planets' };
 /** The stations picked on a page that has prices for several */
-const stationsOn = (page) => page === 'margins' ? [marginFilter.station] : page === 'research' ? [research.station] : ['blueprints', 'item', 'queue'].includes(page) ? [pickedAt.station, pickedAt.materials] : [];
+const stationsOn = (page) => page === 'margins' ? [marginFilter.station] : page === 'research' ? [research.station] : ['blueprints', 'item', 'queue', 'invention-queue'].includes(page) ? [pickedAt.station, pickedAt.materials] : [];
 /** Tells whether the server has read anything since that the page shows. */
 const dataVersion = (m, page) => JSON.stringify([m.fees, stationsOn(page).map((id) => stationNamed(id, m).pricesAt), READ_FOR[page] ? m[`${READ_FOR[page]}Version`] : [m.pricesAt, [...m.characters, ...m.corporations].map((x) => [x.id, x.syncedAt])]]);
 
@@ -363,6 +363,7 @@ function setClock(m) {
   clock.extractorsStop = m.extractorWaits.map(at);
   clock.contractsEnd = m.openContracts.map(at);
   clock.queued = m.queuedJobs;
+  clock.toInvent = m.queuedInventions;
   clock.wishes = m.wishes;
   clock.beaten = m.beatenOrders;
   clock.toShip = m.structuresToShip;
@@ -456,6 +457,7 @@ function drawBubble(bubble, count, meaning) {
 function drawBubbles() {
   const now = Date.now();
   drawBubble(bubbles.queue, clock.queued, 'to build');
+  drawBubble(bubbles['invention-queue'], clock.toInvent, 'to invent');
   drawBubble(bubbles.wishlist, clock.wishes, 'to buy');
   drawBubble(bubbles.jobs, clock.jobsReady.filter((t) => t <= now).length, 'ready to deliver');
   drawBubble(bubbles.contracts, clock.contractsEnd.filter((t) => t > now).length, 'open');
@@ -899,6 +901,7 @@ async function showOwnedBlueprints() {
     { key: 'location', label: 'Location', text: true, value: (r) => r.place, cell: (r) => h('div', { class: 'place', title: r.place }, r.place, r.container && h('small', { title: r.container.type }, `in ${r.container.name ?? r.container.type}`)) },
     { key: 'owner', label: 'Owner', text: true, value: (r) => owners.get(r.owner), cell: (r) => h('div', { class: 'owner' }, ownerName(owners, r.owner)) },
     { key: 'queue', label: 'Build Queue', text: true, cell: (r) => r.productId ? queueCell(r, r.product) : h('span', { class: 'quiet' }, 'Nothing to build') },
+    { key: 'invent', label: 'Invention Queue', text: true, cell: (r) => r.invents.length ? inventPicker(r) : h('span', { class: 'quiet' }, '–') },
   ];
   const matches = () => rows.filter((r) => (!printPlaceFilter.kind || r.original === (printPlaceFilter.kind === 'original')) &&
     `${r.name} ${r.place} ${r.container?.name ?? ''}`.toLowerCase().includes(printPlaceFilter.text.toLowerCase()));
@@ -907,7 +910,7 @@ async function showOwnedBlueprints() {
   const refilter = () => grid.filter(matches());
   fill(main,
     h('h1', {}, 'Assets'),
-    h('p', { class: 'quiet' }, 'The blueprint originals and copies you own. Add one to the build queue to see every step it takes to build with it.'),
+    h('p', { class: 'quiet' }, 'The blueprint originals and copies you own. Add one to the build queue or the invention queue to see every step it takes to build with it, or to invent from it.'),
     assetViews(),
     h('div', { class: 'filters' },
       h('input', { type: 'search', placeholder: 'Search blueprints or locations', 'aria-label': 'Search blueprints or locations', value: printPlaceFilter.text,
@@ -1359,7 +1362,8 @@ async function showInventionJobs() {
   const columns = [
     { key: 'name', label: 'Tech II item', value: (r) => r.name, cell: (r) => itemCell(r, r.group) },
     { key: 'job', label: 'Job', help: 'Build with a Tech II blueprint you have, or invent one from a Tech I original you have', text: true, value: (r) => INVENTION_JOBS[r.job],
-      cell: (r) => h('div', {}, h('strong', { class: r.job === 'build' ? 'build' : 'buy' }, INVENTION_JOBS[r.job]), h('small', { class: 'print-name', title: from(r) }, from(r))) },
+      cell: (r) => h('div', {}, h('strong', { class: r.job === 'build' ? 'build' : 'buy' }, INVENTION_JOBS[r.job]), h('small', { class: 'print-name', title: from(r) }, from(r)),
+        r.job === 'invent' && inventButton({ blueprintId: r.blueprintId, sourceId: r.sourceId }, r.name, { label: 'Add to queue' })) },
     { key: 'jobProfit', label: 'Profit per job', help: 'Profit on everything one blueprint copy makes. For a Tech II original, on the job size from Settings.', value: (r) => r.jobProfit,
       cell: (r) => h('div', {}, colored(r.jobProfit, signed(r.jobProfit)), h('small', {}, plural(r.units, 'unit'))) },
     { key: 'profit', label: 'Profit each', help: 'After sales tax and broker fee', value: (r) => r.profit, cell: (r) => colored(r.profit, signed(r.profit)) },
@@ -1455,12 +1459,50 @@ const queueSwitch = (key) => {
   } }), label);
 };
 // The jobs that are folded up to one line, kept in this browser
-const FOLDED_JOBS = 'queue-folded';
-const foldedJobs = new Set(JSON.parse(localStorage.getItem(FOLDED_JOBS) ?? '[]'));
-const foldJobs = (ids, folded) => {
-  for (const id of ids) foldedJobs[folded ? 'add' : 'delete'](id);
-  localStorage.setItem(FOLDED_JOBS, JSON.stringify([...foldedJobs]));
-};
+function jobFolds(saved) {
+  const folded = new Set(JSON.parse(localStorage.getItem(saved) ?? '[]'));
+  const fold = (ids, on) => {
+    for (const id of ids) folded[on ? 'add' : 'delete'](id);
+    localStorage.setItem(saved, JSON.stringify([...folded]));
+  };
+  return { has: (id) => folded.has(id), fold,
+    /** Forgets jobs that are gone */
+    keep: (jobs) => fold([...folded].filter((id) => !jobs.some((j) => j.id === id)), false) };
+}
+const buildFolds = jobFolds('queue-folded'), inventionFolds = jobFolds('invention-queue-folded');
+/** The arrow that folds a job up to one line, and what draws its panel that way. panel: gives the panel, which is made later. */
+function jobFolder(folds, id, name, panel, what) {
+  const button = h('button', { type: 'button', class: 'fold-job', 'aria-label': `Steps and costs of ${name}`, 'aria-controls': `job-${id}`, onclick: () => {
+    folds.fold([id], !folds.has(id));
+    draw();
+  } });
+  const draw = () => {
+    const folded = folds.has(id);
+    panel().classList.toggle('folded', folded);
+    button.setAttribute('aria-expanded', String(!folded));
+    button.title = folded ? `Expand this ${what}` : `Collapse this ${what}`;
+  };
+  return { button, draw };
+}
+const foldAll = (folds, jobs, redraw) => jobs.length > 1 && h('div', { class: 'fold-all' }, [['Collapse all', true], ['Expand all', false]].map(([label, folded]) =>
+  h('button', { type: 'button', class: 'small', onclick: () => { folds.fold(jobs.map((j) => j.id), folded); redraw().catch((err) => { if (me && !(err instanceof LeftPage)) notify(err.message); }); } }, label)));
+/** The fields at the top of a job. onchange gets what was typed */
+const placeField = (label, value, about, placeholder, onchange) => h('label', { class: 'check build-at' }, label, h('input', { type: 'text', list: 'build-places', value: value ?? '', 'data-saved': value ?? '', placeholder, maxLength: 200, autocomplete: 'off', 'aria-label': about,
+  onchange: (e) => onchange(e.target.value) }));
+function shippingField(cost, name, onchange) {
+  const shipping = cost ? whole.format(cost) : '';
+  return h('label', { class: 'check', title: 'For the whole job, however many runs. You can type 25,000,000 or 25m' }, 'Shipping cost', h('input', { type: 'text', class: 'shipping-cost', value: shipping, 'data-saved': shipping, placeholder: '0', maxLength: 30, autocomplete: 'off', 'aria-label': `Shipping cost of ${name} in ISK`,
+    onchange: (e) => onchange(e.target.value) }), 'ISK');
+}
+const stockField = (checked, name, title, onchange) => h('label', { class: 'check', title },
+  h('input', { type: 'checkbox', checked, 'aria-label': `Use items already in hangar for ${name}`, onchange: (e) => onchange(e.target.checked) }), 'Use Items Already In Hangar');
+/** The total of what a queue still has to buy, and the list of it */
+const shoppingPanel = (shopping, atJita, key) => shopping.length > 0 && h('div', { class: 'breakdown queue-list' },
+  h('div', { class: 'step-line' }, h('p', { class: 'total' }, 'Still to buy for the whole queue: ', h('strong', {}, `${isk(shopping.reduce((sum, b) => sum + (b.total ?? 0), 0))} ISK`), ', ', volumeToBuy(shopping), ' to ship'), copyButton('shopping list for the whole queue', multibuy(shopping), 'Copy for Multibuy')),
+  fold(key, h('span', {}, `Shopping list (${shopping.length})`), isk(shopping.reduce((sum, b) => sum + (b.total ?? 0), 0)), h('div', { class: 'scroll' }, h('table', {}, headRow('Material', 'To buy', 'Volume', 'Each', 'Total'),
+    h('tbody', {}, shopping.map((b) => h('tr', {}, h('td', {}, itemCell(b, atJita.has(b.typeId) && AT_JITA)), h('td', {}, whole.format(b.buy)), volumeCell(b), h('td', {}, isk(b.each)), h('td', {}, isk(b.total)))))))));
+const placeList = (places) => h('datalist', { id: 'build-places' }, Object.values(places).sort((a, b) => a.localeCompare(b)).map((name) => h('option', { value: name })));
+const sayUnticked = (names) => notify(`There is more to buy for ${names.join(' and ')} now, so “Buy what you’re missing” isn’t ticked any more.`);
 const queueSeen = new Set(); // the jobs that were drawn before, so a new one can start unfolded
 const buildTime = (seconds) => seconds === null ? null : jobTimeLeft(seconds * 1000);
 const NO_PRINT = { market: 'No blueprint original present', contract: 'No blueprint copy present', unknown: 'No blueprint present, and nobody sells one right now', invention: 'No invented blueprint copy present' };
@@ -1550,13 +1592,13 @@ function checkTable(materials, nameCell, volumeCell) {
 }
 
 /** Whether everything for the last step of a job is at the station, and in whose hangars. Unlike the plan, this only counts what lies there now. */
-function finalMaterials(job) {
-  const key = `queue-final/${job.id}`, label = h('span', {}, 'Final Materials Check');
+function finalMaterials(job, field = 'Build at', key = `queue-final/${job.id}`) {
+  const label = h('span', {}, 'Final Materials Check');
   if (job.finished) return null;
-  if (!job.final) return fold(key, label, 'Fill in Build at', h('p', {}, 'Fill in where this is built, at “Build at”, to check whether everything for this step is there.'));
+  if (!job.final) return fold(key, label, `Fill in ${field}`, h('p', {}, `Fill in where this is done, at “${field}”, to check whether everything for this step is there.`));
   const { ready, together, materials } = job.final, all = ready === materials.length;
   return fold(key, label, h('strong', { class: all ? 'good' : 'caution-text' }, `${ready}/${materials.length}`), [
-    h('div', { class: 'scroll' }, checkTable(materials, itemCell)),
+    h('div', { class: 'scroll' }, checkTable(materials, (m, note) => m.copies ? h('div', { class: 'item' }, icon(m.typeId, 'bpc'), h('div', {}, `${m.name} copies`, h('small', {}, 'Counted in runs', note))) : itemCell(m, note))),
     all && !together && h('p', { class: 'caution-text' }, NOT_TOGETHER),
     h('p', { class: 'quiet small' }, `What is at ${job.location} now, for this step alone. EVE updates assets about once an hour, so what you just moved or built can be missing.`)]);
 }
@@ -1586,7 +1628,6 @@ function transportList({ materials, check }) {
 /** place: what to call the station it is sold at. atJita: the materials that count at the Jita price */
 function queuePanel(job, change, places, place, atJita) {
   const at = job.location;
-  const shipping = job.costs.shipping ? whole.format(job.costs.shipping) : '';
   const has = (step) => job.done.includes(step);
   const tick = (step, label) => h('input', { type: 'checkbox', 'aria-label': `Done: ${label}`, checked: has(step), onchange: (e) => change(job.id, { step, isDone: e.target.checked }) });
   const facts = (m) => [m.kind === 'manufacturing' && `ME ${m.me}`, `${isk(m.fee)} job fee`, m.seconds !== null && `up to ${buildTime(m.seconds)}`].filter(Boolean).join(' · ');
@@ -1651,32 +1692,19 @@ function queuePanel(job, change, places, place, atJita) {
   const count = steps.filter((s) => s.classList.contains('done')).length;
   const money = (n) => h('span', { class: n < 0 ? 'bad' : n > 0 ? 'good' : '' }, signed(n));
   const done = job.finished ? 'Finished' : `${count} of ${steps.length} steps done`;
-  const folder = h('button', { type: 'button', class: 'fold-job', 'aria-label': `Steps and costs of ${job.name}`, 'aria-controls': `job-${job.id}`, onclick: () => {
-    foldJobs([job.id], !foldedJobs.has(job.id));
-    drawFold();
-  } });
-  const drawFold = () => {
-    const folded = foldedJobs.has(job.id);
-    panel.classList.toggle('folded', folded);
-    folder.setAttribute('aria-expanded', String(!folded));
-    folder.title = folded ? 'Expand this build' : 'Collapse this build';
-  };
+  const folder = jobFolder(buildFolds, job.id, job.name, () => panel, 'build');
   const lacks = !job.finished && job.lacking.some((l) => !has(l.step));
   const panel = h('section', { class: 'panel queued', 'aria-label': job.name },
-    wishable(h('div', { class: 'heading' }, folder, icon(job.typeId),
+    wishable(h('div', { class: 'heading' }, folder.button, icon(job.typeId),
       h('div', {}, h('h2', {}, h('a', { href: `#item/${job.typeId}`, target: '_blank' }, job.name)), h('p', { class: job.printThere && !job.finished ? 'good small' : 'quiet small' }, print, job.printThere && !job.finished && ` · Blueprint is at ${places[job.printPlace] ?? 'an unknown place'}`)),
       h('div', { class: 'job-line' }, lacks && h('span', { class: 'sign', role: 'img', 'aria-label': 'Blueprints missing', title: 'You don’t have every blueprint this job needs' }),
         h('span', {}, plural(b.runs, 'run')), h('span', {}, money(job.profit === null ? null : job.profit * job.units), ' profit'), h('strong', { class: job.finished && 'good' }, done)),
       h('div', { class: 'in-game' }, h('label', { class: 'check' }, 'Runs', runs),
         h('button', { type: 'button', 'aria-label': `Remove ${job.name} from the build queue`, onclick: () => change(job.id, null) }, 'Remove'))), job, !job.print && { typeId: job.blueprintId, name: 'its blueprint' }),
-    h('div', { class: 'job-body', id: `job-${job.id}` }, h('div', { class: 'job-fields' }, h('label', { class: 'check build-at' }, 'Build at', h('input', { type: 'text', list: 'build-places', value: at ?? '', 'data-saved': at ?? '', placeholder: 'Anywhere', maxLength: 200, autocomplete: 'off', 'aria-label': `Where to build ${job.name}`,
-      onchange: (e) => change(job.id, { location: e.target.value }) })),
-      b.kind !== 'reaction' && (job.reactLocation !== null || job.parts.some((p) => p.kind === 'reaction')) && h('label', { class: 'check build-at' }, 'React at', h('input', { type: 'text', list: 'build-places', value: job.reactLocation ?? '', 'data-saved': job.reactLocation ?? '', placeholder: 'Where it is built', maxLength: 200, autocomplete: 'off', 'aria-label': `Where to run the reactions for ${job.name}`,
-        onchange: (e) => change(job.id, { reactLocation: e.target.value }) })),
-      h('label', { class: 'check', title: 'For the whole job, however many runs. You can type 25,000,000 or 25m' }, 'Shipping cost', h('input', { type: 'text', class: 'shipping-cost', value: shipping, 'data-saved': shipping, placeholder: '0', maxLength: 30, autocomplete: 'off', 'aria-label': `Shipping cost of ${job.name} in ISK`,
-        onchange: (e) => change(job.id, { shipping: e.target.value }) }), 'ISK'),
-      h('label', { class: 'check', title: 'Uses what you have toward this build, so it isn’t on the list to buy. It still counts as a cost, at its market price. Without it, everything is bought, and what you bought or made for this build is kept from the others.' },
-        h('input', { type: 'checkbox', checked: job.useStock, 'aria-label': `Use items already in hangar for ${job.name}`, onchange: (e) => change(job.id, { useStock: e.target.checked }) }), 'Use Items Already In Hangar')),
+    h('div', { class: 'job-body', id: `job-${job.id}` }, h('div', { class: 'job-fields' }, placeField('Build at', at, `Where to build ${job.name}`, 'Anywhere', (location) => change(job.id, { location })),
+      b.kind !== 'reaction' && (job.reactLocation !== null || job.parts.some((p) => p.kind === 'reaction')) && placeField('React at', job.reactLocation, `Where to run the reactions for ${job.name}`, 'Where it is built', (reactLocation) => change(job.id, { reactLocation })),
+      shippingField(job.costs.shipping, job.name, (shipping) => change(job.id, { shipping })),
+      stockField(job.useStock, job.name, 'Uses what you have toward this build, so it isn’t on the list to buy. It still counts as a cost, at its market price. Without it, everything is bought, and what you bought or made for this build is kept from the others.', (useStock) => change(job.id, { useStock }))),
     h('p', { class: 'quiet small' }, feesFor(job)),
     lackingPrints(job),
     !job.placeKnown && !job.finished && h('p', { class: 'caution' }, `You have nothing at “${at}” right now, so everything is on the list to buy. If you do, check the name.`),
@@ -1694,7 +1722,7 @@ function queuePanel(job, change, places, place, atJita) {
         ...[['Copying blueprints to invent from, on average', job.costs.copying], ['Invention, on average', job.costs.invention], ['Blueprint copies from public contracts', job.costs.contracts], ['Shipping', job.costs.shipping]]
           .filter(([, cost]) => cost).map(([label, cost]) => [label, isk(cost)])])),
       fold(`queue/${job.id}`, h('span', {}, 'Steps'), job.finished ? 'Finished' : `${count} of ${steps.length} done`, h('ol', { class: 'steps' }, steps)))));
-  drawFold();
+  folder.draw();
   return panel;
 }
 
@@ -1704,7 +1732,6 @@ async function showQueue(place) {
   const data = await forThisPage(api(`/queue?${view}`));
   const { jobs, shopping, facilities, places: built } = data, atJita = new Set(data.borrowed);
   const { station, from, place: market, unread } = pickedPlaces();
-  const sayUnticked = (names) => notify(`There is more to buy for ${names.join(' and ')} now, so “Buy what you’re missing” isn’t ticked any more.`);
   /** Saves a change and draws the page again where it was. what: null removes the job */
   const change = async (id, what) => {
     let unticked = [];
@@ -1717,8 +1744,7 @@ async function showQueue(place) {
     if (me && unticked.length) sayUnticked(unticked);
     refreshMenu();
   };
-  foldJobs([...foldedJobs].filter((id) => !jobs.some((j) => j.id === id)), false); // jobs that are gone
-  const total = shopping.reduce((sum, b) => sum + (b.total ?? 0), 0);
+  buildFolds.keep(jobs);
   const before = place && notePlace();
   fill(main,
     h('div', { class: 'page-top' }, h('h1', {}, 'Build Queue'), placeSelects()),
@@ -1729,20 +1755,158 @@ async function showQueue(place) {
         Object.keys(QUEUE_SWITCHES).map(queueSwitch),
         traderSelect()),
       unreadNote({ station, from, unread }),
-      shopping.length > 0 && h('div', { class: 'breakdown queue-list' },
-        h('div', { class: 'step-line' }, h('p', { class: 'total' }, 'Still to buy for the whole queue: ', h('strong', {}, `${isk(total)} ISK`), ', ', volumeToBuy(shopping), ' to ship'), copyButton('shopping list for the whole queue', multibuy(shopping), 'Copy for Multibuy')),
-        fold('queue-shopping', h('span', {}, `Shopping list (${shopping.length})`), isk(total), h('div', { class: 'scroll' }, h('table', {}, headRow('Material', 'To buy', 'Volume', 'Each', 'Total'),
-          h('tbody', {}, shopping.map((b) => h('tr', {}, h('td', {}, itemCell(b, atJita.has(b.typeId) && AT_JITA)), h('td', {}, whole.format(b.buy)), volumeCell(b), h('td', {}, isk(b.each)), h('td', {}, isk(b.total))))))))),
-      jobs.length > 1 && h('div', { class: 'fold-all' }, [['Collapse all', true], ['Expand all', false]].map(([label, folded]) =>
-        h('button', { type: 'button', class: 'small', onclick: () => { foldJobs(jobs.map((j) => j.id), folded); showQueue(true).catch((err) => { if (me && !(err instanceof LeftPage)) notify(err.message); }); } }, label))),
+      shoppingPanel(shopping, atJita, 'queue-shopping'),
+      foldAll(buildFolds, jobs, () => showQueue(true)),
       jobs.map((job) => queuePanel(job, change, built, market, atJita)),
-      h('datalist', { id: 'build-places' }, Object.values(built).sort((a, b) => a.localeCompare(b)).map((name) => h('option', { value: name }))),
+      placeList(built),
       h('p', { class: 'quiet small' }, 'The copied shopping lists can be pasted into Multibuy in the game. Making a part counts whole runs, so what is left over from the last one is part of its cost. “Making costs” is what making a part adds to this job, so it is less when something it takes is made anyway. With “Optimal Profit” on, parts are compared as if you had every blueprint and nothing in your hangars. Without it, parts whose blueprint you don’t have are bought, unless you choose to make them.'),
-      h('p', { class: 'quiet small' }, 'Materials only count when they are at the place a job is built, or anywhere if you leave that empty, together with what your running jobs there will make. Job fees are for the system of that place. The structure, rigs and facility tax come from your settings, and so does the system for reactions that make parts, or for jobs without a place. Jobs whose materials you ticked as bought get them first, and then jobs higher in the queue. A job with “Use Items Already In Hangar” off uses none of them, and what you bought or made for it is kept from the others. The volume to ship is only for what is still to buy, with ships packaged. The shipping cost you fill in is for the whole job, and is part of its cost, profit and margin. What you have still counts as a cost, at the same price as what you buy. Times leave out skills, structures and rigs, which make jobs faster.'),
+      h('p', { class: 'quiet small' }, 'Materials only count when they are at the place a job is built, or anywhere if you leave that empty, together with what your running jobs there will make. Job fees are for the system of that place. The structure, rigs and facility tax come from your settings, and so does the system for reactions that make parts, or for jobs without a place. Jobs whose materials you ticked as bought get them first, then the Invention Queue, and then jobs higher in the queue. A job with “Use Items Already In Hangar” off uses none of them, and what you bought or made for it is kept from the others. The volume to ship is only for what is still to buy, with ships packaged. The shipping cost you fill in is for the whole job, and is part of its cost, profit and margin. What you have still counts as a cost, at the same price as what you buy. Times leave out skills, structures and rigs, which make jobs faster.'),
       h('p', { class: 'quiet small' }, `${materialsNote(data, from)} Sold per day is for all of ${station.region}.`),
       feesNote(data, station.short, data.standingsKnown), assumptions(facilities, 'In your settings: building in', pricesFrom({ station, from }))]);
   if (before) restorePlace(before);
   if (data.unticked.length) sayUnticked(data.unticked); // the places from Settings were filled in
+}
+
+// ---- Invention Queue ----
+
+/** Adds an invention to the queue. what: { blueprintId } of what to invent, with { sourceId } or { itemId } for what to invent it from. */
+const addToInvent = async (button, what) => {
+  button.disabled = true;
+  try {
+    const job = await api('/invention-queue', { method: 'POST', body: JSON.stringify(what) });
+    kept.clear();
+    notify(`Added ${job.name}, ${plural(job.runs, 'attempt')}, to the invention queue. `, h('a', { href: '#invention-queue' }, 'Open Invention Queue'));
+    refreshMenu();
+  } catch (err) { if (me) notify(err.message); } finally { button.disabled = false; }
+};
+const inventButton = (what, name, { label = 'Add to invention queue' } = {}) => h('button', { type: 'button', class: 'small', 'aria-label': `Add inventing ${name} to the invention queue`, onclick: (e) => addToInvent(e.currentTarget, what) }, label);
+/** The same for a blueprint, which more than one can be invented from */
+function inventPicker({ itemId, name, invents }) {
+  if (invents.length === 1) return inventButton({ blueprintId: invents[0].blueprintId, itemId }, invents[0].name, { label: `Invent ${invents[0].name}` });
+  const picker = select(`What to invent from ${name}`, [['', 'Invent…'], ...invents.map((i) => [String(i.blueprintId), i.name])], '', async (id) => {
+    if (id) await addToInvent(picker, { blueprintId: Number(id), itemId });
+    picker.value = '';
+  });
+  return picker;
+}
+
+const chanceText = (n) => n > 0.99 && n < 1 ? 'Over 99%' : `${(n * 100).toFixed(0)}%`;
+/** A number that is an average, so it can have a fraction */
+const about = (n) => n.toLocaleString('en-US', { maximumFractionDigits: n < 10 ? 1 : 0 });
+
+function inventionPanel(job, change, places, place, atJita) {
+  const id = `invent-${job.id}`, at = job.location, { copies } = job;
+  const has = (step) => job.done.includes(step);
+  const steps = [];
+  const step = (key, title, ...content) => steps.push(h('li', { class: has(key) && 'done' }, h('div', { class: 'step-title' },
+    h('input', { type: 'checkbox', 'aria-label': `Done: ${title}`, checked: has(key), onchange: (e) => change(job.id, { step: key, isDone: e.target.checked }) }), h('strong', {}, title)), content));
+  const facts = (...list) => list.filter(Boolean).join(' · ');
+  const upTo = (seconds) => seconds !== null && `up to ${buildTime(seconds)}`;
+  const runsOf = (n) => `${plural(n, 'run')} of ${job.source} copies`;
+
+  const needsPrint = job.lacking.length > 0;
+  if (needsPrint) step('blueprint', 'Get the blueprint', h('p', {}, job.lacking[0].source === 'market' ? `Buy the original ${job.source}. Its price isn’t included.` : `Find ${runsOf(job.attempts)}. The market doesn’t sell an original, and what copies cost isn’t included.`));
+  const toBuy = job.buying.filter((b) => b.buy > 0);
+  step('buy', toBuy.length ? 'Buy what you’re missing' : 'Gather the materials',
+    h('div', { class: 'step-line' }, h('p', { class: !toBuy.length && 'good' }, toBuy.length ? [`${plural(toBuy.length, 'item')} for ${isk(toBuy.reduce((sum, b) => sum + (b.total ?? 0), 0))} ISK, `, volumeToBuy(toBuy), ' to ship.'] : at ? `Every item this takes is at ${at}.` : 'You have every item this takes.'),
+      toBuy.length > 0 && copyButton('shopping list', multibuy(toBuy), 'Copy for Multibuy')),
+    fold(`invention-buy/${job.id}`, h('span', {}, `All materials (${job.buying.length})`), `${isk(job.costs.materials)}${job.useStock ? ' with what you have' : ''}`, buyTable(job.buying, at, null, job.useStock, places, atJita)));
+  if (copies?.toCopy) {
+    const count = copies.perCopy && Math.ceil(copies.toCopy / copies.perCopy);
+    step('copy', `Copy the ${job.source}`, h('p', {}, `${plural(copies.toCopy, 'run')} in total, one for each attempt${copies.here + copies.there ? ` your copies don’t cover` : ''}. ${count ? `A copy can have up to ${plural(copies.perCopy, 'run')}, so that takes at least ${plural(count, 'copy', 'copies')}. ` : ''}${facts(`${isk(job.costs.copying)} job fee`, upTo(job.copySeconds))}.`),
+      job.original && h('p', { class: job.original.there ? 'good' : 'caution-text' }, `The original is at ${places[job.original.location] ?? 'an unknown place'}${job.original.there ? '' : `, so it has to be moved to ${job.copiesAt}`}.`));
+  }
+  if (copies?.moving) step('move', `Transport to ${at}`, h('p', {}, `${runsOf(copies.moving)}, from ${job.copyLocation}. `, h('span', { class: job.readyToMove >= copies.moving ? 'good' : 'caution-text' }, `${whole.format(Math.min(job.readyToMove, copies.moving))} of ${plural(copies.moving, 'run')} ready to move${!copies.toCopy && job.readyToMove < copies.moving ? ', the rest is still being copied' : ''}.`)));
+  step('invent', `Invent ${job.name}`,
+    h('p', {}, `${plural(job.attempts, 'attempt')} at a ${chanceText(job.chance)} chance${job.decryptorName ? `, with one ${job.decryptorName} decryptor for each` : ', without a decryptor'}. ${facts(`${isk(job.costs.invention)} job fee`, upTo(job.seconds) && `${upTo(job.seconds)}${job.attempts > 1 ? ' one after another' : ''}`)}. `,
+      `A success gives a copy of ${plural(job.runsEach, 'run')} at ME ${job.me}.${job.relic ? '' : ' Each job in EVE uses one copy, with as many attempts as that has runs.'}`),
+    finalMaterials({ ...job, id }, 'Invent at', `invention-final/${job.id}`));
+
+  const count = steps.filter((s) => s.classList.contains('done')).length;
+  if (!queueSeen.has(id)) { queueSeen.add(id); if (!job.finished) unfolded.add(`invention/${job.id}`); }
+  const money = (n) => h('span', { class: n < 0 ? 'bad' : n > 0 ? 'good' : '' }, signed(n));
+  const profit = job.profit === null ? null : job.profit * job.units;
+  const done = job.finished ? 'Finished' : `${count} of ${steps.length} steps done`;
+  const missingSkills = job.finished ? [] : job.skills?.filter((s) => s.missing) ?? [];
+  const lacks = !job.finished && needsPrint && !has('blueprint');
+  const folder = jobFolder(inventionFolds, job.id, job.name, () => panel, 'job');
+  const expected = `about ${about(job.copiesOut)} ${job.copiesOut === 1 ? 'copy' : 'copies'}`;
+  const fees = (label, f, known, where) => `${label} fees are for ${f.system}, cost index ${(f.index * 100).toFixed(2)}%.${known ? '' : where ? ` That is from your settings, because the app can’t tell which system “${where}” is in.` : ' That is from your settings, until you fill in where to do it.'}`;
+  const panel = h('section', { class: 'panel queued', 'aria-label': job.name },
+    wishable(h('div', { class: 'heading' }, folder.button, icon(job.blueprintId, 'bpc'),
+      h('div', {}, h('h2', {}, h('a', { href: `#item/${job.productId}`, target: '_blank' }, job.name)), h('p', { class: 'quiet small' }, `From the ${job.source}`)),
+      h('div', { class: 'job-line' }, lacks && h('span', { class: 'sign', role: 'img', 'aria-label': 'Blueprint missing', title: 'You don’t have the blueprint to invent from' }),
+        h('span', {}, plural(job.attempts, 'attempt')), h('span', {}, expected), h('span', {}, money(profit), ' profit'), h('strong', { class: job.finished && 'good' }, done)),
+      h('div', { class: 'in-game' }, h('label', { class: 'check' }, 'Attempts', h('input', { type: 'number', class: 'limit', min: 1, max: 10_000, step: 1, value: job.attempts, 'data-saved': job.attempts, 'aria-label': `Attempts at ${job.name}`,
+        onchange: (e) => change(job.id, { runs: Number(e.target.value) }) })),
+        h('button', { type: 'button', 'aria-label': `Remove ${job.name} from the invention queue`, onclick: () => change(job.id, null) }, 'Remove'))),
+    { typeId: job.blueprintId, name: job.name }, { typeId: job.sourceId, name: job.source }),
+    h('div', { class: 'job-body', id: `job-${job.id}` }, h('div', { class: 'job-fields' },
+      placeField('Invent at', at, `Where to invent ${job.name}`, 'Anywhere', (location) => change(job.id, { location })),
+      !job.relic && placeField('Copy at', job.copyLocation, `Where to copy the ${job.source}`, 'Where it is invented', (copyLocation) => change(job.id, { copyLocation })),
+      job.sources.length > 1 && h('label', { class: 'check' }, 'Invent from', select(`What to invent ${job.name} from`, job.sources.map((s) => [String(s.typeId), s.name]), String(job.sourceId), (v) => change(job.id, { sourceId: Number(v) }))),
+      h('label', { class: 'check' }, 'Decryptor', select(`Decryptor for ${job.name}`, [['', `Best: ${job.best ?? 'none'}`], ['0', 'None'], ...job.decryptors.map((d) => [String(d.id), d.name])], job.chosen === null ? '' : String(job.chosen),
+        (v) => change(job.id, { decryptor: v === '' ? null : Number(v) }))),
+      job.ways.length > 0 && withCard(h('span', { class: 'more-places compare', tabIndex: 0, 'aria-describedby': 'hover-card' }, 'Compare decryptors'), () => decryptorTable(job)),
+      shippingField(job.costs.shipping, job.name, (shipping) => change(job.id, { shipping })),
+      stockField(job.useStock, job.name, 'Uses the datacores, decryptors and copies you have, so they aren’t on the list to buy or copy. They still count as a cost, at their market price. Without it, everything is bought and copied, and that is kept from the other jobs.', (useStock) => change(job.id, { useStock }))),
+    h('p', { class: 'quiet small' }, fees('Invention', job.facilities.invention, job.systemKnown, at), copies?.toCopy ? ` ${fees('Copying', job.facilities.copying, job.copySystemKnown, job.copiesAt)}` : ''),
+    missingSkills.length > 0 && h('p', { class: 'caution' }, cautionSign(), ` ${trader().name} can’t start this invention yet: ${missingSkills.map((s) => `${s.name} is at ${s.has}`).join(', ')}, too low.`),
+    lackingPrints(job),
+    job.alsoBuilt && !job.finished && h('p', { class: 'caution' }, `A job in the `, h('a', { href: '#queue' }, 'Build Queue'), ` also has inventing this blueprint as its first step, so datacores for it are on both shopping lists. Buy them for only one of the two.`),
+    !job.placeKnown && !job.finished && h('p', { class: 'caution' }, `You have nothing at “${at}” right now, so everything is on the list to buy. If you do, check the name.`),
+    !job.copyPlaceKnown && !job.finished && h('p', { class: 'caution' }, `You have nothing at “${job.copyLocation}” right now. If you do, check the name.`),
+    copies?.toCopy > 0 && copies.elsewhere > 0 && !job.finished && at && h('p', { class: 'small' }, `You have or are making ${runsOf(copies.elsewhere)} that this job doesn’t count, because they are at other places${job.useStock ? '' : ' or “Use Items Already In Hangar” is off'}.`),
+    job.missing.length > 0 && h('p', { class: 'caution' }, `The total isn’t known, because there is no price for ${job.missing.join(', ')}.`),
+    h('dl', { class: 'queue-sums' }, [['Total cost', isk(job.total)], ['Success chance', chanceText(job.chance)], ['Copies on average', about(job.copiesOut)], ['At least one', chanceText(job.atLeastOne)], ['Cost per copy', isk(job.total === null || !job.copiesOut ? null : job.total / job.copiesOut)],
+      [`Cost of each ${job.product}`, isk(job.buildCost)], [job.estimate ? 'EVE average each' : `${place} price each`, job.usualPrice === null ? isk(job.jita) : `${isk(job.jita)}, usually ${isk(job.usualPrice)}`],
+      ['Profit if you build them all', money(profit)], ['Margin', percent(job.margin)], ['Sold per day', perDay(job.dailyVolume)]].map(([label, value]) => h('div', {}, h('dt', {}, label), h('dd', {}, value)))),
+    h('div', { class: 'breakdown' },
+      fold(`invention-cost/${job.id}`, h('span', {}, 'What the cost is made of'), isk(job.total), sumList([['Datacores and other materials, including those you have', isk(job.costs.materials)], ['Invention job fees', isk(job.costs.invention)],
+        ...[['Copying job fees', job.costs.copying], ['Shipping', job.costs.shipping]].filter(([, cost]) => cost).map(([label, cost]) => [label, isk(cost)])])),
+      fold(`invention/${job.id}`, h('span', {}, 'Steps'), job.finished ? 'Finished' : `${count} of ${steps.length} done`, h('ol', { class: 'steps' }, steps)),
+      job.finished && (job.copyId ? h('p', { class: 'advice' }, queueButton({ itemId: job.copyId }, job.product), h('span', { class: 'quiet small' }, ` You have a copy of the ${job.name} to build with.`))
+        : h('p', { class: 'quiet small' }, 'Once EVE lists the new copies among your assets, you can add one to the build queue here.')))));
+  folder.draw();
+  return panel;
+}
+
+async function showInventionQueue(place) {
+  const view = `owner=${owner}&${placesAsked()}${queueView.buyReactions ? '&reactions=buy' : ''}${queueView.optimal ? '&optimal=1' : ''}`;
+  const data = await forThisPage(api(`/invention-queue?${view}`));
+  const { jobs, shopping, places } = data, atJita = new Set(data.borrowed);
+  const { station, from, place: market, unread } = pickedPlaces();
+  const change = async (id, what) => {
+    let unticked = [];
+    try {
+      ({ unticked = [] } = await api(`/invention-queue/${id}${what ? `?${view}` : ''}`, what ? { method: 'PUT', body: JSON.stringify(what) } : { method: 'DELETE' }));
+      kept.clear();
+      notice.hidePopover();
+    } catch (err) { if (me) notify(err.message); }
+    try { await showInventionQueue(true); } catch (err) { if (me && !(err instanceof LeftPage)) notify(err.message); }
+    if (me && unticked.length) sayUnticked(unticked);
+    refreshMenu();
+  };
+  inventionFolds.keep(jobs);
+  const before = place && notePlace();
+  fill(main,
+    h('div', { class: 'page-top' }, h('h1', {}, 'Invention Queue'), placeSelects()),
+    h('p', { class: 'quiet' }, 'The blueprints you plan to invent, and every step it takes: copying, buying datacores and decryptors, and inventing.'),
+    !jobs.length ? h('div', { class: 'empty' }, 'No jobs yet. Press “Add to queue” under ', h('a', { href: '#invention-jobs' }, 'Recommended Jobs'), ', “Invent” next to a blueprint under ', h('a', { href: '#assets', onclick: () => { assetView = 'blueprints'; } }, 'Assets'), ', or “Add to invention queue” on a Tech II item’s page.') : [
+      h('div', { class: 'filters' },
+        select('Whose materials and blueprints', ownerOptions(), owner, (v) => { owner = v; assetFilter.location = ''; show(); }),
+        traderSelect()),
+      unreadNote({ station, from, unread }),
+      shoppingPanel(shopping, atJita, 'invention-shopping'),
+      foldAll(inventionFolds, jobs, () => showInventionQueue(true)),
+      jobs.map((job) => inventionPanel(job, change, places, market, atJita)),
+      placeList(places),
+      h('p', { class: 'quiet small' }, `The chance counts with ${data.inventor ? `the skills of ${data.inventor}` : `every invention skill at level ${data.inventionSkill}, from your settings`}. Invention is luck: what comes out is an average, so a job can give more or fewer copies. The best decryptor is the one that makes each item cheapest.`),
+      h('p', { class: 'quiet small' }, 'What you have only counts when it is at “Invent at”, or for copies at “Copy at” too, together with what your running jobs there will copy. This queue and the Build Queue never count the same item twice: jobs whose materials you ticked as bought get them first, then this queue, then the Build Queue. Structure and facility tax come from your settings. Times leave out skills, structures and rigs, which make jobs faster.'),
+      h('p', { class: 'quiet small' }, `${materialsNote(data, from)} Profit counts building with everything that comes out, by your settings, and leaves out the price of blueprint originals. Sold per day is for all of ${station.region}.`),
+      feesNote(data, station.short, data.standingsKnown), assumptions(data.facilities, 'In your settings: building in', pricesFrom({ station, from }))]);
+  if (before) restorePlace(before);
+  if (data.unticked.length) sayUnticked(data.unticked);
 }
 
 // ---- Wish List ----
@@ -2619,6 +2783,7 @@ function buildBreakdown(d, whose, { station, from, place }) {
         h('td', {}, isk(m.each)), h('td', {}, isk(m.total)))))))),
     d.borrowed.length > 0 && h('p', { class: 'quiet small' }, `At the Jita price, because nobody trades ${d.borrowed.length === 1 ? 'it' : 'them'} in ${from.short}: ${d.borrowed.map((b) => b.name).join(', ')}.`),
     d.inventionSkills && fold(`skills/${d.productId}`, h('span', {}, `Invention skills (${d.inventionSkills.skills.length})`), skillsSummary(d.inventionSkills), inventionSkillList(d.inventionSkills)),
+    d.canInvent && h('p', { class: 'advice' }, inventButton({ blueprintId: d.blueprintId }, d.name), h('span', { class: 'quiet small' }, ' Plans copying and inventing its blueprint.')),
     sumList([
       [`Job fees in ${d.facility.system}`, isk(d.jobFee)],
       ...(count && d.blueprint.source === 'owned' ? [] : [print]),
@@ -2807,7 +2972,7 @@ async function showSettings() {
     status.className = 'small';
     try {
       const saved = await api('/settings', { method: 'PUT', body: JSON.stringify(body) });
-      for (const key of ['buildPlace', 'reactPlace']) form.elements[key].value = saved[key]; // the full names
+      for (const key of ['buildPlace', 'reactPlace', 'inventPlace', 'copyPlace']) form.elements[key].value = saved[key]; // the full names
       if (body.tradeCharacter !== s.tradeCharacter) for (const key of [TRADER, TRADER_INSTEAD]) localStorage.removeItem(key);
       s.tradeCharacter = body.tradeCharacter;
       kept.clear(); // every cost may be different now
@@ -2817,7 +2982,7 @@ async function showSettings() {
     } catch (err) { status.className = 'small bad'; status.textContent = err.message; }
   } },
   h('section', { class: 'panel' }, h('h2', {}, 'Prices'), h('div', { class: 'fields' },
-    choice('sellStation', 'Default station to sell at', stations, 'What To Build, the Build Queue and item pages start with these two stations. You can still pick others there.'),
+    choice('sellStation', 'Default station to sell at', stations, 'What To Build, both queues and item pages start with these two stations. You can still pick others there.'),
     choice('materialsStation', 'Default station for materials', [['same', 'Same as where you sell'], ...stations]),
     choice('materialPrice', 'Buy materials with', [['sell', 'Sell orders (buy now)'], ['buy', 'Your own buy orders (wait)']], 'Materials you already own count at this price too. With your own buy orders, the broker fee is added.'),
     choice('productPrice', 'Sell what you build with', [['sell', 'Your own sell orders (wait)'], ['buy', 'Buy orders (sell now)']]))),
@@ -2847,6 +3012,8 @@ async function showSettings() {
     })], ['Counted from the top, in the order the game lists them. The Ready To Sell page shows what is in it.',
       me.corporations.some((c) => c.director && !c.hangarNames) && [' ', h('a', { href: '/auth/login?corp=1' }, 'Sign in again'), ' with your director to see the names of the hangars.']]))),
   h('section', { class: 'panel' }, h('h2', {}, 'Components and invention'), h('div', { class: 'fields' },
+    place('inventPlace', 'Station or structure to invent at', s.onlyPlaces.invent, 'New jobs in the Invention Queue start with this as Invent at. Left empty, it is where you build.'),
+    place('copyPlace', 'Station or structure to copy at', 'Where you invent', 'And with this as Copy at. Left empty, blueprints are copied where you invent.'),
     check('buildComponents', 'Build components when it’s cheaper', 'Covers capital parts, Tech II components and reactions, all the way down.'),
     check('includeInvention', 'Include invention in Tech II and III costs', 'Averages in failed attempts, without decryptors.'),
     check('characterInvention', 'Use this character’s invention skills', 'The character you trade with. Turn this off to use the level here instead. It also counts while the app doesn’t know the character’s skills.'),

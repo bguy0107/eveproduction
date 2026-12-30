@@ -158,6 +158,7 @@ export function loadStaticData(db) {
       const options = inventions.get(product.typeID) ?? [];
       options.push({
         sourceId: id, runs: product.quantity, probability: product.probability ?? 0,
+        time: activities.invention.time ?? null, copyTime: activities.copying?.time ?? null, // seconds for one attempt, and to copy one run
         materials: activities.invention.materials ?? [], skills: inventionSkills(types, activities.invention.skills),
       });
       inventions.set(product.typeID, options);

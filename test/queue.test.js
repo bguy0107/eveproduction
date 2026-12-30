@@ -418,9 +418,15 @@ test('a job can leave what is in the hangars to the others, and keep what is its
 
 test('new jobs get the places from Settings, or the only one in the system from there', () => {
   const settings = readSettings({}); // Perimeter and Tama
-  const at = (names, more) => defaultPlaces(data, { ...settings, ...more }, new Map(names.map((name, i) => [i, name])));
+  const all = (names, more) => defaultPlaces(data, { ...settings, ...more }, new Map(names.map((name, i) => [i, name])));
+  const at = (...asked) => { const { build, react } = all(...asked); return { build, react }; };
   assert.deepEqual(at(['Perimeter - Factory', 'Tama - Refinery', 'Jita IV']), { build: 'Perimeter - Factory', react: 'Tama - Refinery' });
   assert.deepEqual(at(['Perimeter - Factory', 'Perimeter - Other', 'Jita IV']), { build: null, react: null });
   assert.deepEqual(at(['Perimeter - Factory', 'Tama - Refinery'], { buildPlace: 'Jita IV', reactPlace: 'Tama - New' }), { build: 'Jita IV', react: 'Tama - New' });
   assert.equal(at(['Perimeter - Factory'], { reactionSystemId: settings.buildSystemId }).react, null); // no reactions in high security
+  // Inventions go where things are built unless they have a place of their own, and copying where they are invented
+  const science = (...asked) => { const { invent, copy } = all(...asked); return [invent, copy]; };
+  assert.deepEqual(science(['Perimeter - Factory']), ['Perimeter - Factory', null]);
+  assert.deepEqual(science(['Perimeter - Factory'], { buildPlace: 'Jita IV' }), ['Jita IV', null]);
+  assert.deepEqual(science(['Perimeter - Factory'], { inventPlace: 'Tama - Lab', copyPlace: 'Jita IV' }), ['Tama - Lab', 'Jita IV']);
 });
