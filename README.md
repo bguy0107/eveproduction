@@ -273,16 +273,15 @@ Everyone has a queue of their own. A blueprint you add is a job.
   what nobody trades there and counts at its Jita price. "Sold per day" is for the region you sell in.
 - **Steps** are in the order they can be done: get the blueprint, buy what is missing, run reactions and build components, and build the item. Parts in one step can be
   made at the same time. Ticking a step only marks it. Once the last one is ticked, the job no longer needs any materials.
-- **Make or buy:** each component and reaction is made when that costs less than buying it, for the amount this job needs and all the way down. Only whole runs
-  count, so a reaction that makes 10,000 units for a job that needs 400 costs the whole run. You can choose otherwise for each part.
-- **Buy all reactions** buys everything that comes from a reaction, whatever it costs, so no job needs you to run one. Components are then weighed at those
-  prices. It overrides what you chose for each reaction, and those choices are back when you turn it off. A reaction you queued yourself is still run.
-- **React All Materials** is the opposite: everything a job needs that comes from a reaction is made by running it, with the reactions before it, even when buying is
-  cheaper or you don't have the formula. The total then has what goes into the reactions and their job fees, for whole runs. Turning on one of the two turns off the
-  other. Components keep their own decision, for which each bears only its share of the reactions. The reactions inside a component that is bought aren't run.
-- **Force Make All Parts** ignores whether you have a part's blueprint: every part that costs less to make than to buy is made. Parts that are cheaper to buy are
-  still bought. For reactions, the two boxes above decide. What the missing blueprint originals cost isn't counted.
-- **Parts whose blueprint you don't have** are bought. The page says how much making them would save, and marks in yellow what they need. Copies count when they have enough runs together and
+- **Make or buy:** parts are built, reacted or bought so that the whole job costs the least. Only whole runs count, so a reaction that makes 10,000 units for a job
+  that needs 400 costs the whole run, but parts that need the same thing share it. You can choose otherwise for each part, which also overrides **Optimal Profit**. The app
+  tries many combinations, and not every one there is, so for large builds there could be a slightly cheaper one.
+- **Optimal Profit** chooses as if you had every blueprint, formula and skill, and nothing in your hangars. The yellow caution lists the blueprints you lack. What
+  blueprint originals cost isn't counted. The chance of inventing still goes by real skills. With it off, only parts whose blueprint you have are made.
+- **Force Buy Reactions** buys everything that comes from a reaction, and finds the cheapest way to do the rest. It works with **Optimal Profit** on or off. A reaction
+  you queued yourself is still run.
+- **Use Items Already In Hangar** uses what you have toward the build, so it isn't on the list to buy. It still counts as a cost, at its market price.
+- **Parts whose blueprint you don't have** are bought when **Optimal Profit** is off. The page says how much making them would save, and marks in yellow what they need. Copies count when they have enough runs together and
   aren't queued themselves. This doesn't depend on "Build components when it's cheaper" in Settings, which is for the other pages.
 - **What the cost is made of** has separate lines for copying the Tech I blueprint, for invention (datacores, decryptor and job fee) and for copies from public
   contracts. Copying and invention are averaged over failed attempts. Copying costs nothing when you have Tech I copies with enough runs for the attempts.

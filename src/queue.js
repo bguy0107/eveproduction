@@ -105,6 +105,11 @@ export const removeJob = (db, userId, id) => db.prepare('DELETE FROM build_queue
 export function createStock() {
   const units = new Map();
   return {
+    /** How many there are at a place, or anywhere */
+    count(typeId, at) {
+      const places = units.get(typeId);
+      return !places ? 0 : at !== undefined ? places.get(at) ?? 0 : [...places.values()].reduce((sum, n) => sum + n, 0);
+    },
     add(typeId, location, quantity) {
       if (!units.has(typeId)) units.set(typeId, new Map());
       const places = units.get(typeId);
@@ -190,22 +195,25 @@ function bestInvention(data, calculator, recipe, runs, prints) {
   return best;
 }
 
+const NO_PRICE = 1e15; // stands for the price of what nobody sells, so it is only bought when there is no other way
+const BULK_RUNS = 1000;
+const MAX_ROUNDS = 50;
+
 /**
  * Works out one job: what to get, make and build, in order, and what that costs.
  *
- * Each part is made when that costs less than buying it, for the amount this job needs. Only whole runs can be made, and
- * what is left over from the last one counts as a cost, because it isn't sure to be used or sold. Parts whose blueprint
- * someone doesn't have are bought, unless they choose otherwise.
+ * Parts are made or bought so that the whole job costs the least. Only whole runs can be made, and what is left over from the
+ * last one counts as a cost, because it isn't sure to be used or sold. Parts whose blueprint someone doesn't have are bought,
+ * unless they choose otherwise.
  *
  * @param job    { print: { me, te } or null when they still have to get it, blueprintId, runs, choices, shipping, at }. at is the place
  *               that has to have the materials, or undefined for anywhere.
  * @param stock  from createStock(). What the job uses is taken out, so the next one can't count it again.
  * @param prints from usablePrints(). The runs of copies are taken out too.
  * @param buyReactions buys every part that comes from a reaction, whatever it costs or was chosen for it
- * @param reactAll makes every part that comes from a reaction the same way, also without having the formula
- * @param makeAll makes parts whenever that is cheaper, also without having their blueprint
+ * @param optimal chooses as if they had every blueprint and none of the materials. What they have is still used.
  */
-function planJob(data, calculator, job, stock, prints, { buyReactions, reactAll, makeAll }) {
+function planJob(data, calculator, job, stock, prints, { buyReactions, optimal }) {
   const recipe = data.recipes.get(job.blueprintId);
   const { runs, choices, at } = job;
   const name = (id) => data.types.get(id)?.name ?? `Type ${id}`;
@@ -235,39 +243,160 @@ function planJob(data, calculator, job, stock, prints, { buyReactions, reactAll,
     return result.blueprint.source === 'none' ? null : { recipe: part, runs: partRuns, print, result };
   }
 
-  const weighed = new Map();
-  /** Compares making a part with buying it. path: what it would go into, so recipes that need each other end. */
-  function weigh(typeId, need, path = new Set()) {
-    const key = `${typeId}/${need}`;
-    if (weighed.has(key)) return weighed.get(key);
-    const each = calculator.materialPrice(typeId);
-    const buy = each === null ? null : each * need;
-    const made = path.has(typeId) ? null : making(typeId, need);
-    let make = null;
-    if (made && !made.result.blueprint.unknown) {
-      const inside = new Set(path).add(typeId);
-      make = made.result.jobFee + made.result.blueprint.perRun * made.runs;
-      for (const m of made.result.materials) {
-        const { cost } = weigh(m.typeId, m.quantity, inside);
-        if (cost === null) { make = null; break; }
-        make += cost;
+  /**
+   * Decides which parts to make and which to buy, so that the whole job costs the least. Parts share what is made in whole runs, so
+   * they can't be judged one by one: this starts from a few plans and changes one part or two at a time for as long as that helps.
+   * Returns the cost of what goes into the job, and a row for each part that can be made:
+   * { typeId, need, made, built, best, mustBuy, buy, make }. make: what making it adds to the job, which is less when
+   * something it takes is made anyway.
+   */
+  function chooseParts(materials, { ignorePrints, ignoreStock }) {
+    const order = consumersFirst(data, recipe.productId).filter((id) => id !== recipe.productId);
+    const known = new Map();
+    const makingOf = (typeId, need) => {
+      const part = data.recipeByProduct.get(typeId);
+      if (!part) return null;
+      const key = `${typeId}/${Math.ceil(need / part.productQuantity)}`;
+      if (!known.has(key)) {
+        const made = making(typeId, need);
+        const { jobFee, blueprint: print } = made?.result ?? {};
+        known.set(key, made && { ...made, fixed: jobFee + (print.unknown ? NO_PRICE : print.perRun * made.runs), units: made.runs * part.productQuantity });
       }
+      return known.get(key);
+    };
+    const prices = new Map(), held = new Map();
+    const priceOf = (typeId) => {
+      if (!prices.has(typeId)) prices.set(typeId, calculator.materialPrice(typeId) ?? NO_PRICE);
+      return prices.get(typeId);
+    };
+    const heldOf = (typeId) => {
+      if (!held.has(typeId)) held.set(typeId, ignoreStock ? 0 : stock.count(typeId, at));
+      return held.get(typeId);
+    };
+    const mustBuy = (made) => buyReactions && made.recipe.kind === 'reaction';
+    const mayMake = (typeId, made) => Boolean(made.print) || ignorePrints || priceOf(typeId) === NO_PRICE;
+    const fixed = (typeId, made) => mustBuy(made) ? 'buy' : choices[typeId];
+
+    /** What everything costs when these parts are made. except: { typeId, as }, to make one part anyway or leave its own cost out. */
+    function costOf(makes, except, rows) {
+      const wanted = new Map();
+      const add = (id, n) => wanted.set(id, (wanted.get(id) ?? 0) + n);
+      for (const m of materials) if (m.typeId !== recipe.productId) add(m.typeId, m.quantity);
+      let cost = 0;
+      for (const typeId of order) {
+        const needed = wanted.get(typeId);
+        if (!needed) continue;
+        wanted.delete(typeId);
+        const have = Math.min(needed, heldOf(typeId)), need = needed - have;
+        cost += have * priceOf(typeId);
+        const made = need ? makingOf(typeId, need) : null;
+        const special = except?.typeId === typeId ? except.as : null;
+        const built = made && (special ? special === 'build' : (fixed(typeId, made) ?? (makes.has(typeId) && mayMake(typeId, made) ? 'build' : 'buy')) === 'build');
+        if (made) rows?.set(typeId, { need, made, built });
+        if (built) {
+          cost += made.fixed;
+          for (const m of made.result.materials) add(m.typeId, m.quantity);
+        } else if (special !== 'free') cost += need * priceOf(typeId);
+      }
+      // Only recipes that need each other leave something here.
+      for (const [typeId, n] of wanted) cost += n * priceOf(typeId);
+      return cost;
     }
-    // What a switch at the top of the page decides, whatever is cheaper or was chosen for this part
-    const must = made?.recipe.kind !== 'reaction' ? null : buyReactions ? 'buy' : reactAll ? 'build' : null;
-    const best = must ?? (make !== null && (buy === null || ((made.print || makeAll) && make < buy)) ? 'build' : 'buy');
-    const chosen = must ?? (made ? choices[typeId] ?? best : 'buy');
-    const result = { made, must, buy, make, best, chosen, cost: chosen === 'build' ? make : buy };
-    // Reactions that are run anyway are shared by everything that needs them. So what they go into only bears its share when it
-    // is compared with buying it, and not whole runs each time. The total does count whole runs.
-    if (must === 'build' && make !== null) result.cost = make * need / (made.runs * made.recipe.productQuantity);
-    weighed.set(key, result);
-    return result;
+
+    // What is worth making in large amounts, which is where parts start that nothing needs yet
+    const inBulk = new Set(), unitCosts = new Map();
+    function unitCost(typeId, path = new Set()) {
+      if (unitCosts.has(typeId)) return unitCosts.get(typeId);
+      const buy = priceOf(typeId);
+      const made = path.has(typeId) ? null : makingOf(typeId, BULK_RUNS * (data.recipeByProduct.get(typeId)?.productQuantity ?? 0));
+      let each = buy;
+      if (made && !mustBuy(made)) {
+        const inside = new Set(path).add(typeId);
+        const make = made.result.materials.reduce((sum, m) => sum + m.quantity * unitCost(m.typeId, inside), made.fixed) / made.units;
+        const allowed = ignorePrints || buy === NO_PRICE || printFor(made.recipe.blueprintId, 1);
+        if (make < buy && allowed) { inBulk.add(typeId); each = make; }
+      }
+      unitCosts.set(typeId, each);
+      return each;
+    }
+    for (const typeId of order) unitCost(typeId);
+
+    const nothing = new Set();
+    const rowsOf = (makes) => { const rows = new Map(); costOf(makes, null, rows); return rows; };
+    /** The same plan with some parts changed. others: what to make of the parts that nothing needs in it yet */
+    const changed = (rows, others, ...typeIds) => {
+      const makes = new Set([...others].filter((id) => !rows.has(id)));
+      for (const [id, r] of rows) if (r.built !== typeIds.includes(id)) makes.add(id);
+      return makes;
+    };
+    function improve(makes, inPairs = false) {
+      let cost = costOf(makes);
+      for (let round = 0; round < MAX_ROUNDS; round++) {
+        let better = false;
+        const attempt = (rows, ...typeIds) => {
+          for (const others of [inBulk, nothing]) {
+            const next = changed(rows, others, ...typeIds), nextCost = costOf(next);
+            if (nextCost >= cost - 0.01) continue;
+            makes = next; cost = nextCost; better = true;
+            return true;
+          }
+          return false;
+        };
+        const free = () => { const rows = rowsOf(makes); return [rows, [...rows].filter(([id, r]) => !fixed(id, r.made) && (r.built || mayMake(id, r.made))).map(([id]) => id)]; };
+        let [rows, ids] = free();
+        for (const id of ids) if (rows.has(id) && attempt(rows, id)) rows = rowsOf(makes);
+        if (better) continue;
+        if (!inPairs) break;
+        // Two parts that share a run can be worth making together when neither is alone.
+        pairs: for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) if (attempt(rows, ids[i], ids[j])) break pairs;
+        if (!better) break;
+      }
+      return { makes, cost };
+    }
+    /** What is worth making when each part is judged by itself, with whole runs for just that part */
+    function byThemselves() {
+      const alone = new Map();
+      const costAlone = (typeId, need, path) => {
+        const key = `${typeId}/${need}`;
+        if (alone.has(key)) return alone.get(key).cost;
+        const buy = priceOf(typeId) * need, made = path.has(typeId) ? null : makingOf(typeId, need);
+        let make = Infinity;
+        if (made && !mustBuy(made) && mayMake(typeId, made)) {
+          const inside = new Set(path).add(typeId);
+          make = made.result.materials.reduce((sum, m) => sum + costAlone(m.typeId, m.quantity, inside), made.fixed);
+        }
+        alone.set(key, { cost: Math.min(make, buy), worthIt: make < buy });
+        return Math.min(make, buy);
+      };
+      const makes = new Set();
+      // Each part only shows how much is needed of it once the ones before it are decided.
+      for (const typeId of order) {
+        const row = rowsOf(makes).get(typeId);
+        if (!row) continue;
+        costAlone(typeId, row.need, new Set());
+        if (alone.get(`${typeId}/${row.need}`).worthIt) makes.add(typeId);
+      }
+      return makes;
+    }
+    const components = new Set([...inBulk].filter((id) => data.recipeByProduct.get(id).kind !== 'reaction'));
+    const [start] = [inBulk, new Set(order), nothing, components, byThemselves()].map((plan) => improve(plan)).sort((a, b) => a.cost - b.cost);
+    const { makes, cost } = improve(start.makes, true);
+    const rows = [...rowsOf(makes)].map(([typeId, { need, made, built }], _, all) => {
+      const price = priceOf(typeId), buy = price === NO_PRICE ? null : price * need;
+      const adds = Math.min(...[inBulk, nothing].map((others) => {
+        const plan = changed(new Map(all), others);
+        return costOf(plan, { typeId, as: 'build' }) - costOf(plan, { typeId, as: 'free' });
+      }));
+      const make = adds < NO_PRICE / 2 ? adds : null;
+      const best = fixed(typeId, made) ? !mustBuy(made) && make !== null && mayMake(typeId, made) && (buy === null || make < buy) : built;
+      return { typeId, need, made, built, best: best ? 'build' : 'buy', mustBuy: mustBuy(made), buy, make };
+    });
+    return { cost, rows };
   }
 
   const demand = new Map();
   const want = (typeId, quantity) => demand.set(typeId, (demand.get(typeId) ?? 0) + quantity);
-  const buying = [], makes = [], parts = [];
+  const buying = [], makes = [];
   // copying, invention and contracts are for the blueprints, on average. contracts: copies bought there
   const costs = { materials: 0, fees: 0, copying: 0, invention: 0, contracts: 0, shipping: job.shipping };
   const payPrint = ({ source, perRun, copyingPerRun = 0 }, n) => {
@@ -285,20 +414,14 @@ function planJob(data, calculator, job, stock, prints, { buyReactions, reactAll,
     const { held, elsewhere } = stock.take(typeId, needed, at);
     const rest = needed - held;
     const each = calculator.materialPrice(typeId);
-    const choice = rest && canMake ? weigh(typeId, rest) : null;
-    if (choice?.made) {
-      const { made, must, buy, make, best, chosen } = choice;
-      parts.push({ typeId, name: name(typeId), kind: made.recipe.kind, needed: rest, buy, make, best, chosen: choices[typeId] ?? null, does: chosen, must, blueprintId: made.recipe.blueprintId,
-        blueprint: Boolean(made.print), blueprintSource: made.result.blueprint.source });
-    }
-    const make = choice?.chosen === 'build';
+    const made = rest && canMake && built.has(typeId) ? making(typeId, rest) : null;
+    const make = Boolean(made);
     // What they have already counts at the price it would fetch or cost, like on the other pages.
     const priced = make ? held : needed;
     if (priced && each === null) missing.push(name(typeId));
     else costs.materials += priced * (each ?? 0);
     if (!make) return buying.push({ typeId, name: name(typeId), needed, held, elsewhere, buy: rest, volume: volume(typeId, rest), each, total: each === null ? null : each * rest });
 
-    const { made } = choice;
     const own = prints.get(made.recipe.blueprintId);
     if (made.print && !own.original) own.copyRuns -= made.runs;
     if (!made.print) lacking.push({ step: `make/${typeId}`, use: 'part', name: name(made.recipe.blueprintId), source: made.result.blueprint.source, runs: made.runs, copyRuns: own?.copyRuns ?? 0 });
@@ -349,6 +472,13 @@ function planJob(data, calculator, job, stock, prints, { buyReactions, reactAll,
   costs.fees += result.jobFee;
   for (const m of result.materials) want(m.typeId, m.quantity);
   demand.delete(recipe.productId);
+  const choice = chooseParts(result.materials, { ignorePrints: optimal, ignoreStock: optimal });
+  const built = new Set(choice.rows.filter((r) => r.built).map((r) => r.typeId));
+  const parts = choice.rows.map(({ typeId, need, made, best, mustBuy, buy, make }) => ({ typeId, name: name(typeId), kind: made.recipe.kind, needed: need, buy, make, best,
+    chosen: choices[typeId] ?? null, does: built.has(typeId) ? 'build' : 'buy', mustBuy, blueprintId: made.recipe.blueprintId, blueprint: Boolean(made.print), blueprintSource: made.result.blueprint.source }));
+  // What having every blueprint would save, to show whether they are worth getting
+  const withAll = optimal ? null : chooseParts(result.materials, { ignorePrints: true, ignoreStock: false });
+  const saves = withAll ? choice.cost - withAll.cost : 0;
   for (const typeId of consumersFirst(data, recipe.productId)) obtain(typeId);
   // Only recipes that need each other leave something here.
   for (const typeId of [...demand.keys()]) obtain(typeId, false);
@@ -363,15 +493,12 @@ function planJob(data, calculator, job, stock, prints, { buyReactions, reactAll,
 
   const total = missing.length ? null : Object.values(costs).reduce((sum, n) => sum + n, 0);
   // Bought only because the blueprint isn't there. What making them would save shows whether it is worth getting.
-  for (const p of parts) p.worthPrint = p.does === 'buy' && !p.must && !p.chosen && !p.blueprint && p.make !== null && p.buy !== null && p.make < p.buy;
-  const better = parts.filter((p) => p.worthPrint);
+  for (const p of parts) p.worthPrint = p.does === 'buy' && !p.mustBuy && !p.chosen && !p.blueprint && p.make !== null && p.buy !== null && p.make < p.buy;
   const allBought = result.missing.length || result.blueprint.unknown ? null : result.total;
   return {
     result, blueprint, buying: buying.sort((a, b) => (b.total ?? Infinity) - (a.total ?? Infinity) || a.name.localeCompare(b.name)), parts, makes, costs, total, missing,
     lacking,
-    // Components that are bought whole, so the reactions that go into them aren't run
-    skipsReactions: !reactAll ? 0 : parts.filter((p) => p.does === 'buy' && consumersFirst(data, p.typeId).some((id) => data.recipeByProduct.get(id)?.kind === 'reaction')).length,
-    withBlueprints: { count: better.length, saves: better.reduce((sum, p) => sum + p.buy - p.make, 0) },
+    withBlueprints: saves > 1 ? { count: withAll.rows.filter((r) => r.built && !r.made.print).length, saves } : { count: 0, saves: 0 },
     saved: total === null || allBought === null ? null : allBought + costs.shipping - total,
     build: { typeId: recipe.productId, kind: recipe.kind, runs, units: result.units, volume: volume(recipe.productId, result.units), me: result.me, fee: result.jobFee, seconds: time(recipe, runs, job.print?.te),
       materials: result.materials.map((m) => ({ typeId: m.typeId, name: name(m.typeId), quantity: m.quantity })) },
@@ -408,10 +535,9 @@ function systemFinder(data) {
  * @param everything all blueprints they can see, to find the queued ones in
  * @param usable     the blueprints to make parts with
  * @param buyReactions buys the parts that come from reactions. A queued reaction itself is still run.
- * @param reactAll runs the reactions for every part that comes from one. It can't go with buyReactions.
- * @param makeAll makes every part that is cheaper to make, also when its blueprint is missing
+ * @param optimal chooses what is cheapest whether or not they have the blueprints and materials
  */
-export function planQueue(data, calculatorIn, queue, { stock, places, everything, usable, buyReactions = false, reactAll = false, makeAll = false }) {
+export function planQueue(data, calculatorIn, queue, { stock, places, everything, usable, buyReactions = false, optimal = false }) {
   const named = new Map([...places].map(([id, name]) => [plain(name), id]));
   const systemOf = systemFinder(data), calculators = new Map();
   const calculatorFor = (system, reacts) => {
@@ -434,7 +560,7 @@ export function planQueue(data, calculatorIn, queue, { stock, places, everything
     const reactsHere = isReaction && system?.security < HIGH_SECURITY;
     const calculator = calculatorFor(system, reactsHere);
     // A finished job takes nothing away from the others.
-    const plan = planJob(data, calculator, job, finished ? createStock() : stock, finished ? structuredClone(prints) : prints, { buyReactions, reactAll, makeAll });
+    const plan = planJob(data, calculator, job, finished ? createStock() : stock, finished ? structuredClone(prints) : prints, { buyReactions, optimal });
     return { id: j.id, blueprintId: j.blueprint_id, finished, done: j.done, copyRuns: j.copy_runs, mostRuns: j.copy_runs ?? MAX_RUNS, print, location: j.location, placeKnown: job.at !== NOWHERE,
       facilities: calculator.facilities, systemKnown: Boolean(system), noReactions: isReaction && Boolean(system) && !reactsHere,
       printAt: live && job.at !== undefined && live.location !== job.at ? live.location : null, gone: j.item_id !== null && !live, ...plan };

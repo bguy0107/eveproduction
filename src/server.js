@@ -582,7 +582,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     }
     const queue = queuedJobs(db, req.user.id);
     const { places, blueprints } = buildPlaces(req, data);
-    const planned = planQueue(data, calculatorIn, queue, { stock, places, buyReactions: req.query.reactions === 'buy', reactAll: req.query.reactions === 'make', makeAll: req.query.parts === 'make', usable: holdings.blueprints, everything: blueprints });
+    const planned = planQueue(data, calculatorIn, queue, { stock, places, buyReactions: req.query.reactions === 'buy', optimal: req.query.optimal === '1', usable: holdings.blueprints, everything: blueprints });
     const sales = !queue.length ? null : station === JITA ? await salesFor(asked, 30) : hubSales(asked, station, prices, hubPeriodsFor(req, station).period);
     const jobs = planned.map(({ result, ...job }) => {
       const buildCost = job.total === null ? null : job.total / result.units;
