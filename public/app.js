@@ -1619,7 +1619,7 @@ function queuePanel(job, change, places, place, atJita) {
       open.length > 0 && h('p', { class: ready === open.length ? 'good' : 'caution-text' }, open.length === 1 ? (ready ? 'All its materials are there' : 'Some of its materials aren’t there') : `${ready} of ${open.length} have all their materials there`), h('div', { class: 'scroll' }, h('table', {},
       headRow(reaction ? 'Reaction' : 'Component', 'Runs', 'Makes', 'Needed', 'Left over', 'Materials'),
       h('tbody', {}, makes.map((m) => h('tr', { class: has(m.step) && 'done' },
-        h('td', {}, h('div', { class: 'with-tick' }, tick(m.step, m.name), itemCell(m, [facts(m), !m.blueprint && h('div', { class: 'caution-text' }, !has(m.step) && [cautionSign(), ' '], noPrint(m.blueprintSource)), m.printThere && h('div', { class: 'good' }, 'Blueprint is there'), m.printAt && h('div', { class: 'caution-text' }, `Blueprint is at ${places[m.printAt] ?? 'an unknown place'}`)], { print: !m.blueprint && m.blueprintId }))),
+        h('td', {}, h('div', { class: 'with-tick' }, tick(m.step, m.name), itemCell(m, [facts(m), !m.blueprint && h('div', { class: 'caution-text' }, !has(m.step) && [cautionSign(), ' '], noPrint(m.blueprintSource)), m.blueprint && h('div', { class: m.printMoves ? 'caution-text' : 'good' }, m.printThere ? 'Blueprint is there' : `Blueprint is at ${places[m.printAt] ?? 'an unknown place'}`)], { print: !m.blueprint && m.blueprintId }))),
         h('td', {}, whole.format(m.runs)), h('td', {}, whole.format(m.units)), h('td', {}, whole.format(m.needed)), h('td', { class: 'quiet' }, whole.format(m.spare)), h('td', {}, materialsThere(m, job))))))));
   });
   if ((groups.at(-1)?.[0].phase ?? 0) < 2) transport('build');
@@ -1660,7 +1660,7 @@ function queuePanel(job, change, places, place, atJita) {
   const lacks = !job.finished && job.lacking.some((l) => !has(l.step));
   const panel = h('section', { class: 'panel queued', 'aria-label': job.name },
     wishable(h('div', { class: 'heading' }, folder, icon(job.typeId),
-      h('div', {}, h('h2', {}, h('a', { href: `#item/${job.typeId}`, target: '_blank' }, job.name)), h('p', { class: job.printThere && !job.finished ? 'good small' : 'quiet small' }, print, job.printThere && !job.finished && ` · Blueprint is at ${at}`)),
+      h('div', {}, h('h2', {}, h('a', { href: `#item/${job.typeId}`, target: '_blank' }, job.name)), h('p', { class: job.printThere && !job.finished ? 'good small' : 'quiet small' }, print, job.printThere && !job.finished && ` · Blueprint is at ${places[job.printPlace] ?? 'an unknown place'}`)),
       h('div', { class: 'job-line' }, lacks && h('span', { class: 'sign', role: 'img', 'aria-label': 'Blueprints missing', title: 'You don’t have every blueprint this job needs' }),
         h('span', {}, plural(b.runs, 'run')), h('span', {}, money(job.profit === null ? null : job.profit * job.units), ' profit'), h('strong', { class: job.finished && 'good' }, done)),
       h('div', { class: 'in-game' }, h('label', { class: 'check' }, 'Runs', runs),

@@ -173,7 +173,7 @@ test('a job only counts what is at the place it is built', () => {
   // Each place is used up on its own
   assert.deepEqual(at('Here Station', 'There Station', 'There Station').map((r) => r.slice(0, 2)), [[1000, 5000], [6000, 0], [0, 6000]]);
   const wolf = print(WOLF_BP, 1, 2), plate = print(PLATE_BP, -1, 10);
-  const made = (location) => plan([job(wolf, { location })], [wolf, plate])[0].makes.find((m) => m.typeId === PLATE).printAt;
+  const made = (location) => { const m = plan([job(wolf, { location })], [wolf, plate])[0].makes.find((x) => x.typeId === PLATE); return m.printMoves ? m.printAt : null; }; // where it has to be moved from
   assert.deepEqual([made('Here Station'), made('There Station'), made(null)], [null, HERE, null]);
 });
 
@@ -357,6 +357,12 @@ test('reactions are run at a place of their own, and what they make is moved', (
   assert.deepEqual(plain.moves.map((m) => [m.step, m.materials.map((x) => [x.typeId, x.quantity])]), [['move/build', [[COMPOSITE, needed]]]]);
   assert.equal(plain.facilities.reaction.system, 'Tama');
   assert.deepEqual([plain.makes[0].printThere, plain.makes[0].printAt, plain.makes[1].printThere, plain.printThere], [false, HERE, true, true]);
+  // Without a place to compare with, a blueprint only has to be somewhere
+  const prints = (more) => jobsOf(more)[0].makes.map((m) => [m.printThere, m.printAt, m.printMoves]);
+  assert.deepEqual(prints({}), [[false, HERE, true], [true, null, false]]);
+  assert.deepEqual(prints({ location: null }), [[false, HERE, true], [false, HERE, false]]);
+  assert.deepEqual(prints({ react_location: null }), [[false, HERE, false], [true, null, false]]); // Jita can't have reactions
+  assert.deepEqual(prints({ react_location: null, location: 'Tama - Refinery' }), [[false, HERE, true], [false, HERE, true]]);
   // Nothing to move without a second place
   for (const more of [{ react_location: null }, { react_location: 'jita station ' }, { location: null }]) assert.deepEqual(jobsOf(more)[0].moves, []);
   assert.deepEqual([jobsOf({ react_location: null })[0].reactsAt, jobsOf({ react_location: null, location: 'Tama - Refinery' })[0].reactsAt], [null, 'Tama - Refinery']);

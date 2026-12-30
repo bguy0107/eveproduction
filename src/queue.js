@@ -209,9 +209,10 @@ const MAX_ROUNDS = 50;
  * last one counts as a cost, because it isn't sure to be used or sold. Parts whose blueprint someone doesn't have are bought,
  * unless they choose otherwise.
  *
- * @param job    { print: { me, te } or null when they still have to get it, blueprintId, runs, choices, shipping, at, reactAt }. at is the place
+ * @param job    { print: { me, te } or null when they still have to get it, blueprintId, runs, choices, shipping, at, reactAt, reactPlace }. at is the place
  *               that has to have the materials, or undefined for anywhere. reactAt is where the reactions that make parts are run, when
  *               that is another place. What they take has to be there, and what goes between the two places is listed in moves.
+ *               reactPlace: where they are run in any case, or undefined while that isn't known.
  * @param stock  from createStock(). What the job uses is taken out, so the next one can't count it again.
  * @param prints from usablePrints(). The runs of copies are taken out too.
  * @param buyReactions buys every part that comes from a reaction, whatever it costs or was chosen for it
@@ -464,11 +465,11 @@ function planJob(data, calculator, job, stock, prints, { buyReactions, optimal }
     const side = sideOf(made.recipe.kind);
     for (const m of made.result.materials) want(m.typeId, m.quantity, side);
     const units = made.runs * made.recipe.productQuantity;
+    const madeAt = made.recipe.kind === 'reaction' ? job.reactPlace : at, printThere = Boolean(made.print) && madeAt !== undefined && own.places.has(madeAt);
     makes.push({ step: `make/${typeId}`, typeId, name: name(typeId), kind: made.recipe.kind, runs: made.runs, units, needed: rest, held, elsewhere, spare: units - rest,
       me: made.result.me, fee: made.result.jobFee, seconds: time(made.recipe, made.runs, made.print?.te), blueprint: Boolean(made.print), blueprintSource: made.result.blueprint.source, blueprintId: made.recipe.blueprintId,
-      // Whether its blueprint is where this is made, and where it is when it isn't
-      printThere: Boolean(made.print) && sides[side] !== undefined && own.places.has(sides[side]),
-      printAt: made.print && sides[side] !== undefined && !own.places.has(sides[side]) ? [...own.places][0] ?? null : null,
+      // Whether its blueprint is where this is made, or else where it is. printMoves: it has to be moved, because where this is made is known.
+      printThere, printAt: made.print && !printThere ? [...own.places].find((p) => p !== null) ?? null : null, printMoves: Boolean(made.print) && !printThere && madeAt !== undefined,
       blueprintName: name(made.recipe.blueprintId), materials: made.result.materials.map((m) => ({ typeId: m.typeId, name: name(m.typeId), quantity: m.quantity })) });
   }
 
@@ -602,11 +603,14 @@ export function planQueue(data, calculatorIn, queue, { stock, places, everything
     const canReact = !(reactSystem?.security >= HIGH_SECURITY);
     const calculator = calculatorFor(system, canReact ? reactSystem : undefined);
     const known = (id) => id > 0 ? id : null;
+    // Without a place for them, reactions are run where the job is built, if they can be.
+    const reactsKnown = reactsAt !== null && (canReact || reactLocation !== null);
+    job.reactPlace = reactsKnown ? job.reactAt ?? placeId(reactsAt, NOWHERE) : undefined;
     // A finished job takes nothing away from the others.
     const plan = planJob(data, calculator, job, finished ? createStock() : stock, finished ? structuredClone(prints) : prints, { buyReactions, optimal });
-    return { id: j.id, printThere: Boolean(live) && job.at !== undefined && live.location === job.at, blueprintId: j.blueprint_id, finished, done: j.done, copyRuns: j.copy_runs, mostRuns: j.copy_runs ?? MAX_RUNS, print, location: j.location, builtAt: known(job.at),
+    return { id: j.id, printThere: Boolean(live) && (job.at === undefined || live.location === job.at), printPlace: live?.location ?? null, blueprintId: j.blueprint_id, finished, done: j.done, copyRuns: j.copy_runs, mostRuns: j.copy_runs ?? MAX_RUNS, print, location: j.location, builtAt: known(job.at),
       // Where the reactions for its parts are run. reactsAt is null while that isn't known.
-      reactLocation, reactsAt: canReact || reactLocation !== null ? reactsAt : null, reactAt: reactsAt === null ? null : known(placeId(reactsAt, NOWHERE)), canReact, reactSystemKnown: Boolean(reactSystem) && canReact, apart, placeKnown: job.at !== NOWHERE,
+      reactLocation, reactsAt: reactsKnown ? reactsAt : null, reactAt: reactsAt === null ? null : known(placeId(reactsAt, NOWHERE)), canReact, reactSystemKnown: Boolean(reactSystem) && canReact, apart, placeKnown: job.at !== NOWHERE,
       facilities: calculator.facilities, systemKnown: Boolean(system), noReactions: isReaction && Boolean(system) && !canReact,
       printAt: live && job.at !== undefined && live.location !== job.at ? live.location : null, gone: j.item_id !== null && !live, ...plan };
   };
