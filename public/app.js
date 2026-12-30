@@ -1753,12 +1753,12 @@ const unfoldedContracts = new Set();
 /** The row below an unfolded contract, with everything in it. */
 function contentsRow(c, columns) {
   const box = h('div', { class: 'contents', id: `contents-${c.id}` }, h('p', { class: 'quiet' }, 'Loading…'));
-  pageData(`/contracts/${c.id}`).then((full) => {
+  latePart(`/contracts/${c.id}`, (full) => {
     const given = full.items.filter((i) => i.included), wanted = full.items.filter((i) => !i.included);
     fill(box, given.length > 0 && contractItems(given, full.given),
       wanted.length > 0 && [h('h3', {}, given.length ? 'The issuer wants in return' : 'The issuer wants'), contractItems(wanted, full.wanted)],
       !full.items.length && h('p', { class: 'quiet' }, `${NO_ITEMS[full.itemsState]}.`));
-  }).catch((err) => { if (!(err instanceof LeftPage)) fill(box, h('p', { class: 'bad' }, err.message)); });
+  }).catch((err) => { if (me && !(err instanceof LeftPage)) fill(box, h('p', { class: 'bad' }, err.message)); });
   return h('tr', { class: 'under' }, h('td', { colSpan: columns }, box));
 }
 
