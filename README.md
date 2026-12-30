@@ -358,6 +358,7 @@ The list is read every 15 minutes, and at once when you press "Check for updates
 only while they are in progress, so the app shows the same. Other people's public contracts aren't included. The same people
 can see corporation contracts who can see its assets.
 
+- **What's inside** shows right in the list when you press the arrow next to a contract. The contract's own page has it too.
 - **Contents** take one request per contract, and EVE limits those to about 300 in 15 minutes for each character. The app stays
   under that, so with several hundred contracts the oldest ones say "Contents still loading" for a while the first time.
   Contents never change, so they are read once.

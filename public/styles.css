@@ -126,6 +126,16 @@ tbody tr:hover td { background: color-mix(in srgb, var(--accent) 6%, transparent
 .job-status { font-weight: 600; }
 .job-status.ready { color: var(--accent); }
 .job-status.paused { color: var(--warn); }
+/* A little tighter, so every column fits next to the menu */
+.contract-list > table > :is(thead, tbody) > tr > :is(th, td) { padding-inline: .55rem; }
+.unfold { flex: none; width: 1.75rem; margin: 0 -.35rem; padding: .2rem 0; border: 0; background: none; color: var(--quiet); text-align: center; }
+button.unfold:hover { color: var(--text); }
+button.unfold::before { content: "▸"; }
+button.unfold[aria-expanded=true]::before { content: "▾"; }
+.contract-list > table > tbody > tr.under > td, tbody tr.under:hover > td { padding: 0 .8rem 1rem 3rem; border-top: 0; background: none; }
+.contents { max-width: 52rem; }
+.contents h3 { margin: 1rem 0 .5rem; font-size: 1rem; }
+.contents .total { margin-bottom: 0; }
 .contract-state { font-weight: 600; }
 .contract-state.open, .contract-state.progress { color: var(--accent); }
 .contract-state.ended { color: var(--warn); }

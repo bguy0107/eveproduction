@@ -647,8 +647,9 @@ function showSales(typeId, name, sold, span, station) {
 const marketButton = (typeId, name, label, props) => h('button', { type: 'button', title: 'Opens the market window for this item in your running game',
   onclick: (e) => openMarket(e.currentTarget, typeId, name), ...props }, label);
 
-/** A sortable, filterable table. columns: { key, label, cell(row), value(row) }, without value when it can't be sorted. rising: starts with the lowest value */
-function table(columns, rows, sort, emptyText) {
+/** A sortable, filterable table. columns: { key, label, cell(row), value(row) }, without value when it can't be sorted. rising: starts with the lowest value.
+ * under(row): a table row to show right below that one, if any */
+function table(columns, rows, sort, emptyText, under = () => null) {
   sort.limit ??= PAGE_SIZE; // kept with the sort order, so coming back to a long table finds the same rows
   let current = rows;
   const box = h('div', { class: 'scroll' });
@@ -673,7 +674,7 @@ function table(columns, rows, sort, emptyText) {
             draw();
           } }, c.label, active ? (sort.down ? ' ↓' : ' ↑') : ''));
       }))),
-      h('tbody', {}, sorted.slice(0, sort.limit).map((row) => h('tr', {}, columns.map((c) => h('td', { class: c.text && 'text' }, c.cell(row))))))),
+      h('tbody', {}, sorted.slice(0, sort.limit).map((row) => [h('tr', {}, columns.map((c) => h('td', { class: c.text && 'text' }, c.cell(row)))), under(row)]))),
     sorted.length > sort.limit && h('div', { class: 'more' },
       h('button', { onclick: () => { sort.limit += PAGE_SIZE; draw(); } }, `Show more (${sorted.length - sort.limit} left)`)));
   };
@@ -1734,10 +1735,42 @@ const itemPicture = (i) => icon(i.typeId, !i.blueprint ? 'icon' : i.copy ? 'bpc'
 const contractName = (c) => c.name || c.title || CONTRACT_TYPES[c.type];
 const NO_ITEMS = { pending: 'Contents still loading', hidden: 'EVE doesn’t say what is in it', known: 'No items' };
 
+/** A contract's items, with what they are worth together. */
+const contractItems = (items, { worth, unpriced }) => [
+  pricedItems(items),
+  h('p', { class: 'total' }, 'Worth ', h('strong', {}, worth === null ? 'an unknown amount' : `${isk(worth)} ISK`), ' in Jita',
+    worth !== null && unpriced > 0 && `, leaving out ${unpriced} item${unpriced > 1 ? 's' : ''} without a Jita price`)];
+
+// The contracts that are unfolded in the list, so they still are after sorting, filtering or coming back
+const unfoldedContracts = new Set();
+
+/** The row below an unfolded contract, with everything in it. */
+function contentsRow(c, columns) {
+  const box = h('div', { class: 'contents', id: `contents-${c.id}` }, h('p', { class: 'quiet' }, 'Loading…'));
+  pageData(`/contracts/${c.id}`).then((full) => {
+    const given = full.items.filter((i) => i.included), wanted = full.items.filter((i) => !i.included);
+    fill(box, given.length > 0 && contractItems(given, full.given),
+      wanted.length > 0 && [h('h3', {}, given.length ? 'The issuer wants in return' : 'The issuer wants'), contractItems(wanted, full.wanted)],
+      !full.items.length && h('p', { class: 'quiet' }, `${NO_ITEMS[full.itemsState]}.`));
+  }).catch((err) => { if (!(err instanceof LeftPage)) fill(box, h('p', { class: 'bad' }, err.message)); });
+  return h('tr', { class: 'under' }, h('td', { colSpan: columns }, box));
+}
+
 async function showContracts() {
   const { rows, problems } = await pageData(`/contracts?owner=${owner}`);
-  // With more kinds of item in it, the contract's own page has them to right-click.
-  const nameCell = (c) => wishable(h('div', { class: 'item' }, c.first ? itemPicture(c.first) : h('img', { alt: '', style: 'visibility: hidden' }),
+  // With more kinds of item in it, unfolding it shows them to right-click.
+  const unfoldButton = (c) => {
+    if (!c.first) return h('span', { class: 'unfold' });
+    const button = h('button', { type: 'button', class: 'unfold', 'aria-expanded': String(unfoldedContracts.has(c.id)), 'aria-controls': `contents-${c.id}`,
+      'aria-label': `What’s in ${contractName(c)}`, title: 'Show what’s inside', onclick: () => {
+        const row = button.closest('tr'), open = !unfoldedContracts.has(c.id);
+        unfoldedContracts[open ? 'add' : 'delete'](c.id);
+        if (open) row.after(contentsRow(c, columns.length)); else row.nextElementSibling.remove();
+        button.setAttribute('aria-expanded', String(open));
+      } });
+    return button;
+  };
+  const nameCell = (c) => wishable(h('div', { class: 'item' }, unfoldButton(c), c.first ? itemPicture(c.first) : h('img', { alt: '', style: 'visibility: hidden' }),
     h('div', {}, h('a', { href: `#contract/${c.id}`, target: '_blank' }, contractName(c), c.first?.copy && ' (copy)'),
       h('small', {}, !c.first ? NO_ITEMS[c.itemsState] : [c.onlyWants && 'Wanted: ', c.first.quantity > 1 && `${whole.format(c.first.quantity)} units`,
         c.first.quantity > 1 && c.kinds > 1 && ', ', c.kinds > 1 && `and ${c.kinds - 1} more kind${c.kinds > 2 ? 's' : ''}`]),
@@ -1767,7 +1800,9 @@ async function showContracts() {
   const text = (c) => [c.itemNames, c.title, c.issuer, c.issuerCorporation, c.assignee, c.acceptor, c.from, c.to].join(' ').toLowerCase();
   const matches = () => rows.filter((c) => (!contractFilter.type || c.type === contractFilter.type) &&
     (!contractFilter.state || contractState(c) === contractFilter.state) && text(c).includes(contractFilter.text.toLowerCase()));
-  const grid = table(columns, matches(), contractSort, rows.length ? 'Nothing matches these filters.' : 'No contracts in the last 30 days.');
+  const grid = table(columns, matches(), contractSort, rows.length ? 'Nothing matches these filters.' : 'No contracts in the last 30 days.',
+    (c) => c.first && unfoldedContracts.has(c.id) ? contentsRow(c, columns.length) : null);
+  grid.box.classList.add('contract-list');
   const total = h('p', { class: 'total', role: 'status' });
   const drawTotal = () => {
     const counts = Map.groupBy(matches(), (c) => contractState(c));
@@ -1780,7 +1815,7 @@ async function showContracts() {
 
   fill(main,
     h('h1', {}, 'Contracts'),
-    h('p', { class: 'quiet' }, 'Contracts you or your corporation issued, accepted or were offered. EVE lists those from the last 30 days, and older ones still in progress.'),
+    h('p', { class: 'quiet' }, 'Contracts you or your corporation issued, accepted or were offered. EVE lists those from the last 30 days, and older ones still in progress. Press the arrow next to a contract to see what’s inside.'),
     problems && readProblems(problems, 'contracts'),
     h('div', { class: 'filters' },
       h('input', { type: 'search', placeholder: 'Search items, people, titles or locations', 'aria-label': 'Search items, people, titles or locations', value: contractFilter.text,
@@ -1968,10 +2003,6 @@ async function showContract(id) {
   const title = c.title ?? (given[0] ?? wanted[0])?.name ?? CONTRACT_TYPES[c.type];
   setTitle(title);
   const money = (n) => `${isk(n)} ISK`;
-  const list = (items, { worth, unpriced }) => [
-    pricedItems(items),
-    h('p', { class: 'total' }, 'Worth ', h('strong', {}, worth === null ? 'an unknown amount' : money(worth)), ' in Jita',
-      worth !== null && unpriced > 0 && `, leaving out ${unpriced} item${unpriced > 1 ? 's' : ''} without a Jita price`)];
   const facts = [
     ['Status', stateLabel(state)],
     ['Type', CONTRACT_TYPES[c.type]],
@@ -1991,8 +2022,8 @@ async function showContract(id) {
     c.acceptedAt && ['Accepted', time(c.acceptedAt)], c.dueAt && ['Due', time(c.dueAt)], c.completedAt && ['Completed', time(c.completedAt)],
   ].filter(Boolean);
   fill(main, backLink(), h('h1', {}, title), sumList(facts),
-    h('h2', {}, 'In the contract'), given.length ? list(given, c.given) : h('p', { class: 'quiet' }, c.itemsState === 'known' && wanted.length ? 'The issuer only asks for items.' : `${NO_ITEMS[c.itemsState]}.`),
-    wanted.length > 0 && [h('h2', {}, 'The issuer wants in return'), list(wanted, c.wanted)],
+    h('h2', {}, 'In the contract'), given.length ? contractItems(given, c.given) : h('p', { class: 'quiet' }, c.itemsState === 'known' && wanted.length ? 'The issuer only asks for items.' : `${NO_ITEMS[c.itemsState]}.`),
+    wanted.length > 0 && [h('h2', {}, 'The issuer wants in return'), contractItems(wanted, c.wanted)],
     c.type === 'auction' && [h('h2', {}, 'Bids'), c.bids.length ? h('div', { class: 'scroll' }, h('table', {},
       h('thead', {}, h('tr', {}, ['Bidder', 'Bid', 'Placed'].map((t) => h('th', { scope: 'col' }, t)))),
       h('tbody', {}, c.bids.map((b) => h('tr', {}, h('td', {}, b.bidder ?? 'Unknown name'), h('td', {}, isk(b.amount)), h('td', {}, time(b.at)))))))
