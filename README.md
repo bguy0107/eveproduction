@@ -38,7 +38,7 @@ each item costs to build, and compares that with current Jita 4-4 prices.
   [PushX](https://www.pushx.net): volume, collateral (what the items sell for in Jita, from [Janice](https://janice.e-351.com)), reward and
   days, for their normal and rush service. **It only works with a Janice API key**, which you get on [Janice's Discord](https://discord.gg/7McHR3r).
   See [how to add it](#turn-on-the-shipping-calculator).
-- **Planetary Industry**: how many planets of each of your characters need attention, because an extractor stopped. Open a character to see its colonies and how
+- **Planetary Industry**: how many planets of each of your characters need attention, because an extractor stopped, and when the next one stops. Open a character to see its colonies and how
   long each extractor keeps running. The menu shows how many characters have a planet that needs attention.
 - **Settings**: each person picks their own price basis, default stations to sell at and buy materials at, build system, structure, rigs, taxes and the hangar to sell from.
   Sales tax and broker fee come from the skills and standings of the character they trade with, unless they fill those in.

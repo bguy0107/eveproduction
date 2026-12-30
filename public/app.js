@@ -1290,11 +1290,21 @@ async function showPlanets() {
   const unread = new Set(problems && [...problems.logins.map((l) => l.name), ...problems.reading, ...problems.errors.map((e) => e.name)]);
   const people = me.characters.map((c) => {
     const colonies = rows.filter((r) => r.owner === `char:${c.id}`);
-    const status = h('span');
+    const status = h('span'), stops = h('span');
+    const extractors = colonies.flatMap((r) => r.extractors);
     const grid = colonies.length > 0 && table(columns, colonies, colonySort, '');
     const count = () => colonies.filter(needsAttention).length;
     let shown;
+    /** When the next extractor stops that still runs */
+    const drawStops = () => {
+      const running = extractors.filter((x) => !stopped(x)).map((x) => x.endsAt);
+      const next = Math.min(...running);
+      const text = !extractors.length ? '' : !running.length ? ' · all extractors stopped'
+        : ` · next extractor stops in ${jobTimeLeft(next - now())}, at ${time(next)}`;
+      if (stops.textContent !== text) stops.textContent = text;
+    };
     const draw = () => {
+      drawStops();
       const n = count();
       if (n === shown) return;
       if (shown !== undefined) grid.filter(colonies);
@@ -1302,13 +1312,13 @@ async function showPlanets() {
       fill(status, !colonies.length ? h('span', { class: 'quiet' }, 'No colonies') : n ? h('span', { class: 'with-sign caution-text' }, cautionSign(), `${plural(n, 'planet')} need${n === 1 ? 's' : ''} attention`) : h('span', { class: 'quiet' }, 'Nothing needs attention'));
     };
     draw();
-    return { c, colonies, grid, status, count, draw };
+    return { c, colonies, grid, status, stops, count, draw };
   }).filter((p) => p.colonies.length || !unread.has(p.c.name)).sort((a, b) => b.count() - a.count() || b.colonies.length - a.colonies.length || a.c.name.localeCompare(b.c.name));
-  const line = ({ c, colonies }) => h('span', {}, h('strong', {}, c.name), colonies.length > 0 && h('small', {}, plural(colonies.length, 'planet')));
+  const line = ({ c, colonies, stops }) => h('span', {}, h('strong', {}, c.name), colonies.length > 0 && h('small', {}, plural(colonies.length, 'planet'), stops));
 
   fill(main,
     h('h1', {}, 'Planetary Industry'),
-    h('p', { class: 'quiet' }, 'How many planets of each character have an extractor that stopped. Open a character to see its planets.'),
+    h('p', { class: 'quiet' }, 'How many planets of each character have an extractor that stopped, and when the next one stops. Open a character to see its planets.'),
     problems && readProblems(problems, 'colonies'),
     h('div', { class: 'breakdown structures' }, people.map((p) => fold(`planets/${p.c.id}`, line(p), p.status, p.grid ? p.grid.box : h('div', { class: 'empty' }, 'No planetary colonies.')))),
     h('p', { class: 'quiet small' }, 'EVE only updates a colony when you open it in the game. The time an extractor stops is set when you start it, so that stays right until you change it. The app can’t tell whether factories have run out of materials or storage is full.'));
