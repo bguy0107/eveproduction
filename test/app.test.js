@@ -1539,7 +1539,7 @@ test('Ready To Sell lists the structures with items in the chosen corporation ha
     ]));
   };
   const { db, browser } = await startApp(t, {}, eve);
-  db.prepare("INSERT INTO types VALUES (?, 'Can', 'Audit Log Secure Container', 2, 1, 1000)").run(CAN);
+  db.prepare("INSERT INTO types VALUES (?, 'Can', 'Audit Log Secure Container', 2, 1, 1000, 1)").run(CAN);
   const director = browser(), member = browser();
   await director.signIn('1-corp');
   await member.signIn('2-basic');
@@ -1932,4 +1932,28 @@ test('everyone has a Wish List of their own, for items and blueprints', async (t
   assert.equal((await list(director)).length, 2);
   assert.equal((await send(director, 'DELETE', '/wishlist'))[0], 200);
   assert.deepEqual([await list(director), (await director.get('/me')).wishes], [[], 0]);
+});
+
+test('Market Research finds everything in the game by name, best match first', async (t) => {
+  const { data, browser } = await startApp(t);
+  const pilot = browser();
+  assert.equal((await pilot.send('/api/search?q=wolf')).status, 401);
+  await pilot.signIn('1-basic');
+  const add = (id, name, more) => data.types.set(id, { id, name, group: 'Things', categoryId: 6, marketGroupId: 1, volume: 1, published: true, ...more });
+  add(1, 'Dire Wolf'); add(2, 'Wolf Festive SKIN', { categoryId: 91 }); add(3, 'Wolf Test Hull', { published: false }); add(4, 'Wolfsbane');
+  add(5, "Guristas 'Wolf' Relic", { marketGroupId: null }); add(6, 'Wolf Station', { categoryId: 3 }); add(7, 'Werewolf');
+  const find = async (q) => (await pilot.get(`/search?q=${encodeURIComponent(q)}`)).rows;
+  assert.deepEqual((await find(' WOLF ')).map((r) => r.name),
+    ['Wolf', 'Wolfsbane', 'Wolf Blueprint', 'Wolf Festive SKIN', 'Dire Wolf', 'Werewolf', "Guristas 'Wolf' Relic"]);
+  // Words count in any order, with any apostrophe
+  assert.deepEqual((await find('relic ’wolf’')).map((r) => r.typeId), [5]);
+  const [wolf, , blueprint] = await find('wolf');
+  assert.deepEqual([wolf.sell, wolf.buy, wolf.pageId], [34_000_000, 31_000_000, 11371]);
+  assert.deepEqual([blueprint.typeId, blueprint.pageId, blueprint.product], [11372, 11371, 'Wolf']);
+  assert.deepEqual([await find('w'), await find(''), await find('no such thing')], [[], [], []]);
+  for (const { pageId } of await find('wolf')) assert.equal((await pilot.send(`/api/items/${pageId}`)).status, 200);
+
+  for (let i = 0; i < 60; i++) add(100 + i, `Widget ${i}`);
+  const { rows, total } = await pilot.get('/search?q=widget');
+  assert.deepEqual([rows.length, total, rows[2].name], [50, 60, 'Widget 2']);
 });

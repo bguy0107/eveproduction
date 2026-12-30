@@ -6,7 +6,7 @@ import { jumpsFrom } from './jumps.js';
 
 const LATEST_URL = 'https://sde.evetech.net/tranquility/latest/';
 // Raise this when more of the items is kept, so databases that lack it download them again.
-const FORMAT = 2;
+const FORMAT = 4; // some databases already say 3
 // Each part is downloaded and stored on its own. The map is small, so it doesn't have to wait for the items.
 const PARTS = [
   { tables: ['mapSolarSystems', 'mapStargates'], store: (db, [systems, stargates]) => storeMap(db, { systems, stargates }) },
@@ -79,11 +79,11 @@ function storeItems(db, { types, groups, blueprints }) {
   const groupById = new Map(groups.map((g) => [g.groupID, g]));
   transaction(db, () => {
     db.exec('DELETE FROM types; DELETE FROM blueprint_defs;');
-    const addType = db.prepare('INSERT INTO types VALUES (?, ?, ?, ?, ?, ?)');
+    const addType = db.prepare('INSERT INTO types (id, name, group_name, category_id, market_group_id, volume, published) VALUES (?, ?, ?, ?, ?, ?, ?)');
     for (const t of types) {
       const group = groupById.get(t.groupID);
       addType.run(t.typeID, t.name?.en ?? `Type ${t.typeID}`, group?.name?.en ?? null,
-        group?.categoryID ?? null, t.marketGroupID ?? null, t.packagedVolume ?? t.volume ?? 0);
+        group?.categoryID ?? null, t.marketGroupID ?? null, t.packagedVolume ?? t.volume ?? 0, t.published ? 1 : 0);
     }
 
     // Test and retired blueprints are left out, so they can't stand in for the real one.
@@ -112,6 +112,7 @@ export function loadStaticData(db) {
   const types = new Map(db.prepare('SELECT * FROM types').all().map((t) => [t.id, {
     id: t.id, name: t.name, group: t.group_name, categoryId: t.category_id, marketGroupId: t.market_group_id,
     volume: t.volume, // m³ when packaged. Null until static data that includes it is downloaded.
+    published: t.published !== 0, // whether it is in the game. Taken to be until static data that says so is downloaded.
   }]));
   const systems = new Map(db.prepare('SELECT * FROM systems').all().map((s) => [s.id, s]));
   const gates = new Map();

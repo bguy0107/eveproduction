@@ -5,7 +5,7 @@ const header = document.querySelector('#header');
 const menu = document.querySelector('#menu');
 
 // A list of pages is a part of the menu that folds.
-const MENU = { dashboard: 'Dashboard', assets: 'Assets', Production: { jobs: 'Jobs', blueprints: 'What To Build', queue: 'Build Queue' }, Market: { margins: 'Margin Finder', orders: 'Market Orders' }, Invention: { 'invention-jobs': 'Recommended Jobs' }, wishlist: 'Wish List', contracts: 'Contracts', shipping: 'Ready To Sell', courier: 'Shipping Calculator' };
+const MENU = { dashboard: 'Dashboard', assets: 'Assets', Production: { jobs: 'Jobs', blueprints: 'What To Build', queue: 'Build Queue' }, Market: { margins: 'Margin Finder', orders: 'Market Orders', research: 'Market Research' }, Invention: { 'invention-jobs': 'Recommended Jobs' }, wishlist: 'Wish List', contracts: 'Contracts', shipping: 'Ready To Sell', courier: 'Shipping Calculator' };
 const BANNER_PAGES = { settings: 'Settings', characters: 'Characters' };
 const PAGES = { ...Object.fromEntries(Object.entries(MENU).flatMap(([key, entry]) => typeof entry === 'string' ? [[key, entry]] : Object.entries(entry))), ...BANNER_PAGES };
 const ITEM_TAB = 'Item Details';
@@ -174,7 +174,7 @@ function route() {
   return { page: Object.hasOwn(PAGES, page) ? page : 'assets' };
 }
 
-const drawPage = ({ page, id, whose }) => ({ dashboard: showDashboard, assets: showAssets, blueprints: showBlueprints, margins: showMargins, 'invention-jobs': showInventionJobs, queue: () => showQueue(), wishlist: showWishlist, settings: showSettings, characters: showCharacters, jobs: showJobs, contracts: showContracts, orders: showOrders, shipping: showShipping, courier: showCourier, contract: () => showContract(id), item: () => showItem(id, whose) }[page]());
+const drawPage = ({ page, id, whose }) => ({ dashboard: showDashboard, assets: showAssets, blueprints: showBlueprints, margins: showMargins, research: showResearch, 'invention-jobs': showInventionJobs, queue: () => showQueue(), wishlist: showWishlist, settings: showSettings, characters: showCharacters, jobs: showJobs, contracts: showContracts, orders: showOrders, shipping: showShipping, courier: showCourier, contract: () => showContract(id), item: () => showItem(id, whose) }[page]());
 
 async function show() {
   const asked = route();
@@ -1066,6 +1066,76 @@ async function showBlueprints() {
 /** Says so while older history is still being read, because longer periods are missing until then. */
 const archiveNote = (a, what = 'Older market history') => a && a.days < a.wanted * 0.95 && h('p', { class: 'small' },
   `${what} is still loading${a.oldest ? ` and is complete back to ${a.oldest}` : ''}. Longer time frames appear in the list as their data comes in.`);
+
+// ---- Market Research ----
+
+/** What someone searches for, kept while they look at other pages. found: { text, rows, total, shortest }, the last answer */
+const research = { text: '', found: null };
+const researchList = h('div');
+const researchStatus = h('p', { class: 'quiet small', role: 'status' });
+
+const lookFor = (text) => `/search?q=${encodeURIComponent(text)}`;
+/** Whether the list shows the answer to what is in the search bar now */
+const isFound = () => research.found?.text === research.text.trim();
+
+function drawResearch() {
+  const { rows = [], total = 0, shortest } = research.found ?? {};
+  const tooShort = !research.found || research.found.text.length < shortest;
+  researchStatus.textContent = !rows.length ? '' : total > rows.length
+    ? `The best ${whole.format(rows.length)} of ${whole.format(total)} matches. Type more of the name to narrow it down.` : plural(total, 'match', 'matches');
+  if (!rows.length) return fill(researchList, h('div', { class: 'empty' }, tooShort ? 'Type at least 2 letters of a name.' : `Nothing in the game has “${research.found.text}” in its name.`));
+  fill(researchList, h('div', { class: 'scroll' }, h('table', {},
+    h('thead', {}, h('tr', {}, ['Item', 'Jita sell price', 'Jita buy price'].map((label) => h('th', { scope: 'col' }, label)))),
+    h('tbody', {}, rows.map((r) => h('tr', {},
+      h('td', {}, wishable(h('div', { class: 'item' }, itemPicture(r), h('div', {}, h('a', { href: `#item/${r.pageId}`, target: '_blank' }, r.name),
+        h('small', {}, r.blueprint ? `Opens what it makes: ${r.product}` : r.group))), r)),
+      h('td', {}, priceCell({ sell: r.sell, estimate: r.sell === null && r.average !== null, jita: r.sell ?? r.average })),
+      h('td', {}, isk(r.buy))))))));
+}
+
+let researchTimer;
+/** Searches as someone types. Only the answer to the last thing they typed is shown. */
+async function searchNow() {
+  clearTimeout(researchTimer);
+  const text = research.text.trim();
+  try {
+    const found = await api(lookFor(text));
+    if (text !== research.text.trim()) return;
+    research.found = { text, ...found };
+    drawResearch();
+  } catch (err) {
+    if (!me || text !== research.text.trim()) return;
+    researchStatus.textContent = '';
+    fill(researchList, h('div', { class: 'empty', role: 'alert' }, err.message));
+  }
+}
+
+async function showResearch() {
+  const text = research.text.trim();
+  if (text) {
+    const found = await pageData(lookFor(text));
+    if (text === research.text.trim()) research.found = { text, ...found };
+  } else research.found = null;
+  drawResearch();
+  const field = h('input', { type: 'search', placeholder: 'Search any item in the game', 'aria-label': 'Search any item in the game', autocomplete: 'off', spellcheck: false, value: research.text,
+    oninput: (e) => {
+      research.text = e.target.value;
+      clearTimeout(researchTimer);
+      researchTimer = setTimeout(searchNow, 150);
+    } });
+  const redraw = Boolean(updating);
+  fill(main,
+    h('h1', {}, 'Market Research'),
+    h('p', { class: 'quiet' }, 'Find any item in the game, whether you own it or not. Its details open in a new tab. Press Enter to open the first match.'),
+    h('form', { class: 'filters', role: 'search', onsubmit: async (e) => {
+      e.preventDefault();
+      if (!isFound()) await searchNow();
+      if (isFound()) researchList.querySelector('a')?.click();
+    } }, field),
+    researchStatus, researchList,
+    h('p', { class: 'quiet small' }, `Jita prices from ${time(me.pricesAt)}. A price with ~ is the average across EVE, for things nobody sells in Jita.`));
+  if (!redraw) field.focus({ preventScroll: true });
+}
 
 // ---- Margin Finder ----
 

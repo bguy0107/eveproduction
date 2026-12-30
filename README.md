@@ -15,7 +15,7 @@ each item costs to build, and compares that with current Jita 4-4 prices.
   to 3 years. Only time frames this server has the data for are listed, so longer ones turn up as its history grows.
 - **Build Queue**: the jobs you plan to run. Add a blueprint from an item's page, or from **Blueprints** on the Assets page, and get every step it
   takes, whether to make or buy each component and reaction, and a shopping list to paste into the game's Multibuy.
-- **Market**: a part of the menu that folds, with Margin Finder and Market Orders. While it is folded, the count of Market Orders shows next to its name.
+- **Market**: a part of the menu that folds, with Margin Finder, Market Orders and Market Research. While it is folded, the count of Market Orders shows next to its name.
 - **Margin Finder**: every item with a buy and a sell order at the trade hub you pick (Jita 4-4, Amarr, Dodixie, Rens or Hek) that sells at least once a day, highest margin first, after
   broker fees and sales tax. It starts with margins from 30% to 100%, items that sold 10 or more a day over the last 7 days,
   and a profit of at least 10 million ISK per day. You can change all of these.
@@ -23,6 +23,7 @@ each item costs to build, and compares that with current Jita 4-4 prices.
   highest buy order at its station. The page starts on Jita 4-4, and
   you can pick Amarr, Dodixie, Rens, Hek, any other station where you have orders, or all of them. The menu shows how many are undercut or outbid at any station,
   without those that have a yellow sign.
+- **Market Research**: a search bar for every item in the game, whether you own it or not. A match opens its details in a new tab. Blueprints open the page of what they make.
 - **Invention**: a part of the menu that folds, for pages about invention. **Recommended Jobs** compares building from the Tech II
   blueprints you have with inventing from your Tech I originals, most profitable job first.
 - **Wish List**: things you want to buy. Right-click an item or blueprint on any page to add it, then copy the whole list into the game's Multibuy.
@@ -544,6 +545,7 @@ With [Node.js](https://nodejs.org) 22.13 or newer you can also run it without Do
 | File | What it does |
 | --- | --- |
 | `src/costs.js` | Build cost rules |
+| `src/search.js` | Finding items by name for Market Research |
 | `src/market.js`, `src/sde.js`, `src/jumps.js` | Jita prices, cost indices, EVE's static data, and jumps from Jita |
 | `src/blueprint-sales.js` | Which blueprints are really for sale, and where |
 | `src/blueprint-copies.js` | Blueprint copies in public contracts, from EVE Ref |

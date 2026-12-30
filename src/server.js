@@ -20,6 +20,7 @@ import { characterFees } from './fees.js';
 import { createHubTrades, hubPrices, hubPricesAt, materialPricesAt } from './hubs.js';
 import { JITA, STATIONS } from './stations.js';
 import { marginRows, tradeMargin } from './margins.js';
+import { searchItems, SHORTEST_SEARCH } from './search.js';
 import { inventionJobs } from './invention.js';
 import { addToQueue, changeJob, createStock, planQueue, QueueError, queuedJobs, removeJob, shoppingList, unfinishedJobs } from './queue.js';
 import { addWish, changeWish, clearWishes, removeWish, WishError, wishes, wishRows } from './wishlist.js';
@@ -655,6 +656,16 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     return { character: character?.name ?? null, known: Boolean(levels),
       skills: skills.map(({ id, name, level: needed, perLevel }) => ({ typeId: id, name, needed, level: levels && (levels[id] ?? 0), perLevel })) };
   }
+
+  /** Items and blueprints by name, for the Market Research page. */
+  api.get('/search', async (req, res) => {
+    const { rows, total } = searchItems(staticData(), String(req.query.q ?? ''));
+    const { prices, averages } = market();
+    await sendPacked(req, res, { total, shortest: SHORTEST_SEARCH, rows: rows.map((r) => {
+      const { sell = null, buy = null } = prices.get(r.typeId) ?? {};
+      return { ...r, sell, buy, average: averages.get(r.typeId) ?? null };
+    }) });
+  });
 
   api.get('/items/:typeId', (req, res) => {
     const asked = context(req);

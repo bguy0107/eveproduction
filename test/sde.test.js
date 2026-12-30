@@ -6,7 +6,7 @@ import { loadStaticData, updateStaticData } from '../src/sde.js';
 
 test('static data stored before volumes were kept is downloaded again, once', async (t) => {
   const files = {
-    types: [{ typeID: 1, groupID: 1, name: { en: 'Ship' }, packagedVolume: 2500, volume: 27_289 }, { typeID: 2, groupID: 1, name: { en: 'Idea' } }],
+    types: [{ typeID: 1, groupID: 1, published: true, name: { en: 'Ship' }, packagedVolume: 2500, volume: 27_289 }, { typeID: 2, groupID: 1, name: { en: 'Idea' } }],
     groups: [{ groupID: 1, name: { en: 'Things' }, categoryID: 6 }],
     blueprints: [{ blueprintTypeID: 3, activities: {} }],
     mapSolarSystems: [{ solarSystemID: 4, name: { en: 'Jita' } }],
@@ -26,18 +26,19 @@ test('static data stored before volumes were kept is downloaded again, once', as
   const { types } = loadStaticData(db);
   assert.equal(types.get(1).volume, 2500);
   assert.equal(types.get(2).volume, 0);
+  assert.deepEqual([types.get(1).published, types.get(2).published], [true, false]);
   assert.equal(await updateStaticData(db, { contact: '', log: () => {} }), false);
   assert.equal(downloads, 5);
 
   // Databases from before the map had stargates only download the map, and can use it at once
-  setMeta(db, 'sde_version', 'format=2;types=v1;groups=v1;blueprints=v1;mapSolarSystems=v1');
+  setMeta(db, 'sde_version', 'format=4;types=v1;groups=v1;blueprints=v1;mapSolarSystems=v1');
   const seen = [];
   await updateStaticData(db, { contact: '', log: () => {}, onStored: () => seen.push(downloads) });
   assert.deepEqual(seen, [7]);
   assert.equal(loadStaticData(db).types.size, 2);
   assert.equal(await updateStaticData(db, { contact: '', log: () => {} }), false);
-  // A database written by the version in between has everything
-  setMeta(db, 'sde_version', `format=3;${names.map((n) => `${n}=v1`).join(';')}`);
+  // One that is up to date has everything
+  setMeta(db, 'sde_version', `format=4;${names.map((n) => `${n}=v1`).join(';')}`);
   assert.equal(await updateStaticData(db, { contact: '', log: () => {} }), false);
 });
 
