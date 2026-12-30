@@ -5,7 +5,7 @@ import { loadStaticData } from '../src/sde.js';
 import { loadMarket } from '../src/market.js';
 import { seedSampleMarket } from '../src/demo.js';
 import { createCalculator, readSettings } from '../src/costs.js';
-import { createStock, planQueue, shoppingList } from '../src/queue.js';
+import { createStock, needMore, planQueue, shoppingList } from '../src/queue.js';
 
 const db = openDb(':memory:');
 seedSampleMarket(db);
@@ -295,4 +295,20 @@ test('every material of a Tech II build is had, bought or made, in the amounts E
     for (const m of p.makes) add(had, m.typeId, m.held + m.units - m.spare);
     assert.deepEqual([...had].sort(), [...used].sort());
   }
+});
+
+test('a tick for buying only comes off when there is more to buy', () => {
+  const wolf = print(WOLF_BP, -1, 2), rifter = print(RIFTER_BP), bought = { done: ['buy'] };
+  const base = job(wolf, { runs: 2, ...bought }), other = job(rifter, bought);
+  const more = (change, stock = new Map(), from = [base, other]) => needMore(plan(from, [wolf, rifter], { stock }), plan(from.map((j) => j === base ? { ...j, ...change } : j), [wolf, rifter], { stock })).map((j) => j.id);
+  assert.deepEqual(more({}), []);
+  assert.deepEqual(more({ runs: 3 }), [base.id]);
+  assert.deepEqual(more({ runs: 1 }), []);
+  assert.deepEqual(more({ choices: { [PLATE]: 'build' } }), [base.id]);
+  assert.deepEqual(more({ runs: 3, done: [] }), []); // wasn't ticked
+  assert.deepEqual(more({ runs: 3, done: ['buy', 'build'] }), []); // finished
+  // Enough is there already
+  const plenty = new Map([[PLATE, 1e6], [RIFTER, 1e3], ...[34, PYERITE, MEXALLON, 37, 38, 39, 40, COMPOSITE].map((id) => [id, 1e9])]);
+  assert.deepEqual(more({ runs: 3 }, plenty), []);
+  assert.deepEqual(more({ location: 'Far Station' }, plenty), [base.id]);
 });

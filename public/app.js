@@ -1613,17 +1613,21 @@ function queuePanel(job, change, places, place, atJita) {
 }
 
 async function showQueue(place) {
-  const data = await forThisPage(api(`/queue?owner=${owner}&${placesAsked()}&stock=${queueView.stock ? 1 : 0}${queueView.buyReactions ? '&reactions=buy' : ''}${queueView.optimal ? '&optimal=1' : ''}`));
+  // The same for changes, so the server compares the plan someone is looking at
+  const view = `owner=${owner}&${placesAsked()}&stock=${queueView.stock ? 1 : 0}${queueView.buyReactions ? '&reactions=buy' : ''}${queueView.optimal ? '&optimal=1' : ''}`;
+  const data = await forThisPage(api(`/queue?${view}`));
   const { jobs, shopping, facilities, places: built } = data, atJita = new Set(data.borrowed);
   const { station, from, place: market, unread } = pickedPlaces();
   /** Saves a change and draws the page again where it was. what: null removes the job */
   const change = async (id, what) => {
+    let unticked = [];
     try {
-      await api(`/queue/${id}`, what ? { method: 'PUT', body: JSON.stringify(what) } : { method: 'DELETE' });
+      ({ unticked = [] } = await api(`/queue/${id}${what ? `?${view}` : ''}`, what ? { method: 'PUT', body: JSON.stringify(what) } : { method: 'DELETE' }));
       kept.clear();
       notice.hidePopover(); // what it said about the last try
     } catch (err) { if (me) notify(err.message); }
     try { await showQueue(true); } catch (err) { if (me && !(err instanceof LeftPage)) notify(err.message); }
+    if (me && unticked.length) notify(`There is more to buy for ${unticked.join(' and ')} now, so “Buy what you’re missing” isn’t ticked any more.`);
     refreshMenu();
   };
   foldJobs([...foldedJobs].filter((id) => !jobs.some((j) => j.id === id)), false); // jobs that are gone

@@ -572,6 +572,21 @@ export function planQueue(data, calculatorIn, queue, { stock, places, everything
   return known.map((j) => plans.get(j));
 }
 
+/**
+ * The jobs whose materials were ticked as bought and that have more to buy of something than before a change.
+ * @param before, after the plans from planQueue(), with the same things in the hangars
+ */
+export function needMore(before, after) {
+  const toBuy = (job) => {
+    const units = new Map();
+    for (const b of job.buying) units.set(b.typeId, (units.get(b.typeId) ?? 0) + b.buy);
+    return units;
+  };
+  const earlier = new Map(before.map((j) => [j.id, toBuy(j)]));
+  return after.filter((j) => !j.finished && j.done.includes('buy') && earlier.has(j.id)
+    && [...toBuy(j)].some(([typeId, units]) => units > (earlier.get(j.id).get(typeId) ?? 0)));
+}
+
 /** Everything the unfinished jobs still have to buy, added up. */
 export function shoppingList(jobs) {
   const items = new Map();

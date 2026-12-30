@@ -23,7 +23,7 @@ import { JITA, STATIONS } from './stations.js';
 import { marginRows, tradeMargin } from './margins.js';
 import { ownedUnits, searchItems, SHORTEST_SEARCH } from './search.js';
 import { inventionJobs } from './invention.js';
-import { addToQueue, changeJob, createStock, planQueue, QueueError, queuedJobs, removeJob, shoppingList, unfinishedJobs } from './queue.js';
+import { addToQueue, changeJob, createStock, needMore, planQueue, QueueError, queuedJobs, removeJob, shoppingList, unfinishedJobs } from './queue.js';
 import { addWish, changeWish, clearWishes, removeWish, WishError, wishes, wishRows } from './wishlist.js';
 import { JOBS, jobRows, jobWaits } from './jobs.js';
 import { contractDetails, contractRows, CONTRACTS, openContracts } from './contracts.js';
@@ -592,13 +592,11 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     return { blueprints, places: new Map([...ids].filter((id) => id >= FIRST_STATION).map((id) => [id, placeName(data, id, nameOf.get(id)?.name)])) };
   }
 
-  api.get('/queue', async (req, res) => {
-    const asked = context(req);
+  /** Plans the queue the way someone has the page set: whose things count, where they buy, and the boxes at the top. */
+  function planFor(req, asked, { calculatorWith }) {
     const { data, holdings } = asked;
-    const { station, prices, picked, borrowed, calculatorWith } = placesFor(req, asked);
     // The plan itself decides which parts to make.
     const calculatorIn = (systems) => calculatorWith({ buildComponents: false, includeInvention: true, ...systems });
-    const calculator = calculatorIn({});
     const stock = createStock();
     if (req.query.stock !== '0') {
       for (const a of holdings.assets) stock.add(a.type_id, a.location, a.quantity);
@@ -608,7 +606,15 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     const queue = queuedJobs(db, req.user.id);
     const { places, blueprints } = buildPlaces(req, data);
     const planned = planQueue(data, calculatorIn, queue, { stock, places, buyReactions: req.query.reactions === 'buy', optimal: req.query.optimal === '1', usable: holdings.blueprints, everything: blueprints });
-    const sales = !queue.length ? null : station === JITA ? await salesFor(asked, 30) : hubSales(asked, station, prices, hubPeriodsFor(req, station).period);
+    return { planned, places, calculator: calculatorIn({}) };
+  }
+
+  api.get('/queue', async (req, res) => {
+    const asked = context(req);
+    const { data } = asked, bases = placesFor(req, asked);
+    const { station, prices, picked, borrowed } = bases;
+    const { planned, places, calculator } = planFor(req, asked, bases);
+    const sales = !planned.length ? null : station === JITA ? await salesFor(asked, 30) : hubSales(asked, station, prices, hubPeriodsFor(req, station).period);
     const jobs = planned.map(({ result, ...job }) => {
       const buildCost = job.total === null ? null : job.total / result.units;
       const { name, jita, estimate, usualPrice, profit, margin, dailyVolume } = saleFigures(data,
@@ -627,8 +633,16 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
   });
 
   api.put('/queue/:id', (req, res) => {
-    changeQueue(() => changeJob(db, req.user.id, Number(req.params.id), buildPlaces(req, staticData()).places, req.body ?? {}));
-    res.json({ ok: true });
+    const what = req.body ?? {}, { places } = buildPlaces(req, staticData());
+    const change = (id, asked) => changeQueue(() => changeJob(db, req.user.id, id, places, asked));
+    // More to buy than when someone ticked that step would stay off the shopping list, so the tick comes off.
+    const matters = ['runs', 'part', 'location'].some((key) => what[key] !== undefined) && queuedJobs(db, req.user.id).some((j) => j.done.includes('buy'));
+    const asked = matters && context(req), bases = matters && placesFor(req, asked);
+    const before = matters && planFor(req, asked, bases).planned;
+    change(Number(req.params.id), what);
+    const unticked = matters ? needMore(before, planFor(req, asked, bases).planned) : [];
+    for (const j of unticked) change(j.id, { step: 'buy', isDone: false });
+    res.json({ ok: true, unticked: unticked.map((j) => asked.data.types.get(j.build.typeId).name) });
   });
 
   api.delete('/queue/:id', (req, res) => {

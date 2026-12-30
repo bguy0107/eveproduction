@@ -327,7 +327,8 @@ Everyone has a queue of their own. A blueprint you add is a job.
 - **Collapsing:** the arrow next to a job collapses it to one line with its runs, profit and how many steps are done, and a caution sign when a blueprint is missing. **Collapse
   all** and **Expand all** do that for every job. The browser remembers it.
 - **Steps** are in the order they can be done: get the blueprint, buy what is missing, run reactions and build components, and build the item. Parts in one step can be
-  made at the same time. Ticking a step only marks it. Once the last one is ticked, the job no longer needs any materials.
+  made at the same time. Ticking a step only marks it. When you change the runs, **Build at** or what a job makes itself, and there is
+  more to buy because of it, the tick for buying comes off, so it is on the shopping list again. The boxes at the top and new prices don't take ticks off. Once the last one is ticked, the job no longer needs any materials.
 - **Make or buy:** parts are built, reacted or bought so that the whole job costs the least. Only whole runs count, so a reaction that makes 10,000 units for a job
   that needs 400 costs the whole run, but parts that need the same thing share it. You can choose otherwise for each part, which also overrides **Optimal Profit**. The app
   tries many combinations, and not every one there is, so for large builds there could be a slightly cheaper one.

@@ -1903,6 +1903,15 @@ test('blueprints go into the build queue of whoever adds them, and each copy onl
   assert.deepEqual(await buildAt('o'), [200, [`Unknown location ${STRUCTURE}`, true, 500]]);
   assert.deepEqual((await buildAt(5))[0], 400);
   assert.deepEqual((await buildAt(''))[1].slice(0, 2), [null, true]);
+  // Buying is ticked until there is more to buy, going by the page as someone has it
+  const put = (what, query = '') => send(director, 'PUT', `/queue/${job.id}${query}`, what);
+  const ticks = async () => (await director.get('/queue')).jobs[0].done;
+  const { runs } = (await director.get('/queue')).jobs[0].build;
+  await put({ step: 'buy', isDone: true });
+  assert.deepEqual((await put({ runs: runs - 1 }, '?stock=0'))[1].unticked, []);
+  assert.deepEqual(await ticks(), ['buy']);
+  assert.deepEqual((await put({ runs }, '?stock=0'))[1].unticked, [job.name]);
+  assert.deepEqual(await ticks(), []);
   const ship = async (shipping) => { const [status] = await send(director, 'PUT', `/queue/${job.id}`, { shipping }); return [status, (await director.get('/queue')).jobs[0]]; };
   const free = (await ship(''))[1];
   for (const [typed, amount] of [['25,000,000', 25e6], ['25m', 25e6], ['1.5 B', 1.5e9], ['750k ISK', 750e3], ['12', 12], [' ', 0]]) {
