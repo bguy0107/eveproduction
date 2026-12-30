@@ -60,7 +60,7 @@ These are not errors. The app shows "–" when it doesn't know something, instea
 
 | What you see | Why | When it fills in |
 | --- | --- | --- |
-| **Jita IV-4 "Sold per day (estimate)" shows "–"** | EVE doesn't publish what sells in Jita alone. The app works it out by watching the orders, so it knows nothing from before it was installed. | [After the first full EVE day the app ran](#why-the-server-has-to-keep-running), from about 11:05 EVE time the day after. Installed on Monday afternoon: the first figure is Tuesday's, and shows on Wednesday. |
+| **Jita IV-4 "Sold per day (estimate)" shows "Expected" and a date** | EVE doesn't publish what sells in Jita alone. The app works it out by watching the orders, so it knows nothing from before it was installed. | [After the first full EVE day the app ran](#why-the-server-has-to-keep-running), from about 11:05 EVE time the day after. The item's page shows the expected date. Installed on Monday afternoon: the first figure is Tuesday's, and shows on Wednesday. |
 | That estimate says "From 3 days" next to a longer period | Only that many days were watched so far. | One day is added every day. |
 | 2 and 3 year time frames are missing, or some value changes show "–" | Older history is still loading. | [About 2 hours](#the-first-load-takes-a-while) after the first start |
 | The Dashboard has no daily or weekly change for assets and market orders, and a short graph | EVE doesn't tell what those were worth earlier. | A day and a week after the first reading |
@@ -540,6 +540,8 @@ So run it on a machine that stays on, such as a VPS, rather than a computer that
 - After installing, the first estimate is therefore for the first full EVE day the app runs, or for the day you installed it if
   it started before about 03:30 EVE time. Longer periods say how many days they are based on, and get more reliable as days
   build up.
+- Until then, the item's page shows the date the next figure is expected, worked out from what this server has watched so far. A long outage
+  can move it back a day.
 
 **What a restart costs.** Nothing, if the app is back within 2 hours of its last price refresh, as with a normal update.
 It saves the Jita orders at every refresh, and compares the first ones it reads after the restart with those. Only orders

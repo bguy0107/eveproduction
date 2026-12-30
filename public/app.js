@@ -2446,11 +2446,12 @@ function historySection(typeId, units) {
       jita.loading && h('p', { class: 'small' }, 'Jita prices are still loading, newest days first.'),
       grid(['Period', 'Sell price', 'Buy price', 'Sold per day (estimate)'], jitaPeriods.map((p) => [
         [lastPeriod(p.period), onRecord(p)], isk(p.sell), isk(p.buy),
-        [estimate(p.low, p.high, perDay), p.salesDays > 0 && p.salesDays < p.period * 0.95 && h('div', { class: 'quiet small' }, `From ${p.salesDays} day${p.salesDays > 1 ? 's' : ''}`)],
+        [p.salesDays || !jita.nextSalesAt ? estimate(p.low, p.high, perDay) : h('span', { class: 'quiet' }, `Expected ${time(jita.nextSalesAt).slice(0, 10)}`), p.salesDays > 0 && p.salesDays < p.period * 0.95 && h('div', { class: 'quiet small' }, `From ${p.salesDays} day${p.salesDays > 1 ? 's' : ''}`)],
       ])),
       h('p', { class: 'quiet small' }, 'Prices are the best orders at the end of each day, and the middle one of those over a period. They aren’t sales.'),
       h('p', { class: 'quiet small' }, 'EVE doesn’t publish sales for Jita alone, so the app estimates them from how orders change. The low figure is units that certainly sold. The high one adds orders that disappeared, which either sold out or were cancelled. ',
-        !jita.periods.some((p) => p.salesDays) && 'Estimates start with the first full day the app runs, and show up here the day after.'),
+        jita.nextSalesAt && jitaPeriods.some((p) => !p.salesDays) &&
+          `The next estimate is expected ${time(jita.nextSalesAt)}, if the app keeps running. It needs to watch the orders for at least 20 hours of a day, and can’t fill in earlier days.`),
 
       h('h2', {}, 'The Forge'),
       days.length ? [

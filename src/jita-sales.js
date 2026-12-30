@@ -1,4 +1,5 @@
 import { transaction } from './db.js';
+import { lastPublishedDay, publishedAt } from './history.js';
 import { JITA_4_4 } from './market.js';
 
 const DAY_MS = 24 * 3600_000;
@@ -11,6 +12,8 @@ const MAX_VANISHED = 0.1;
 const SAME_LIST_MS = 5 * 60_000;
 // Days watched for less than this are left out. Most of them are the day of a start or an update.
 const MIN_WATCHED = 20 * 60;
+// Room for the readings around midnight, which count for one day or the other as a whole.
+const MARGIN_MINUTES = 30;
 
 /**
  * Estimates what sold in Jita 4-4 by comparing each reading of its orders with the one before. EVE doesn't publish
@@ -149,4 +152,17 @@ export function salesByDay(db, typeId, from, to) {
       const region = volume ?? (covered && day >= covered.from && day <= covered.to ? 0 : Infinity);
       return { day, low, high: Math.max(low, Math.min(high, region)), share: Math.min(1, minutes / DAY_MINUTES) };
     });
+}
+
+/** When the next day with an estimate shows up, if the app keeps running from now on. */
+export function nextEstimateAt(db, now) {
+  const today = Math.floor(now / DAY_MS);
+  const watched = (day) => db.prepare('SELECT minutes FROM jita_sales_days WHERE day = ?').get(day)?.minutes ?? 0;
+  const yesterday = today - 1;
+  if (yesterday > lastPublishedDay(now) && watched(yesterday) >= MIN_WATCHED) return publishedAt(yesterday);
+  // The time since the last reading is only added with the next one.
+  const readAt = db.prepare('SELECT at FROM jita_reading').get()?.at ?? 0;
+  const since = now - readAt <= MAX_GAP_MS ? Math.max(readAt, today * DAY_MS) : now;
+  const possible = watched(today) + ((today + 1) * DAY_MS - since) / 60_000;
+  return publishedAt(possible >= MIN_WATCHED + MARGIN_MINUTES ? today : today + 1);
 }

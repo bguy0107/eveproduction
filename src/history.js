@@ -33,6 +33,8 @@ export const toDate = (day) => new Date(day * DAY_MS).toISOString().slice(0, 10)
 
 /** The newest day EVE had published at a given moment. */
 export const lastPublishedDay = (now) => Math.floor((now - PUBLISHED_AT_MS) / DAY_MS) - 1;
+/** When EVE publishes a day. */
+export const publishedAt = (day) => (day + 1) * DAY_MS + PUBLISHED_AT_MS;
 
 const rowWriter = (db) => {
   const add = db.prepare('INSERT OR REPLACE INTO history_days VALUES (?, ?, ?, ?, ?, ?)');

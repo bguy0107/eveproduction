@@ -14,6 +14,7 @@ import {
   archiveProgress, availablePeriods, closestPeriod, compare, createSharedTrades, historyPending, overpriced, PERIODS, priceChanges, tradeReader, typesToFollow,
 } from './history.js';
 import { jitaChanges, JITA_DAYS, jitaItem } from './jita-history.js';
+import { nextEstimateAt } from './jita-sales.js';
 import { NotAllowedError } from './accounts.js';
 import { LoginExpiredError, loginScopes } from './sso.js';
 import { characterFees } from './fees.js';
@@ -787,7 +788,9 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     try {
       const item = await history.item(typeId);
       const filling = config.historyDays ? Math.min(JITA_DAYS, config.jitaKeepDays) : 0;
-      res.json({ ...item, jita: jitaItem(db, typeId, Date.now(), filling) });
+      // The demo reads the orders only once, so it never gets to an estimate.
+      const nextSalesAt = config.demo ? null : nextEstimateAt(db, Date.now());
+      res.json({ ...item, jita: { ...jitaItem(db, typeId, Date.now(), filling), nextSalesAt } });
     } catch (err) {
       console.error(`Market history failed for type ${typeId}: ${err.message}`);
       throw new HttpError(503, 'EVE’s market history isn’t available right now. Try again in a few minutes.');

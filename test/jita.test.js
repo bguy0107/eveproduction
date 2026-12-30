@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { openDb } from '../src/db.js';
 import { saveHistory, toDate, toDay } from '../src/history.js';
 import { dropOldJitaDays, importJitaDays, jitaChanges, jitaItem, missingJitaDays, parseOrders, saveJitaDays } from '../src/jita-history.js';
-import { createSalesTracker, loadReading, saveSales } from '../src/jita-sales.js';
+import { createSalesTracker, loadReading, nextEstimateAt, saveSales } from '../src/jita-sales.js';
 
 const NOW = Date.parse('2026-12-27T12:00:00Z');
 const END = toDay('2026-12-26');
@@ -142,6 +142,21 @@ test('estimates are kept below what the whole region sold, and only full days sh
   assert.deepEqual([month().low, month().high, month().salesDays], [20, 180, 1]);
   saveHistory(db, 1, [{ date: toDate(END), average: 1, highest: 1, lowest: 1, volume: 150 }], NOW, 0);
   assert.deepEqual([month().low, month().high], [20, 150]);
+});
+
+test('the expected date of the next estimate follows from what was watched', () => {
+  const at = (text) => Date.parse(`2026-12-${text}:00Z`);
+  const next = (now, ...watched) => {
+    const db = openDb(':memory:');
+    for (const [from, to] of watched) saveSales(db, { from: at(from), to: at(to), sold: new Map() }, { at: at(to), orders: new Map([[1, { typeId: 1, left: 1, endsAt: 0, missing: false }]]) });
+    return new Date(nextEstimateAt(db, at(now))).toISOString().slice(0, 16);
+  };
+  assert.equal(next('30T02:00'), '2026-12-31T11:05'); // just installed, with enough of the day left
+  assert.equal(next('30T07:00'), '2027-01-01T11:05');
+  assert.equal(next('30T07:00', ['29T01:00', '29T22:00']), '2026-12-30T11:05'); // yesterday is only waiting for EVE
+  assert.equal(next('30T12:00', ['29T01:00', '29T22:00'], ['30T00:00', '30T11:45']), '2026-12-31T11:05');
+  assert.equal(next('30T12:00', ['30T00:00', '30T06:00']), '2027-01-01T11:05'); // off for six hours
+  assert.equal(next('30T09:00', ['30T00:00', '30T06:00']), '2026-12-31T11:05'); // off for three
 });
 
 test('nothing is deleted unless a limit is set', async () => {
