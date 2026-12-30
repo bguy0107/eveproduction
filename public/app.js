@@ -319,12 +319,18 @@ function returnToPlace() {
 function backLink() {
   const { from } = here;
   if (!from) return null;
-  return h('a', { class: 'back', href: from.hash, onclick: (e) => {
-    if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
-    e.preventDefault();
-    history.back();
-  } }, `← ${from.title || 'Back'}`);
+  return h('a', { class: 'back', href: from.hash, onclick: goBack }, `← ${from.title || 'Back'}`);
 }
+
+/** Goes back in the browser instead of opening the link, so the page is found as it was left. */
+function goBack(e) {
+  if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  history.back();
+}
+
+/** Leads to the Contracts list, also from a tab of its own. */
+const contractsButton = () => h('a', { class: 'button back', href: '#contracts', onclick: here.from?.hash === '#contracts' && goBack }, '← Back to Contracts');
 
 // ---- Refresh timers ----
 
@@ -1997,7 +2003,14 @@ const pricedItems = (items, withVolume = false) => h('div', { class: 'scroll' },
     h('td', {}, priceCell(i)), h('td', {}, isk(i.worth)))))));
 
 async function showContract(id) {
-  const c = await pageData(`/contracts/${id}`);
+  let c;
+  try {
+    c = await pageData(`/contracts/${id}`);
+  } catch (err) {
+    if (updating) throw err; // what the page shows is still better than the message
+    if (!(err instanceof LeftPage) && me) fill(main, contractsButton(), h('div', { class: 'empty', role: 'alert' }, err.message));
+    return;
+  }
   const state = contractState(c);
   const given = c.items.filter((i) => i.included), wanted = c.items.filter((i) => !i.included);
   const title = c.title ?? (given[0] ?? wanted[0])?.name ?? CONTRACT_TYPES[c.type];
@@ -2021,7 +2034,7 @@ async function showContract(id) {
     ['Issued', time(c.issuedAt)], ['Expires', time(c.expiresAt)],
     c.acceptedAt && ['Accepted', time(c.acceptedAt)], c.dueAt && ['Due', time(c.dueAt)], c.completedAt && ['Completed', time(c.completedAt)],
   ].filter(Boolean);
-  fill(main, backLink(), h('h1', {}, title), sumList(facts),
+  fill(main, contractsButton(), h('h1', {}, title), sumList(facts),
     h('h2', {}, 'In the contract'), given.length ? contractItems(given, c.given) : h('p', { class: 'quiet' }, c.itemsState === 'known' && wanted.length ? 'The issuer only asks for items.' : `${NO_ITEMS[c.itemsState]}.`),
     wanted.length > 0 && [h('h2', {}, 'The issuer wants in return'), contractItems(wanted, c.wanted)],
     c.type === 'auction' && [h('h2', {}, 'Bids'), c.bids.length ? h('div', { class: 'scroll' }, h('table', {},
