@@ -424,7 +424,7 @@ function planJob(data, calculator, job, stock, prints, { buyReactions, optimal }
 
     const own = prints.get(made.recipe.blueprintId);
     if (made.print && !own.original) own.copyRuns -= made.runs;
-    if (!made.print) lacking.push({ step: `make/${typeId}`, use: 'part', name: name(made.recipe.blueprintId), source: made.result.blueprint.source, runs: made.runs, copyRuns: own?.copyRuns ?? 0 });
+    if (!made.print) lacking.push({ step: `make/${typeId}`, use: 'part', name: name(made.recipe.blueprintId), source: made.result.blueprint.source, me: made.recipe.kind === 'reaction' ? null : made.result.me, runs: made.runs, copyRuns: own?.copyRuns ?? 0 });
     costs.fees += made.result.jobFee;
     payPrint(made.result.blueprint, made.runs);
     if (made.result.blueprint.source === 'invention' && !made.result.blueprint.unknown) {
@@ -448,7 +448,7 @@ function planJob(data, calculator, job, stock, prints, { buyReactions, optimal }
     const { source } = result.blueprint;
     const invention = source === 'invention' ? bestInvention(data, calculator, recipe, runs, prints) : null;
     blueprint = { source, typeId: recipe.blueprintId, name: name(recipe.blueprintId) };
-    lacking.push({ step: 'blueprint', use: 'build', name: blueprint.name, source, runs, copyRuns: 0 });
+    lacking.push({ step: 'blueprint', use: 'build', name: blueprint.name, source, me: recipe.kind === 'reaction' ? null : result.me, runs, copyRuns: 0 });
     if (invention) {
       ({ result } = invention);
       const { option, decryptor } = invention, { chance, perCopy, runs: runsEach } = result.blueprint;
@@ -525,7 +525,8 @@ function systemFinder(data) {
 }
 
 /**
- * Plans every queued job, oldest first. They share what someone has: what one job uses, the next can't.
+ * Plans every queued job, oldest first. They share what someone has: what one job uses, the next can't. Jobs whose materials were
+ * bought come before the others in that, or another job would use those while the shopping list leaves out what is then missing.
  * Job fees are those of the system a job is built in. The parts from reactions keep the reaction system of the settings, as
  * they are mostly made elsewhere.
  * @param calculatorIn gives a calculator with these settings changed: buildSystemId and reactionSystemId. It has buildComponents
@@ -548,7 +549,7 @@ export function planQueue(data, calculatorIn, queue, { stock, places, everything
   const items = new Map(everything.map((b) => [b.item_id, b]));
   const taken = new Set(queue.filter((j) => !isFinished(j)).map((j) => j.item_id));
   const prints = usablePrints(usable.filter((b) => b.runs === -1 || !taken.has(b.item_id)));
-  return queue.filter((j) => data.recipes.has(j.blueprint_id)).map((j) => {
+  const planOne = (j) => {
     const live = items.get(j.item_id);
     const print = j.item_id === null ? null : { me: live?.me ?? j.me, te: live?.te ?? j.te };
     const finished = isFinished(j);
@@ -564,7 +565,11 @@ export function planQueue(data, calculatorIn, queue, { stock, places, everything
     return { id: j.id, blueprintId: j.blueprint_id, finished, done: j.done, copyRuns: j.copy_runs, mostRuns: j.copy_runs ?? MAX_RUNS, print, location: j.location, placeKnown: job.at !== NOWHERE,
       facilities: calculator.facilities, systemKnown: Boolean(system), noReactions: isReaction && Boolean(system) && !reactsHere,
       printAt: live && job.at !== undefined && live.location !== job.at ? live.location : null, gone: j.item_id !== null && !live, ...plan };
-  });
+  };
+  const known = queue.filter((j) => data.recipes.has(j.blueprint_id));
+  const bought = (j) => j.done.includes('buy');
+  const plans = new Map([...known.filter(bought), ...known.filter((j) => !bought(j))].map((j) => [j, planOne(j)]));
+  return known.map((j) => plans.get(j));
 }
 
 /** Everything the unfinished jobs still have to buy, added up. */

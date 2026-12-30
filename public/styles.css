@@ -196,6 +196,7 @@ form.panel .fields { margin-top: 1rem; }
 .queued .breakdown { max-width: none; margin: 0; }
 .queued .breakdown .scroll { background: var(--ground); }
 .queued .caution { margin: .75rem 0 0; }
+.queued .caution > p { margin: .5rem 0 0; }
 .queue-list { max-width: none; }
 .job-fields { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; margin-top: .75rem; }
 .build-at { display: flex; flex: 0 1 34rem; }

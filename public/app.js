@@ -1493,8 +1493,12 @@ function lackingPrints(job) {
     return `${how} (${l.use === 'invent' ? GET_PRINT.market[1] : cost})`;
   });
   const about = (l) => [l.use === 'invent' && 'to invent from', l.copyRuns > 0 && `your copies have ${plural(l.copyRuns, 'run')}, this takes ${whole.format(l.runs)}`].filter(Boolean).join(', ');
+  // Their ME comes from the settings, and a new original has none.
+  const guessed = lacking.filter((l) => l.use !== 'invent' && l.source === 'market' && l.me > 0);
   return names.size > 0 && h('div', { class: 'caution' }, cautionSign(), ' ', h('strong', {}, `You don’t have ${names.size === 1 ? 'a blueprint' : `${names.size} blueprints`} this job needs`),
-    h('ul', {}, [...groups].map(([how, prints]) => h('li', {}, `${how}: `, prints.map((l, n) => [n > 0 && ', ', h('strong', {}, l.name), about(l) && ` (${about(l)})`]), '.'))));
+    h('ul', {}, [...groups].map(([how, prints]) => h('li', {}, `${how}: `, prints.map((l, n) => [n > 0 && ', ', h('strong', {}, l.name), about(l) && ` (${about(l)})`]), '.'))),
+    guessed.length > 0 && h('p', {}, `The materials are counted at ME ${guessed[0].me} for the ${guessed.length === 1 ? 'original' : 'originals'} you still have to buy, from your settings. A new original has ME 0 and takes more, so you would come up short. `,
+      h('a', { href: '#settings' }, 'Change “ME for blueprints you don’t own”'), ' to 0 if you won’t research them first.'));
 }
 
 /** Which system's cost index the fees of a job count with, and why when that isn't the one it is built in. */
@@ -1637,7 +1641,7 @@ async function showQueue(place) {
       jobs.map((job) => queuePanel(job, change, built, market, atJita)),
       h('datalist', { id: 'build-places' }, Object.values(built).sort((a, b) => a.localeCompare(b)).map((name) => h('option', { value: name }))),
       h('p', { class: 'quiet small' }, 'The copied shopping lists can be pasted into Multibuy in the game. Making a part counts whole runs, so what is left over from the last one is part of its cost. “Making costs” is what making a part adds to this job, so it is less when something it takes is made anyway. With “Optimal Profit” on, parts are compared as if you had every blueprint and nothing in your hangars. Without it, parts whose blueprint you don’t have are bought, unless you choose to make them.'),
-      h('p', { class: 'quiet small' }, 'Materials only count when they are at the place a job is built, or anywhere if you leave that empty, together with what your running jobs there will make. Job fees are for the system of that place. The structure, rigs and facility tax come from your settings, and so does the system for reactions that make parts, or for jobs without a place. Jobs higher in the queue get them first. The volume to ship is only for what is still to buy, with ships packaged. The shipping cost you fill in is for the whole job, and is part of its cost, profit and margin. What you have still counts as a cost, at the same price as what you buy. Times leave out skills, structures and rigs, which make jobs faster.'),
+      h('p', { class: 'quiet small' }, 'Materials only count when they are at the place a job is built, or anywhere if you leave that empty, together with what your running jobs there will make. Job fees are for the system of that place. The structure, rigs and facility tax come from your settings, and so does the system for reactions that make parts, or for jobs without a place. Jobs whose materials you ticked as bought get them first, and then jobs higher in the queue. The volume to ship is only for what is still to buy, with ships packaged. The shipping cost you fill in is for the whole job, and is part of its cost, profit and margin. What you have still counts as a cost, at the same price as what you buy. Times leave out skills, structures and rigs, which make jobs faster.'),
       h('p', { class: 'quiet small' }, `${materialsNote(data, from)} Sold per day is for all of ${station.region}.`),
       feesNote(data, station.short, data.standingsKnown), assumptions(facilities, 'In your settings: building in', pricesFrom({ station, from }))]);
   if (before) restorePlace(before);

@@ -303,6 +303,8 @@ Everyone has a queue of their own. A blueprint you add is a job.
   contracts. Copying and invention are averaged over failed attempts. Copying costs nothing when you have Tech I copies with enough runs for the attempts.
 - **The yellow caution** at the top of a job lists each blueprint it needs that you don't have, or whose copies have too few runs: its own, the Tech I one to
   invent it from, and those of the parts it makes. Each says where to get it and whether that is in the cost. Ticking the step it is for takes it off the list.
+  Materials for an original you still have to buy are counted at **ME for blueprints you don't own** in Settings. A new one has ME 0, so set that to 0 unless you research
+  them first, or you come up short.
 - **Build at** is where a job is built. Type part of a station's or structure's name, or pick one from the list that appears. Only what is there counts as something you
   have, and the job says when its blueprint is somewhere else. What you have at other places is still on the list to buy, with how many and where under
   **Elsewhere**. A new job starts at the place its blueprint is. Leave the field empty to count everything you have.
@@ -310,7 +312,8 @@ Everyone has a queue of their own. A blueprint you add is a job.
   system from the start of the place's name. Reactions that make parts use the reaction system from Settings. A reaction you queued yourself uses its own place,
   unless that is in high security, where reactions can't be run. Without a place, or when the name doesn't start with a system, the systems from Settings count.
   The structure, rigs and facility tax are always those from Settings, with the rigs as strong as they are at that place's security.
-- **What you have** at that place is used first, together with what your running jobs there will make. Jobs higher in the queue get it first. It still counts as a cost
+- **What you have** at that place is used first, together with what your running jobs there will make. Jobs whose step to buy materials is ticked get it first, because it was bought
+  for them, and then jobs higher in the queue. It still counts as a cost
   at the price of buying it. EVE updates assets about once an hour, so something you just bought or delivered can take that long to count.
 - **Shipping cost** is what you expect to pay to move things for a job, in ISK. Type it in full or short, like 25,000,000 or 25m. It is for the whole job, so check it
   when you change the runs. It counts in the job's total cost, cost each, profit and margin.

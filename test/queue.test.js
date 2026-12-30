@@ -261,3 +261,38 @@ test('the optimal plan ignores what is there, and still uses it', () => {
   assert.ok(!names(all.makes).includes(PLATE));
   near(all.costs.materials, all.buying.reduce((sum, b) => sum + b.each * b.needed, 0));
 });
+
+test('what was bought for one job isn’t used by another, so nothing is left off the shopping list', () => {
+  const rifter = print(RIFTER_BP);
+  const short = (queue, units) => {
+    const jobs = plan(queue, [rifter], { stock: new Map([[PYERITE, units]]) });
+    return [jobs.map((j) => j.buying.find((b) => b.typeId === PYERITE).held), shoppingList(jobs).find((b) => b.typeId === PYERITE)?.buy ?? 0];
+  };
+  const bought = { done: ['buy'] };
+  // Each takes 6,000. The order in the queue doesn't matter for what was bought.
+  assert.deepEqual(short([job(rifter), job(rifter, bought)], 6000), [[0, 6000], 6000]);
+  assert.deepEqual(short([job(rifter, bought), job(rifter)], 6000), [[6000, 0], 6000]);
+  assert.deepEqual(short([job(rifter), job(rifter, bought)], 9000), [[3000, 6000], 3000]);
+  // The jobs stay in their own order
+  const queue = [job(rifter), job(rifter, bought)];
+  assert.deepEqual(plan(queue, [rifter]).map((j) => j.id), queue.map((j) => j.id));
+});
+
+test('every material of a Tech II build is had, bought or made, in the amounts EVE asks for', () => {
+  const wolf = print(WOLF_BP, -1, 2), rifter = print(RIFTER_BP), plate = print(PLATE_BP, -1, 7), formula = print(FORMULA);
+  for (const options of [{}, { optimal: true }, { optimal: true, buyReactions: true }]) for (const stock of [[], [[PYERITE, 5000], [PLATE, 70], [RIFTER, 1], [MEXALLON, 9000]]]) for (const runs of [1, 3, 20]) {
+    const [p] = plan([job(wolf, { runs })], [wolf, rifter, plate, formula], { ...options, stock: new Map(stock) });
+    const used = new Map(), had = new Map(), add = (map, id, n) => map.set(id, (map.get(id) ?? 0) + n);
+    for (const made of [p.build, ...p.makes]) {
+      const recipe = data.recipeByProduct.get(made.typeId);
+      for (const m of recipe.materials) {
+        const quantity = Math.max(made.runs, Math.ceil(Number((made.runs * m.quantity * (1 - (recipe.kind === 'reaction' ? 0 : made.me) / 100)).toFixed(2))));
+        assert.equal(made.materials.find((x) => x.typeId === m.typeID).quantity, quantity);
+        add(used, m.typeID, quantity);
+      }
+    }
+    for (const b of p.buying) add(had, b.typeId, b.held + b.buy);
+    for (const m of p.makes) add(had, m.typeId, m.held + m.units - m.spare);
+    assert.deepEqual([...had].sort(), [...used].sort());
+  }
+});
