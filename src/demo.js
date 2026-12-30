@@ -146,7 +146,7 @@ export function seedDemoAccount(db) {
     add.run(CORPMATE, 2, 'Sample Corpmate', CORPORATION, 0);
     db.prepare('UPDATE characters SET synced_at = ?, order_limit = 45, accounting = 4, broker_relations = 4, state_standing = 3.1, navy_standing = 5.4, hub_standings = ?')
       .run(Date.now(), JSON.stringify({ 500002: 1.2, 500003: 4.5, 500004: -0.8, 1000086: 2.6 }));
-    db.prepare('UPDATE corporations SET synced_at = ?').run(Date.now());
+    db.prepare('UPDATE corporations SET synced_at = ?, hangar_names = ?').run(Date.now(), JSON.stringify({ 1: 'Minerals', 2: 'Reactions', 3: 'Ready for market' }));
     const place = db.prepare('INSERT OR REPLACE INTO locations VALUES (?, ?, ?)');
     // Two encryption and some science skills, so some inventions lack one
     db.prepare('UPDATE characters SET skill_levels = ?').run(JSON.stringify({ 21790: 4, 21791: 5, 23121: 3, 11453: 4, 11452: 4, 11450: 3, 11454: 4, 11445: 5, 11433: 4, 11442: 3, 11443: 4 }));

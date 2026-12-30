@@ -333,6 +333,8 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
       })),
       corporations: corporations.map((c) => ({
         id: c.id, name: c.name, syncedAt: c.synced_at, error: c.sync_error, director: Boolean(c.director),
+        // null while they were never read, which takes a login that covers it
+        hangarNames: c.hangar_names && JSON.parse(c.hangar_names),
         // Without a director who is still signed in to EVE, nothing reads it.
         refreshIn: accounts.hasReader(c.id) ? schedule.msUntil(ASSET_JOB, c.sync_after) : null,
         members: c.director ? accounts.corporationMembers(c.id) : undefined,
@@ -869,7 +871,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
       tradeCharacter: defaultCharacter(req),
       buildSystem: systems.get(settings.buildSystemId)?.name,
       reactionSystem: systems.get(settings.reactionSystemId)?.name,
-      // EVE only tells the names of hangars with another scope, so this helps to recognize them.
+      // Helps to recognize a hangar, also when its name isn't known
       hangarCounts: Object.fromEntries(hangarCounts(db, corporationOwners(req.user.id))),
     });
   });

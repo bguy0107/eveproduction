@@ -68,6 +68,10 @@ function fakeEve(path, init) {
     if (PEOPLE[token.split('-')[1]].refused) return json({ error: 'Character does not have required role(s)' }, {}, 403);
     return json([{ item_id: 9001, type_id: 34, quantity: 1_000_000, location_id: STATION }]);
   }
+  if (/^\/corporations\/\d+\/divisions$/.test(route)) {
+    if (PEOPLE[token.split('-')[1]].refused) return json({ error: 'Character does not have required role(s)' }, {}, 403);
+    return json({ hangar: [{ division: 1 }, { division: 3, name: ' Market ' }, { division: 7, name: 'Moon & goo' }], wallet: [{ division: 1, name: 'Master' }] });
+  }
   if ((m = /^\/characters\/(\d+)\/assets\/names$/.exec(route))) {
     return json(body.map((item_id) => ({ item_id, name: m[1] === '1' ? 'BPO box' : 'None' })));
   }
@@ -833,6 +837,23 @@ test('an item shows where its blueprints are, only to people who can see them', 
   db.prepare("INSERT INTO assets VALUES ('char:1', 7001, 691, 1, ?, 0, 0, NULL, NULL, NULL)").run(STATION);
   rows = await prints(director);
   assert.equal(rows[0].place, 'Jita 4-4');
+});
+
+test('hangars show by the name the corporation gave them, once a login covers that', async (t) => {
+  let down = false;
+  const { db, sync, browser } = await startApp(t, {}, (path, init) => down && path.includes('/divisions') ? new Response('{"error":"no"}', { status: 403 }) : fakeEve(path, init));
+  const director = browser();
+  const names = async () => (await director.get('/me')).corporations.map((c) => c.hangarNames);
+  await director.signIn('1-oldcorp');
+  assert.deepEqual(await names(), [null]);
+  await director.signIn('1-corp');
+  assert.deepEqual(await names(), [{ 3: 'Market', 7: 'Moon & goo' }]);
+  // An outage keeps the names, and doesn't get in the way of the assets
+  down = true;
+  db.exec('UPDATE corporations SET hangars_at = 0, sync_after = 0');
+  await sync.syncDue();
+  assert.deepEqual(await names(), [{ 3: 'Market', 7: 'Moon & goo' }]);
+  assert.equal(db.prepare('SELECT sync_error AS e FROM corporations').get().e, null);
 });
 
 test('container names survive an item EVE has no name for, and an outage', async (t) => {

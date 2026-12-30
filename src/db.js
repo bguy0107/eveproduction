@@ -89,7 +89,9 @@ CREATE TABLE IF NOT EXISTS characters (
   skill_levels TEXT);
 CREATE TABLE IF NOT EXISTS corporations (
   id INTEGER PRIMARY KEY, name TEXT NOT NULL,
-  synced_at INTEGER, sync_after INTEGER DEFAULT 0, sync_error TEXT);
+  synced_at INTEGER, sync_after INTEGER DEFAULT 0, sync_error TEXT,
+  -- The names it gave its hangars, as { "1": "name" }, without those that have none. Empty until they are read, and hangars_at is when that was.
+  hangar_names TEXT, hangars_at INTEGER);
 -- Corpmates a director has approved to see the corporation's assets.
 CREATE TABLE IF NOT EXISTS corporation_viewers (
   corporation_id INTEGER NOT NULL, character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
@@ -217,7 +219,7 @@ export function openDb(file) {
   const db = connect(file);
   db.exec(SCHEMA);
   // Added after the first release, so databases from then don't have it yet.
-  const added = [['characters', 'roles_checked_at', 'INTEGER'], ['history_files', 'all_items', 'INTEGER NOT NULL DEFAULT 0'],
+  const added = [['characters', 'roles_checked_at', 'INTEGER'], ['corporations', 'hangar_names', 'TEXT'], ['corporations', 'hangars_at', 'INTEGER'], ['history_files', 'all_items', 'INTEGER NOT NULL DEFAULT 0'],
     ['types', 'volume', 'REAL'], ['types', 'published', 'INTEGER'], ['blueprints', 'root_location_id', 'INTEGER'],
     ['blueprints', 'container_id', 'INTEGER'], ['blueprints', 'container_type_id', 'INTEGER'], ['blueprints', 'container_name', 'TEXT'],
     ['assets', 'hangar', 'INTEGER'], ['assets', 'assembled', 'INTEGER'],

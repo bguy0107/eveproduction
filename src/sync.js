@@ -1,10 +1,12 @@
 import { transaction } from './db.js';
 import { sharedRuns } from './patience.js';
 import { CONTAINER_GROUPS } from './shipping.js';
+import { DIVISIONS_SCOPE } from './sso.js';
 
 const ROLE_RECHECK_MS = 3600_000;
 const OFFICE = 27; // what a corporation's hangars are in
 const NAMES_PER_REQUEST = 1000;
+const HANGAR_NAMES_MS = 3600_000; // EVE updates them once an hour
 
 /** The asset, then the container, ship and office around it, from the inside out. */
 function withParents(asset, byItemId) {
@@ -165,6 +167,30 @@ export function createSync({ db, esi, accounts, names, progress, minIntervalMs, 
     db.prepare('UPDATE corporations SET sync_error = ? WHERE id = ?').run(problem, corporationId);
   });
 
+  /** Reads what corporations call their hangars, for directors whose login covers that. Assets don't wait for it or fail with it. */
+  async function syncHangarNames(userId) {
+    const readers = db.prepare(`SELECT c.id, c.scopes, c.corporation_id FROM corporations JOIN characters c ON c.corporation_id = corporations.id
+        AND c.is_director = 1 AND c.refresh_token IS NOT NULL
+      WHERE COALESCE(corporations.hangars_at, 0) <= ? AND (? IS NULL OR c.user_id = ?) ORDER BY c.id`)
+      .all(Date.now() - HANGAR_NAMES_MS, userId, userId).filter((c) => c.scopes.split(' ').includes(DIVISIONS_SCOPE));
+    for (const [id, directors] of Map.groupBy(readers, (c) => c.corporation_id)) {
+      await once(`hangars:${id}`, async () => {
+        for (const director of directors) {
+          try {
+            const { data } = await esi.request(`/corporations/${id}/divisions`, { token: await accounts.accessToken(director.id) });
+            const names = Object.fromEntries((data.hangar ?? []).filter((d) => d.name?.trim()).map((d) => [d.division, d.name.trim()]));
+            db.prepare('UPDATE corporations SET hangar_names = ?, hangars_at = ? WHERE id = ?').run(JSON.stringify(names), Date.now(), id);
+            return;
+          } catch (err) {
+            log(`Hangar names failed for corporation ${id} with character ${director.id}: ${err.message}`);
+          }
+        }
+        // Keeps the last known names, and tries again in an hour.
+        db.prepare('UPDATE corporations SET hangars_at = ? WHERE id = ?').run(Date.now(), id);
+      });
+    }
+  }
+
   const dueCharacters = (userId) => db.prepare(`SELECT * FROM characters WHERE refresh_token IS NOT NULL
     AND sync_after <= ? AND (? IS NULL OR user_id = ?)`).all(Date.now(), userId, userId);
 
@@ -205,6 +231,7 @@ export function createSync({ db, esi, accounts, names, progress, minIntervalMs, 
     for (const [corporationId, members] of dueCorporations(userId)) {
       await syncCorporation(corporationId, members);
     }
+    await syncHangarNames(userId);
   }
 
   return { syncDue };

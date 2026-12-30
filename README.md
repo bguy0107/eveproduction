@@ -123,6 +123,7 @@ reached; the bar at the top says which. Nothing is kept after you stop it.
   - `esi-contracts.read_corporation_contracts.v1`
   - `esi-markets.read_corporation_orders.v1`
   - `esi-wallet.read_corporation_wallets.v1`
+  - `esi-corporations.read_divisions.v1`
 
 **3. Fill in the settings.** Run `cp .env.example .env`, then set `BASE_URL` to the address from step 1, the client ID
 and secret from step 2, and an `APP_SECRET` made with `openssl rand -hex 32`. Keep `.env` private.
@@ -190,7 +191,7 @@ To avoid typing both files each time, add `COMPOSE_FILE=docker-compose.yml:docke
 
 ## Update and back up
 
-**From a version without the Dashboard, Jobs, Contracts, Market Orders or Planetary Industry page, or without the Open market in game button or fees by character:** add the scopes that part needs to your application at
+**From a version without the Dashboard, Jobs, Contracts, Market Orders or Planetary Industry page, or without the Open market in game button, fees by character or names of corporation hangars:** add the scopes that part needs to your application at
 https://developers.eveonline.com *before* you update:
 
 - Dashboard: `esi-wallet.read_character_wallet.v1` and `esi-wallet.read_corporation_wallets.v1`
@@ -201,6 +202,7 @@ https://developers.eveonline.com *before* you update:
 - Open market in game: `esi-ui.open_window.v1`
 - How many market orders a character can have: `esi-skills.read_skills.v1`
 - Fees by character: `esi-skills.read_skills.v1` and `esi-characters.read_standings.v1`
+- Names of corporation hangars: `esi-corporations.read_divisions.v1`. Only connecting a corporation asks for this one, so only a director has to sign in again.
 
 The app asks for them at every sign-in, and EVE refuses a sign-in that asks for scopes the application doesn't have. After
 the update, each character has to sign in once more, just once for all of them. The new pages say which, and so does the button. Until then everything else keeps working.
@@ -330,7 +332,7 @@ Everyone has a queue of their own. A blueprint you add is a job.
   made at the same time. Ticking a step only marks it. When you change the runs, **Build at** or what a job makes itself, and there is
   more to buy because of it, the tick for buying comes off, so it is on the shopping list again. The boxes at the top and new prices don't take ticks off. Once the last one is ticked, the job no longer needs any materials.
 - **Final Materials Check** is in the last step of a job. It folds out to a list of what that step takes, with how much is at **Build at** and in whose hangar: a
-  character's, or which of a corporation's seven, and the container it is in. The line itself counts how many of the materials are there in full, like 5/8. It only
+  character's, or which of a corporation's, by the name the corporation gave it, and the container it is in. The line itself counts how many of the materials are there in full, like 5/8. It only
   counts what lies there now, whether or not **Use Items Already In Hangar** is on for the job, for the owner picked at the top. Things in a ship, assembled ships and what
   isn't in a corporation hangar are listed but don't count, because a job can't use them like that. It warns when another step or job needs the same materials
   and there isn't enough for all, and when they aren't together in one hangar or container, which a job in EVE needs.
@@ -499,8 +501,9 @@ The character has to be logged in to the game. EVE doesn't tell the app whether 
 
 ## Ready To Sell
 
-The hangar in Settings is one of the corporation's seven, counted from the top as the game lists them. EVE only tells their names with
-another scope, so Settings shows in how many structures each has items instead. Stations with an office count too. The page follows the
+The hangar in Settings is one of the corporation's seven, counted from the top as the game lists them. Settings shows what your
+corporation calls each, and in how many structures it has items. EVE only tells the names to a director's login that covers `esi-corporations.read_divisions.v1`, and doesn't for
+hangars that still have their standard name, so those show by number. Stations with an office count too. The page follows the
 assets, which EVE updates about once an hour. The same people can see it who can see the corporation's assets.
 
 Items inside containers and ships in that hangar count. A container in use doesn't count itself, so an empty one left there

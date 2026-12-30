@@ -514,6 +514,11 @@ const ownerOptions = () => [
   ...me.corporations.map((c) => [`corp:${c.id}`, `${c.name} (corporation)`]),
 ];
 
+/** What a corporation calls one of its seven hangars, or its number while the name isn't known or it has none. owner: like corp:98000001 */
+const hangarName = (owner, n) => me.corporations.find((c) => `corp:${c.id}` === owner)?.hangarNames?.[n] ?? `Corporation hangar ${n}`;
+/** The names one hangar has in every corporation someone sees, or null when none is known. */
+const namesOfHangar = (n) => [...new Set(me.corporations.map((c) => c.hangarNames?.[n]).filter(Boolean))].join(' / ') || null;
+
 const select = (label, options, value, onchange) => {
   const el = h('select', { 'aria-label': label, onchange: () => onchange(el.value) },
     options.map(([v, text]) => h('option', { value: v }, text)));
@@ -1534,7 +1539,7 @@ const NOT_TOGETHER = 'Everything is there, but not in one hangar or container. A
 /** The materials of a step, with how many lie where it is done and in whose hangars. volumeCell: for what has to be moved */
 function checkTable(materials, nameCell, volumeCell) {
   const owners = new Map(ownerOptions());
-  const hangar = (w) => w.owner.startsWith('char:') ? 'Personal hangar' : w.hangar ? `Corporation hangar ${w.hangar}` : w.hangar === 0 ? 'Outside the corporation hangars' : 'Corporation';
+  const hangar = (w) => w.owner.startsWith('char:') ? 'Personal hangar' : w.hangar ? hangarName(w.owner, w.hangar) : w.hangar === 0 ? 'Outside the corporation hangars' : 'Corporation';
   const line = (w) => h('div', { class: w.problem ? 'caution-text' : 'good' }, `${whole.format(w.units)} · ${(owners.get(w.owner) ?? 'Unknown owner').replace(' (corporation)', '')} · ${hangar(w)}`,
     w.container && ` · in ${w.container}`, w.problem && ` (not counted, ${CANT_USE[w.problem]})`);
   const sharing = (m) => m.shared.length > 0 && h('div', { class: 'caution-text' }, `Not enough for everything here: ${m.shared.map((s) => `${s.name ?? 'another step'} takes ${whole.format(s.units)}`).join(', ')}`);
@@ -2356,7 +2361,7 @@ async function showShipping() {
   fill(main,
     h('h1', {}, 'Ready To Sell'),
     h('p', { class: 'quiet' }, hangar === 'none' ? 'Structures with items waiting in the corporation hangar you sell from.'
-      : [`Structures with items waiting in corporation hangar ${hangar}. `, settings('Change hangar')]),
+      : [`Structures with items waiting in ${namesOfHangar(hangar) ? `the corporation hangar “${namesOfHangar(hangar)}”` : `corporation hangar ${hangar}`}. `, settings('Change hangar')]),
     !me.corporations.length ? h('div', { class: 'empty' }, 'Corporation hangars show here once a Director or the CEO connects the corporation, or a director approves you. ', h('a', { href: '#characters' }, 'Go to Characters'))
       : hangar === 'none' ? h('div', { class: 'empty' }, 'Pick the corporation hangar you keep things for the market in. ', settings('Go to Settings'))
         : [
@@ -2365,7 +2370,7 @@ async function showShipping() {
             h('strong', {}, cubic(structures.reduce((sum, s) => sum + s.volume, 0))),
             known.length > 0 && [', worth ', h('strong', {}, `${isk(known.reduce((sum, s) => sum + s.worth, 0))} ISK`), ' in Jita']),
           structures.length ? h('div', { class: 'breakdown structures' }, structures.map((s) => fold(`shipping/${s.location}`, summary(s), value(s), pricedItems(s.items, true))))
-            : !reading && h('div', { class: 'empty' }, `Nothing is waiting in hangar ${hangar}.`),
+            : !reading && h('div', { class: 'empty' }, `Nothing is waiting in ${namesOfHangar(hangar) ? `“${namesOfHangar(hangar)}”` : `hangar ${hangar}`}.`),
           h('p', { class: 'quiet small' }, 'EVE updates assets about once an hour, so things you move in game take a while to change here. Items inside containers count, but the containers themselves don’t.'),
         ]);
 }
@@ -2838,8 +2843,9 @@ async function showSettings() {
   h('section', { class: 'panel' }, h('h2', {}, 'Ready To Sell'), h('div', { class: 'fields' },
     choice('shipHangar', 'Corporation hangar', [['none', 'None'], ...[1, 2, 3, 4, 5, 6, 7].map((n) => {
       const count = s.hangarCounts[n] ?? 0;
-      return [String(n), `Hangar ${n} (${count ? `items in ${count} structure${count > 1 ? 's' : ''}` : 'empty'})`];
-    })], 'Counted from the top, in the order the game lists them. The Ready To Sell page shows what is in it.'))),
+      return [String(n), `${namesOfHangar(n) ?? `Hangar ${n}`} (${count ? `items in ${count} structure${count > 1 ? 's' : ''}` : 'empty'})`];
+    })], ['Counted from the top, in the order the game lists them. The Ready To Sell page shows what is in it.',
+      me.corporations.some((c) => c.director && !c.hangarNames) && [' ', h('a', { href: '/auth/login?corp=1' }, 'Sign in again'), ' with your director to see the names of the hangars.']]))),
   h('section', { class: 'panel' }, h('h2', {}, 'Components and invention'), h('div', { class: 'fields' },
     check('buildComponents', 'Build components when it’s cheaper', 'Covers capital parts, Tech II components and reactions, all the way down.'),
     check('includeInvention', 'Include invention in Tech II and III costs', 'Averages in failed attempts, without decryptors.'),
