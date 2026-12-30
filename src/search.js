@@ -33,3 +33,11 @@ export function searchItems(data, text) {
   return { total: found.length, rows: found.slice(0, MOST_ROWS).map(({ type, blueprint, pageId }) =>
     ({ typeId: type.id, name: type.name, group: type.group, blueprint, pageId, product: blueprint ? data.types.get(pageId).name : null })) };
 }
+
+/** How many of these someone has, everywhere: type -> units. Blueprints are counted from their own list, as on the Wish List. */
+export function ownedUnits(db, owners, rows) {
+  const ids = (blueprint) => JSON.stringify(rows.filter((r) => r.blueprint === blueprint).map((r) => r.typeId));
+  const count = (table, units, types) => db.prepare(`SELECT type_id AS id, SUM(${units}) AS units FROM ${table}
+    WHERE owner IN (SELECT value FROM json_each(?)) AND type_id IN (SELECT value FROM json_each(?)) GROUP BY type_id`).all(JSON.stringify(owners), types);
+  return new Map([...count('assets', 'quantity', ids(false)), ...count('blueprints', 'max(1, quantity)', ids(true))].map((r) => [r.id, r.units]));
+}

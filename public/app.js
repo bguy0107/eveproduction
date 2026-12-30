@@ -343,7 +343,7 @@ let clock = null; // { page, shown, latest, ahead, prices, assets, loads, askedA
 /** Pages whose data has a timer of its own */
 const READ_FOR = { queue: 'queue', wishlist: 'wishlist', jobs: 'jobs', contracts: 'contracts', contract: 'contracts', orders: 'orders', dashboard: 'dashboard', margins: 'margins' };
 /** The stations picked on a page that has prices for several */
-const stationsOn = (page) => page === 'margins' ? [marginFilter.station] : ['blueprints', 'item', 'queue'].includes(page) ? [pickedAt.station, pickedAt.materials] : [];
+const stationsOn = (page) => page === 'margins' ? [marginFilter.station] : page === 'research' ? [research.station] : ['blueprints', 'item', 'queue'].includes(page) ? [pickedAt.station, pickedAt.materials] : [];
 /** Tells whether the server has read anything since that the page shows. */
 const dataVersion = (m, page) => JSON.stringify([m.fees, stationsOn(page).map((id) => stationNamed(id, m).pricesAt), READ_FOR[page] ? m[`${READ_FOR[page]}Version`] : [m.pricesAt, [...m.characters, ...m.corporations].map((x) => [x.id, x.syncedAt])]]);
 
@@ -1069,52 +1069,70 @@ const archiveNote = (a, what = 'Older market history') => a && a.days < a.wanted
 
 // ---- Market Research ----
 
-/** What someone searches for, kept while they look at other pages. found: { text, rows, total, shortest }, the last answer */
-const research = { text: '', found: null };
+/** What someone searches for, kept while they look at other pages. found: { path, text, rows, total, shortest }, the last answer */
+const research = { station: JITA_STATION, text: '', found: null };
 const researchList = h('div');
 const researchStatus = h('p', { class: 'quiet small', role: 'status' });
 
-const lookFor = (text) => `/search?q=${encodeURIComponent(text)}`;
-/** Whether the list shows the answer to what is in the search bar now */
-const isFound = () => research.found?.text === research.text.trim();
+const researchPath = () => `/search?station=${research.station}&q=${encodeURIComponent(research.text.trim())}`;
+/** Whether the list shows the answer to what is picked and typed now */
+const isFound = () => research.found?.path === researchPath();
+
+/** What someone's units of a match are worth. Blueprints have none, as on the Assets page, because a copy isn't worth the price of an original. */
+function researchWorth(r) {
+  if (!r.held) return h('span', { class: 'quiet' }, '–');
+  if (r.blueprint) return h('span', { class: 'quiet', title: 'Blueprints aren’t counted, because a copy isn’t worth what an original sells for' }, '–');
+  const each = r.usualPrice ?? r.sell ?? r.average;
+  if (each === null) return h('span', { class: 'quiet', title: 'This has no price right now' }, 'No price');
+  if (r.usualPrice !== null) return h('div', { title: 'The lowest sell order is more than 10 times what people have paid this month, so the usual price is used instead.' }, isk(each * r.held), h('small', {}, `usually ${isk(r.usualPrice)} each`));
+  return r.sell === null ? h('span', { title: 'At the average price across EVE' }, `~${isk(each * r.held)}`) : isk(each * r.held);
+}
 
 function drawResearch() {
   const { rows = [], total = 0, shortest } = research.found ?? {};
   const tooShort = !research.found || research.found.text.length < shortest;
+  const station = stationNamed(research.station), inJita = research.station === JITA_STATION, place = inJita ? 'Jita' : station.short;
   researchStatus.textContent = !rows.length ? '' : total > rows.length
     ? `The best ${whole.format(rows.length)} of ${whole.format(total)} matches. Type more of the name to narrow it down.` : plural(total, 'match', 'matches');
   if (!rows.length) return fill(researchList, h('div', { class: 'empty' }, tooShort ? 'Type at least 2 letters of a name.' : `Nothing in the game has “${research.found.text}” in its name.`));
-  fill(researchList, h('div', { class: 'scroll' }, h('table', {},
-    h('thead', {}, h('tr', {}, ['Item', 'Jita sell price', 'Jita buy price'].map((label) => h('th', { scope: 'col' }, label)))),
+  const moved = inJita ? 'How the lowest sell price in Jita 4-4 moved' : `How the average sale price across ${station.region} moved`;
+  const heads = [['Item'], ['You own', 'Everywhere, yours and your corporation’s'], ['Worth', `Everything you own of it, at the sell price in ${station.short}`],
+    [`${place} sell price`, 'The lowest sell order'], [`${place} buy price`, 'The highest buy order'], ...rows[0].changes.map(({ period }) => [periodName(period), `${moved} over ${periodName(period)}`])];
+  fill(researchList, h('div', { class: 'scroll tight' }, h('table', {},
+    h('thead', {}, h('tr', {}, heads.map(([label, title]) => h('th', { scope: 'col' }, h('span', { title }, label))))),
     h('tbody', {}, rows.map((r) => h('tr', {},
       h('td', {}, wishable(h('div', { class: 'item' }, itemPicture(r), h('div', {}, h('a', { href: `#item/${r.pageId}`, target: '_blank' }, r.name),
         h('small', {}, r.blueprint ? `Opens what it makes: ${r.product}` : r.group))), r)),
-      h('td', {}, priceCell({ sell: r.sell, estimate: r.sell === null && r.average !== null, jita: r.sell ?? r.average })),
-      h('td', {}, isk(r.buy))))))));
+      h('td', {}, r.held ? whole.format(r.held) : h('span', { class: 'quiet' }, '–')),
+      h('td', {}, researchWorth(r)),
+      h('td', {}, priceCell({ sell: r.sell, estimate: r.sell === null && r.average !== null, jita: r.sell ?? r.average }, place)),
+      h('td', {}, isk(r.buy)),
+      r.changes.map(({ changePct }) => h('td', {}, changePct === null ? h('span', { class: 'quiet', title: inJita ? 'No dependable Jita sell price for now or for back then' : `Too few days with sales in ${station.region}` }, '–')
+        : h('span', { class: changePct > 0 ? 'good' : changePct < 0 ? 'bad' : '' }, percent(changePct))))))))));
 }
 
 let researchTimer;
 /** Searches as someone types. Only the answer to the last thing they typed is shown. */
 async function searchNow() {
   clearTimeout(researchTimer);
-  const text = research.text.trim();
+  const path = researchPath(), text = research.text.trim();
   try {
-    const found = await api(lookFor(text));
-    if (text !== research.text.trim()) return;
-    research.found = { text, ...found };
+    const found = await api(path);
+    if (path !== researchPath()) return;
+    research.found = { path, text, ...found };
     drawResearch();
   } catch (err) {
-    if (!me || text !== research.text.trim()) return;
+    if (!me || path !== researchPath()) return;
     researchStatus.textContent = '';
     fill(researchList, h('div', { class: 'empty', role: 'alert' }, err.message));
   }
 }
 
 async function showResearch() {
-  const text = research.text.trim();
+  const path = researchPath(), text = research.text.trim();
   if (text) {
-    const found = await pageData(lookFor(text));
-    if (text === research.text.trim()) research.found = { text, ...found };
+    const found = await pageData(path);
+    if (path === researchPath()) research.found = { path, text, ...found };
   } else research.found = null;
   drawResearch();
   const field = h('input', { type: 'search', placeholder: 'Search any item in the game', 'aria-label': 'Search any item in the game', autocomplete: 'off', spellcheck: false, value: research.text,
@@ -1123,9 +1141,9 @@ async function showResearch() {
       clearTimeout(researchTimer);
       researchTimer = setTimeout(searchNow, 150);
     } });
-  const redraw = Boolean(updating);
+  const redraw = Boolean(updating), station = stationNamed(research.station), inJita = research.station === JITA_STATION;
   fill(main,
-    h('h1', {}, 'Market Research'),
+    h('div', { class: 'page-top' }, h('h1', {}, 'Market Research'), stationSelect('Prices at', research.station, (v) => { research.station = v; })),
     h('p', { class: 'quiet' }, 'Find any item in the game, whether you own it or not. Its details open in a new tab. Press Enter to open the first match.'),
     h('form', { class: 'filters', role: 'search', onsubmit: async (e) => {
       e.preventDefault();
@@ -1133,7 +1151,10 @@ async function showResearch() {
       if (isFound()) researchList.querySelector('a')?.click();
     } }, field),
     researchStatus, researchList,
-    h('p', { class: 'quiet small' }, `Jita prices from ${time(me.pricesAt)}. A price with ~ is the average across EVE, for things nobody sells in Jita.`));
+    h('p', { class: 'quiet small' }, station.pricesAt ? `Prices in ${station.short} from ${time(station.pricesAt)}. ` : `Prices in ${station.short} are still loading. `,
+      'A price with ~ is the average across EVE, for things nobody sells there. ',
+      inJita ? 'Price changes compare the lowest sell price in Jita now with then, as on an item’s page.'
+        : `Price changes are for the average sale price across ${station.region}, up to the last day on record, about two days ago. The app doesn’t keep older prices for ${station.short} itself.`));
   if (!redraw) field.focus({ preventScroll: true });
 }
 

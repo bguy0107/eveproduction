@@ -1957,3 +1957,33 @@ test('Market Research finds everything in the game by name, best match first', a
   const { rows, total } = await pilot.get('/search?q=widget');
   assert.deepEqual([rows.length, total, rows[2].name], [50, 60, 'Widget 2']);
 });
+
+test('Market Research shows what someone has of each match, and how its price moved in Jita or in the region of another hub', async (t) => {
+  const AMARR = 60008494, DOMAIN = 10000043;
+  const { db, browser } = await startApp(t);
+  const pilot = browser(), stranger = browser();
+  await pilot.signIn('1-corp');
+  const rifter = async (query = '', who = pilot) => (await who.get(`/search?q=rifter${query}`)).rows.find((r) => r.typeId === 587);
+  const jita = await rifter();
+  assert.deepEqual([jita.held, jita.sell], [2, 720_000]);
+  assert.deepEqual(jita.changes, (await pilot.get('/items/587')).changes.filter((c) => [7, 30, 90].includes(c.period)));
+  assert.equal((await pilot.get('/search?q=tritanium')).rows[0].held, 1_000_500); // with the corporation's
+  assert.equal((await pilot.get('/search?q=rifter blueprint')).rows[0].held, 2); // an original and a copy
+  await stranger.signIn('2-basic');
+  assert.equal((await stranger.get('/search?q=tritanium')).rows[0].held, 500);
+
+  const { newest } = db.prepare('SELECT MAX(day) AS newest FROM hub_files WHERE region_id = ?').get(DOMAIN);
+  const price = (daysAgo, average) => db.prepare('INSERT OR REPLACE INTO hub_sales VALUES (?, ?, 587, 5, ?)').run(DOMAIN, newest - daysAgo, average);
+  db.prepare('DELETE FROM hub_sales WHERE region_id = ? AND type_id = 587').run(DOMAIN);
+  [[0, 120], [1, 0.01], [2, 120], [6, 100], [7, 100], [8, 100], [87, 60], [88, 60], [89, 60], [30, 50]].forEach((p) => price(...p));
+  const amarr = await rifter(`&station=${AMARR}`);
+  assert.equal(amarr.sell, db.prepare('SELECT sell FROM hub_prices WHERE station_id = ? AND type_id = 587').get(AMARR).sell);
+  // One stray sale doesn't count, and a single day a month ago is too little
+  assert.deepEqual(amarr.changes.map((c) => [c.period, c.changePct && Math.round(c.changePct)]), [[7, 20], [30, null], [90, 100]]);
+  assert.equal((await pilot.send('/api/search?q=rifter&station=1')).status, 400);
+
+  // A lone order with too many zeros doesn't make anyone rich
+  db.prepare('UPDATE prices SET sell = 9e9 WHERE type_id = 587').run();
+  db.prepare("INSERT OR REPLACE INTO meta VALUES ('prices_at', '1')").run();
+  assert.ok((await rifter()).usualPrice < 1e6);
+});

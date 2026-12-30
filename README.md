@@ -23,7 +23,8 @@ each item costs to build, and compares that with current Jita 4-4 prices.
   highest buy order at its station. The page starts on Jita 4-4, and
   you can pick Amarr, Dodixie, Rens, Hek, any other station where you have orders, or all of them. The menu shows how many are undercut or outbid at any station,
   without those that have a yellow sign.
-- **Market Research**: a search bar for every item in the game, whether you own it or not. A match opens its details in a new tab. Blueprints open the page of what they make.
+- **Market Research**: a search bar for every item in the game, whether you own it or not. It shows how many you have, what those are worth, and how the price
+  moved over 7, 30 and 90 days, in Jita or at another trade hub you pick. A match opens its details in a new tab. Blueprints open the page of what they make.
 - **Invention**: a part of the menu that folds, for pages about invention. **Recommended Jobs** compares building from the Tech II
   blueprints you have with inventing from your Tech I originals, most profitable job first.
 - **Wish List**: things you want to buy. Right-click an item or blueprint on any page to add it, then copy the whole list into the game's Multibuy.
@@ -248,6 +249,14 @@ The margin is what is left when you buy with a buy order at the highest buy pric
 - **Blueprints** aren't listed, because the app keeps no sales history for them.
 - **Sales outside The Forge** go back 90 days and are 2 to 3 days older, because they only come from EVE Ref. The first load is 90 small files and took about 3 minutes in a test.
 - With `HISTORY_DAYS=0`, only items people here own or could build have a sales history in Jita, so only those are listed, and the other stations list nothing.
+
+## Market Research
+
+- **You own** counts everything you can see, yours and your corporation's. **Worth** is that times the sell price at the station you pick. As on the Assets page, it uses
+  the usual price when the lowest sell order is far above it, and leaves out blueprints.
+- **Price changes in Jita** compare the lowest sell price in Jita 4-4 now with then, the same as next to the name on an item's page.
+- **Price changes at the other trade hubs** are for the average sale price across the region, because the app has no older prices of those stations. Each end is the middle one of the three
+  traded days closest to it, so an item that rarely sells there shows "–". The newest day on record is about two days old.
 
 ## Recommended Jobs
 

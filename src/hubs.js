@@ -176,5 +176,29 @@ export function createHubTrades(db) {
   /** The usual price of items whose lowest sell price at a hub is far above anything people pay. The rest are left out. */
   const overpriced = (regionId, prices) => new Map([...usual(regionId)].filter(([id, price]) => prices.get(id)?.sell > price * STRAY_ASK_FACTOR));
 
-  return { span, traded, overpriced };
+  /**
+   * How far the average sale price of a few items in a region moved over each period, in percent: type -> [{ period, changePct }]. Each end
+   * is the middle one of the three traded days closest to it, so one stray sale doesn't count. Null when there aren't three within half a week.
+   */
+  function changes(regionId, typeIds, periods) {
+    const { newest } = files(regionId);
+    const near = (end) => Array.from({ length: 7 }, (_, i) => end - 3 + i);
+    const days = newest === null ? [] : [0, ...periods].flatMap((p) => near(newest - p));
+    const rows = db.prepare(`SELECT type_id, day, average FROM hub_sales WHERE region_id = ? AND day IN (SELECT value FROM json_each(?))
+      AND type_id IN (SELECT value FROM json_each(?)) AND volume > 0 AND average > 0`).all(regionId, JSON.stringify([...new Set(days)]), JSON.stringify(typeIds));
+    const byType = Map.groupBy(rows, (r) => r.type_id);
+    return new Map(typeIds.map((id) => {
+      const priceAt = (end) => {
+        const closest = (byType.get(id) ?? []).filter((r) => Math.abs(r.day - end) <= 3).sort((a, b) => Math.abs(a.day - end) - Math.abs(b.day - end)).slice(0, 3);
+        return closest.length === 3 ? median(closest.map((r) => r.average)) : null;
+      };
+      const now = priceAt(newest);
+      return [id, periods.map((period) => {
+        const then = now && priceAt(newest - period);
+        return { period, changePct: then ? (now / then - 1) * 100 : null };
+      })];
+    }));
+  }
+
+  return { span, traded, overpriced, changes };
 }

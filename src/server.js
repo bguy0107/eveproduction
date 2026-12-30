@@ -20,7 +20,7 @@ import { characterFees } from './fees.js';
 import { createHubTrades, hubPrices, hubPricesAt, materialPricesAt } from './hubs.js';
 import { JITA, STATIONS } from './stations.js';
 import { marginRows, tradeMargin } from './margins.js';
-import { searchItems, SHORTEST_SEARCH } from './search.js';
+import { ownedUnits, searchItems, SHORTEST_SEARCH } from './search.js';
 import { inventionJobs } from './invention.js';
 import { addToQueue, changeJob, createStock, planQueue, QueueError, queuedJobs, removeJob, shoppingList, unfinishedJobs } from './queue.js';
 import { addWish, changeWish, clearWishes, removeWish, WishError, wishes, wishRows } from './wishlist.js';
@@ -47,6 +47,8 @@ const STATE_COOKIE = 'login_state';
 
 // The price changes shown next to an item's name, in days
 const HEADLINE_PERIODS = [3, 7, 30, 90];
+// And those on Market Research
+const RESEARCH_PERIODS = [7, 30, 90];
 
 // The background jobs whose next run the pages count down to
 export const PRICE_JOB = 'Jita price update';
@@ -657,13 +659,19 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
       skills: skills.map(({ id, name, level: needed, perLevel }) => ({ typeId: id, name, needed, level: levels && (levels[id] ?? 0), perLevel })) };
   }
 
-  /** Items and blueprints by name, for the Market Research page. */
+  /** Items and blueprints by name with what someone has of them, for the Market Research page. Prices are those at the station they picked. */
   api.get('/search', async (req, res) => {
     const { rows, total } = searchItems(staticData(), String(req.query.q ?? ''));
-    const { prices, averages } = market();
-    await sendPacked(req, res, { total, shortest: SHORTEST_SEARCH, rows: rows.map((r) => {
+    const station = stationOf(req), now = Date.now(), jita = market();
+    const prices = station === JITA ? jita.prices : hubPrices(db, station.id);
+    const held = ownedUnits(db, visibleOwners(req.user.id), rows);
+    const usualPrices = station === JITA ? overpriced(db, [...held.keys()], now, prices) : hubTrades.overpriced(station.regionId, prices);
+    // Jita's are those next to the name on an item's page. The app has no older prices of the other stations, only of sales in their regions.
+    const regional = station === JITA ? null : hubTrades.changes(station.regionId, rows.map((r) => r.typeId), RESEARCH_PERIODS);
+    await sendPacked(req, res, { total, shortest: SHORTEST_SEARCH, station: station.id, rows: rows.map((r) => {
       const { sell = null, buy = null } = prices.get(r.typeId) ?? {};
-      return { ...r, sell, buy, average: averages.get(r.typeId) ?? null };
+      return { ...r, sell, buy, average: jita.averages.get(r.typeId) ?? null, held: held.get(r.typeId) ?? 0, usualPrice: usualPrices.get(r.typeId) ?? null,
+        changes: regional ? regional.get(r.typeId) : jitaChanges(db, r.typeId, RESEARCH_PERIODS, sell, now) };
     }) });
   });
 
