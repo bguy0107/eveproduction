@@ -776,6 +776,10 @@ So run it on a machine that stays on, such as a VPS, rather than a computer that
 or tap it, for the hours of each of the last 7 days, and whether a day is being filled in. Below 95% it shows a warning sign. An item's page
 shows "15 of 24 hours" with a day that isn't complete.
 
+It says **Rebuilding** instead while any finished day of the past year still has missing hours that the app is going to fill in, and tells how
+many days are left when you point at it. Days from before the app first ran only count if `JITA_FILL_DAYS` includes them. A
+day that EVE Ref can't complete doesn't count once it has been tried.
+
 **How missed hours are filled in.**
 
 - Any finished day with less than 23 hours is worked out again in full, once EVE Ref has all its copies. That is after 00:30

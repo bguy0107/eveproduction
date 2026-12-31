@@ -147,7 +147,8 @@ export function createGapFiller({ db, wanted, contact, dbFile, now = Date.now, l
 }
 
 /**
- * How complete the readings of the Jita orders are: { percent, days }. The percentage covers yesterday and today so far.
+ * How complete the readings of the Jita orders are: { percent, rebuilding, days }. The percentage covers yesterday and
+ * today so far, and rebuilding is how many finished days still have hours to fill in.
  * Null when they were never read. pending: the days still to be filled in; filling: the one under way.
  */
 export function orderIntegrity(db, now, { pending = [], filling = null, fills = true } = {}) {
@@ -159,6 +160,7 @@ export function orderIntegrity(db, now, { pending = [], filling = null, fills = 
   // The time since the last reading only counts with the next one. By then it may turn out to be a gap.
   const upTo = now - readAt <= MAX_GAP_MS ? Math.max(readAt, today * DAY_MS) : now;
   const days = [];
+  const rebuild = new Set(pending);
   for (let day = today; day >= Math.max(first ?? today, today - SHOWN_DAYS + 1); day--) {
     const of = day === today ? (upTo - day * DAY_MS) / 60_000 : DAY_MINUTES;
     const { minutes = 0, filled = 0 } = known.get(day) ?? {};
@@ -167,9 +169,10 @@ export function orderIntegrity(db, now, { pending = [], filling = null, fills = 
     const state = day === today ? (gap && fills ? 'later' : 'today')
       : day === filling ? 'filling' : pending.includes(day) || (gap && fills && !filled && day === today - 1) ? 'waiting'
         : gap ? 'incomplete' : filled ? 'filled' : 'live';
+    if (state === 'waiting') rebuild.add(day); // yesterday isn't pending until its last copies are out
     days.push({ date: toDate(day), watched, of, state });
   }
   const recent = days.slice(0, 2);
   const sum = (key) => recent.reduce((all, d) => all + d[key], 0);
-  return { percent: sum('of') ? Math.round(sum('watched') / sum('of') * 100) : 100, days };
+  return { percent: sum('of') ? Math.round(sum('watched') / sum('of') * 100) : 100, rebuilding: rebuild.size, days };
 }

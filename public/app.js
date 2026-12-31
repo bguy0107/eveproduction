@@ -425,16 +425,18 @@ const hoursOf = (minutes) => String(Math.floor(minutes / 6 + 0.1) / 10);
 
 function drawIntegrity() {
   if (!clock.integrity) return;
-  const { percent } = clock.integrity;
-  if (integrity.value.dataset.shown === String(percent)) return;
-  integrity.value.dataset.shown = percent;
-  const low = percent < LOW_INTEGRITY;
+  const { percent, rebuilding } = clock.integrity;
+  const text = rebuilding ? 'Rebuilding' : `${percent}%`;
+  if (integrity.value.dataset.shown === text) return;
+  integrity.value.dataset.shown = text;
+  const low = rebuilding > 0 || percent < LOW_INTEGRITY;
   integrity.value.className = low ? 'caution-text with-sign' : '';
-  fill(integrity.value, low && cautionSign(), `${percent}%`);
+  fill(integrity.value, low && cautionSign(), text);
 }
 
 const integrityDetails = () => [
-  h('p', {}, 'How much of yesterday and today the app has read the Jita orders. It works out what sells in Jita from how they change.'),
+  clock.integrity.rebuilding > 0 && h('p', { class: 'caution-text' }, `${clock.integrity.rebuilding === 1 ? '1 day of the past year still has' : `${clock.integrity.rebuilding} days of the past year still have`} missing hours to fill in. Yesterday and today are ${clock.integrity.percent}% complete.`),
+  h('p', {}, `${clock.integrity.rebuilding ? '' : 'How much of yesterday and today the app has read the Jita orders. '}The app works out what sells in Jita from how the orders change.`),
   h('table', {}, h('tbody', {}, clock.integrity.days.map((d) => h('tr', {}, h('td', {}, d.date),
     h('td', {}, `${hoursOf(d.watched)} of ${hoursOf(d.of)} hours`),
     h('td', { class: ['later', 'waiting', 'incomplete'].includes(d.state) && 'caution-text' }, DAY_STATES[d.state]))))),
