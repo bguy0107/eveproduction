@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { openDb } from '../src/db.js';
 import { toDay } from '../src/history.js';
-import { createSignals, yearRange } from '../src/signals.js';
+import { createSignals, signalOf, yearRange } from '../src/signals.js';
 
 const END = toDay('2026-12-25');
 const NOW = Date.parse('2026-12-27T12:00:00Z');
@@ -10,13 +10,24 @@ const NOW = Date.parse('2026-12-27T12:00:00Z');
 const year = (price, volume = () => 5, length = 365) => Array.from({ length }, (_, i) => length - 1 - i)
   .map((ago) => ({ day: END - ago, average: price(ago), volume: volume(ago) })).filter((d) => d.volume > 0);
 
-test('the price now is compared with the lowest and highest of the year', () => {
+test('the year has a lowest, a highest and a latest price', () => {
   const range = yearRange(year((ago) => ago < 10 ? 108 : ago > 200 && ago < 220 ? 100 : 200, (ago) => ago ? 5 : 35), END);
   assert.deepEqual([range.price, range.low, range.high, range.lastVolume, range.dailyVolume], [108, 100, 200, 35, 6]);
-  assert.ok(Math.abs(range.aboveLowPct - 8) < 1e-9 && Math.abs(range.belowHighPct - 46) < 1e-9);
   // No sales on the newest day, so the last day it did sell counts
   const quiet = yearRange(year(() => 100, (ago) => ago ? 5 + ago : 0), END);
   assert.deepEqual([quiet.lastVolume, quiet.lastDay], [6, END - 1]);
+});
+
+test('the Jita price now makes a yearly low or high', () => {
+  const status = (sell, price, low = 100, high = 200) => signalOf({ price, low, high }, sell)?.status ?? null;
+  assert.deepEqual(signalOf({ price: 130, low: 100, high: 200 }, 105).status, 'low');
+  assert.ok(Math.abs(signalOf({ price: 130, low: 100, high: 200 }, 105).offPct - 5) < 1e-9);
+  assert.deepEqual([110, 111, 60].map((sell) => status(sell, 100)), ['low', null, 'low']);
+  assert.deepEqual([179, 180, 220, 221].map((sell) => status(sell, 190)), [null, 'high', 'high', null]);
+  assert.equal(status(190, 150), null); // asked, but not paid
+  assert.equal(status(undefined, 100), null);
+  // Steady: near both
+  assert.equal(status(105, 105, 100, 110), null);
 });
 
 test('a single stray sale is neither a low nor the price now', () => {
@@ -37,22 +48,26 @@ test('the list is worked out in the background, and again when a day is added', 
   const add = db.prepare('INSERT OR REPLACE INTO history_days VALUES (?, ?, ?, ?, ?, ?)');
   const file = db.prepare('INSERT INTO history_files VALUES (?, 1, 1)');
   const trade = (id, days) => days.forEach((d) => add.run(id, d.day, d.average, d.average, d.average, d.volume));
-  trade(1, year((ago) => ago < 5 ? 109 : ago === 200 || ago === 201 || ago === 202 ? 100 : 150));
-  trade(2, year((ago) => ago < 5 ? 111 : ago === 200 || ago === 201 || ago === 202 ? 100 : 150));
+  trade(1, year((ago) => ago < 5 ? 130 : ago === 200 || ago === 201 || ago === 202 ? 100 : 150));
+  trade(2, year((ago) => ago < 5 ? 130 : ago === 200 || ago === 201 || ago === 202 ? 100 : 150));
   trade(3, year(() => 100)); // not on the market any more
   file.run(END);
   const type = (id, more) => [id, { id, name: `Item ${id}`, marketGroupId: 1, published: 1, ...more }];
   const data = { types: new Map([type(1), type(2), type(3, { marketGroupId: null })]) };
   const signals = createSignals(db);
-  assert.equal(signals.count({ types: new Map() }, NOW).count, null);
-  assert.equal(signals.count(data, NOW).count, null); // started
-  assert.deepEqual([...(await signals.rows(data, NOW)).keys()], [1]);
-  assert.deepEqual(signals.count(data, NOW), { count: 1, at: NOW });
+  const prices = new Map([[1, { sell: 109 }], [2, { sell: 160 }], [3, { sell: 100 }]]);
+  assert.equal(signals.count({ types: new Map() }, prices, NOW).count, null);
+  assert.equal(signals.count(data, prices, NOW).count, null); // started
+  assert.deepEqual([...(await signals.rows(data, prices, NOW)).keys()], [1]);
+  assert.deepEqual(signals.count(data, prices, NOW), { count: 1, at: NOW });
 
-  trade(2, [1, 2, 3].map((n) => ({ day: END + n, average: 105, volume: 5 })));
+  // New prices count at once
+  assert.equal(signals.count(data, new Map([[1, { sell: 120 }]]), NOW).count, 0);
+
+  trade(2, [1, 2, 3].map((n) => ({ day: END + n, average: 165, volume: 5 })));
   for (const n of [1, 2, 3]) file.run(END + n);
   const later = NOW + 3 * 86_400_000;
-  assert.equal(signals.count(data, later).count, 1); // still the old answer, while it reads
+  assert.equal(signals.count(data, prices, later).count, 1); // still the old answer, while it reads
   await new Promise((r) => setTimeout(r, 20));
-  assert.deepEqual(signals.count(data, later + 1), { count: 2, at: later });
+  assert.deepEqual(signals.count(data, prices, later + 1), { count: 2, at: later });
 });

@@ -142,6 +142,9 @@ button.unfold[aria-expanded=true]::before { content: "▾"; }
 .contents { max-width: 52rem; }
 .contents h3 { margin: 1rem 0 .5rem; font-size: 1rem; }
 .contents .total { margin-bottom: 0; }
+.signal { font-weight: 600; white-space: nowrap; }
+.signal.low { color: var(--bad); }
+.signal.high { color: var(--accent); }
 .contract-state { font-weight: 600; }
 .contract-state.open, .contract-state.progress { color: var(--accent); }
 .contract-state.ended { color: var(--warn); }

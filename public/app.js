@@ -79,7 +79,7 @@ function showSignIn() {
     h('p', { class: 'quiet small' }, 'You sign in on EVE’s own site. The app can read your assets, blueprints, industry jobs, contracts, market orders, wallets, skills, standings and planetary colonies. It can also open the market window in your game when you ask it to. It can’t change anything else in game.')));
 }
 
-/** How many builds and inventions are queued, things are on the Wish List, jobs are ready to deliver, contracts are open, orders are beaten, items are near their yearly low, structures have items to ship and characters have an extractor that stopped, in the menu on every page. */
+/** How many builds and inventions are queued, things are on the Wish List, jobs are ready to deliver, contracts are open, orders are beaten, items are near their yearly low or high, structures have items to ship and characters have an extractor that stopped, in the menu on every page. */
 const bubbles = Object.fromEntries(['queue', 'invention-queue', 'wishlist', 'jobs', 'contracts', 'orders', 'signals', 'shipping', 'planets'].map((key) => [key, h('span', { class: 'bubble', hidden: true })]));
 
 /** Where this browser remembers which parts of the menu someone folded. */
@@ -505,7 +505,7 @@ function drawBubbles() {
   drawBubble(bubbles.jobs, clock.jobsReady.filter((t) => t <= now).length, 'ready to deliver');
   drawBubble(bubbles.contracts, clock.contractsEnd.filter((t) => t > now).length, 'open');
   drawBubble(bubbles.orders, clock.beaten.filter((margin) => !lowMargin({ margin })).length, 'undercut or outbid, without those with a caution or stop sign');
-  drawBubble(bubbles.signals, clock.signals, 'near their yearly low');
+  drawBubble(bubbles.signals, clock.signals, 'near their yearly low or high');
   drawBubble(bubbles.shipping, clock.toShip, clock.toShip === 1 ? 'structure with items' : 'structures with items');
   const idle = clock.extractorsStop.filter((t) => t <= now).length;
   drawBubble(bubbles.planets, idle, idle === 1 ? 'character needs attention' : 'characters need attention');
@@ -1326,52 +1326,54 @@ async function showMargins() {
 
 // ---- Market Signals ----
 
-const signalFilter = { text: '', sales: '1', fell: '0' };
-const FELL_CHOICES = [['0', 'Any drop from its high'], ['10', '10%+ below its high'], ['25', '25%+ below its high'], ['50', '50%+ below its high']];
-const signalSort = { key: 'aboveLow', down: false };
+const signalFilter = { text: '', status: '', sales: '1' };
+const SIGNALS = { low: 'Yearly Low', high: 'Yearly High' };
+const signalSort = { key: 'off', down: false };
 
 async function showSignals() {
-  const data = await pageData('/signals');
-  const { rows, nearLowPct, minSold, salesDays, archive } = data;
+  const { rows, nearPct, minSold, salesDays, archive } = await pageData('/signals');
   const station = stationNamed(JITA_STATION);
   const salesSpan = `Average over ${periodName(salesDays)}, across ${station.region}`;
   const columns = [
     { key: 'name', label: 'Item', value: (r) => r.name, cell: (r) => itemCell(r, r.group) },
     { key: 'game', label: 'In game', text: true, cell: (r) => marketButton(r.typeId, r.name, 'Open', { class: 'small', 'aria-label': `Open ${r.name} in the in-game market`,
       onclick: (e) => openMarket(e.currentTarget, r.typeId, r.name, showSales(r.typeId, r.name, perDay(r.dailyVolume), salesSpan, station)) }) },
-    { key: 'aboveLow', label: 'Above low', rising: true, help: 'How far the price is above the lowest of the past year', value: (r) => r.aboveLowPct,
-      cell: (r) => r.aboveLowPct < 0.05 ? h('strong', {}, 'At its low') : `${r.aboveLowPct.toFixed(1)}%` },
-    { key: 'price', label: 'Price', help: `What it sold for lately across ${station.region}: the middle one of the last three daily averages`, value: (r) => r.price, cell: (r) => isk(r.price) },
-    { key: 'low', label: 'Yearly low', help: 'The lowest price of the past year, counted the same way, so one stray cheap sale isn’t a low', value: (r) => r.low, cell: (r) => isk(r.low) },
-    { key: 'high', label: 'Yearly high', help: 'The highest price of the past year, and how far the price is below it now', value: (r) => r.belowHighPct,
-      cell: (r) => [isk(r.high), h('small', {}, `now ${r.belowHighPct.toFixed(0)}% below`)] },
-    { key: 'sell', label: 'Jita sell price', help: 'The lowest sell order in Jita 4-4 right now', value: (r) => r.sell, cell: (r) => isk(r.sell) },
+    { key: 'status', label: 'Status', text: true, value: (r) => SIGNALS[r.status], cell: (r) => h('span', { class: `signal ${r.status}` }, SIGNALS[r.status]) },
+    { key: 'off', label: 'Distance', rising: true, help: 'How far the Jita price is from the yearly low or high in the Status column', value: (r) => Math.abs(r.offPct),
+      cell: (r) => Math.abs(r.offPct) < 0.05 ? `At its ${r.status}` : `${Math.abs(r.offPct).toFixed(1)}% ${r.offPct > 0 ? 'above' : 'below'}` },
+    { key: 'sell', label: 'Jita price now', help: 'The lowest sell order in Jita 4-4', value: (r) => r.sell, cell: (r) => isk(r.sell) },
+    { key: 'price', label: 'Sold for', help: `What it sold for lately across ${station.region}: the middle one of the last three daily averages`, value: (r) => r.price, cell: (r) => isk(r.price) },
+    { key: 'low', label: 'Yearly low', help: 'The least it sold for in the past year, as the middle one of three daily averages in a row, so one stray cheap sale isn’t a low', value: (r) => r.low, cell: (r) => isk(r.low) },
+    { key: 'high', label: 'Yearly high', help: 'The most it sold for in the past year, counted the same way', value: (r) => r.high, cell: (r) => isk(r.high) },
     { key: 'last', label: 'Sold latest day', help: `Units sold across ${station.region} on the last day it sold that the app knows of`, value: (r) => r.lastVolume,
       cell: (r) => [perDay(r.lastVolume), h('small', {}, r.lastDay)] },
     { key: 'sales', label: 'Sold per day', help: salesSpan, value: (r) => r.dailyVolume, cell: (r) => perDay(r.dailyVolume) },
   ];
-  const matches = () => rows.filter((r) => r.dailyVolume >= Number(signalFilter.sales) && r.belowHighPct >= Number(signalFilter.fell) && `${r.name} ${r.group}`.toLowerCase().includes(signalFilter.text.toLowerCase()));
+  const inStatus = (status) => rows.filter((r) => r.status === status).length;
+  const matches = () => rows.filter((r) => (!signalFilter.status || r.status === signalFilter.status) && r.dailyVolume >= Number(signalFilter.sales) &&
+    `${r.name} ${r.group}`.toLowerCase().includes(signalFilter.text.toLowerCase()));
   const loading = archive && archive.days < archive.wanted * 0.95;
   const grid = table(columns, matches(), signalSort, rows.length ? 'Nothing matches these filters.'
-    : loading ? 'The past year of prices is still loading. Items show here once the app has it.' : `Nothing is within ${nearLowPct}% of its yearly low right now.`);
+    : loading ? 'The past year of prices is still loading. Items show here once the app has it.' : `Nothing is within ${nearPct}% of its yearly low or high right now.`);
   const total = h('p', { class: 'total', role: 'status' });
-  const refilter = () => {
+  const drawTotal = () => {
     const n = matches().length;
-    fill(total, h('strong', {}, whole.format(n)), n === 1 ? ' item' : ' items', n < rows.length && h('span', { class: 'quiet' }, ` of the ${whole.format(rows.length)} near their yearly low`));
+    fill(total, h('strong', {}, whole.format(n)), n === 1 ? ' item' : ' items', n < rows.length && h('span', { class: 'quiet' }, ` of ${whole.format(rows.length)}`));
   };
-  refilter();
+  const refilter = (key, value) => { signalFilter[key] = value; grid.filter(matches()); drawTotal(); };
+  drawTotal();
   fill(main,
     h('h1', {}, 'Market Signals'),
-    h('p', { class: 'quiet' }, `Every item whose price is within ${nearLowPct}% of its lowest of the past year.`),
+    h('p', { class: 'quiet' }, `Every item whose Jita price is within ${nearPct}% of its yearly low or yearly high right now.`),
     h('div', { class: 'filters' },
-      h('input', { type: 'search', placeholder: 'Search items', 'aria-label': 'Search items', value: signalFilter.text,
-        oninput: (e) => { signalFilter.text = e.target.value; grid.filter(matches()); refilter(); } }),
-      select('Sold per day', SALES_CHOICES, signalFilter.sales, (v) => { signalFilter.sales = v; grid.filter(matches()); refilter(); }),
-      select('Drop from yearly high', FELL_CHOICES, signalFilter.fell, (v) => { signalFilter.fell = v; grid.filter(matches()); refilter(); })),
+      h('input', { type: 'search', placeholder: 'Search items', 'aria-label': 'Search items', value: signalFilter.text, oninput: (e) => refilter('text', e.target.value) }),
+      select('Status', [['', 'Low and high'], ...Object.entries(SIGNALS).map(([key, label]) => [key, `${label} (${whole.format(inStatus(key))})`])], signalFilter.status, (v) => refilter('status', v)),
+      select('Sold per day', SALES_CHOICES, signalFilter.sales, (v) => refilter('sales', v))),
     total, grid.box,
     loading && rows.length > 0 && h('p', { class: 'small' }, 'The past year of prices is still loading, so items are missing.'),
-    h('p', { class: 'quiet small' }, `Items that rarely sell are left out: those below ${minSold} a day over the last ${salesDays} days, and those that sold on fewer than half of these days. So are items that weren’t on the market a year ago. `,
-      `Prices and sales cover ${station.region}, the region around Jita, up to one to three days ago. The Jita sell price is from ${time(station.pricesAt)}.`,
+    h('p', { class: 'quiet small' }, `The Jita price is the lowest sell order from ${time(station.pricesAt)}. For a yearly high, the item must have sold for that much lately too, because sell orders often ask more than people pay. Items near both their low and their high are left out, because their price was steady all year.`),
+    h('p', { class: 'quiet small' }, `Items that rarely sell are left out too: those below ${minSold} a day over the last ${salesDays} days, and those that sold on fewer than half of these days. So are items that weren’t on the market a year ago. `,
+      `Sales, lows and highs cover ${station.region}, the region around Jita, up to one to three days ago.`,
       archive ? '' : ' This server doesn’t load the history of the whole market, so only items people here own or could build are listed.'));
 }
 
