@@ -32,7 +32,7 @@ import { comparedOrders, itemsOrdered, orderCounts, orderOpened, orderRows, ORDE
 import { WALLETS } from './wallets.js';
 import { colonyRows, extractorWaits, PLANETS } from './planets.js';
 import { topSold } from './trading.js';
-import { BUILD_DAYS, realBuilds } from './real-profit.js';
+import { BUILD_DAYS, realBuilds } from './build-ledger.js';
 import { dashboard, GRAPH_DAYS, HOUR } from './totals.js';
 import { readProblems, readsVersion } from './reads.js';
 import { atMost } from './patience.js';
@@ -515,7 +515,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
       calculator: calculatorWith({}), stationCalculator: calculatorWith({ structure: 'station', rig: 'none' }) });
   }
 
-  api.get('/real-profit', async (req, res) => {
+  api.get('/build-ledger', async (req, res) => {
     const { types } = staticData(), owners = ownersFor(req);
     const { rows, ...more } = buildsOf(req);
     const { salesTax, brokerFee, productPrice } = pricingOf(req, null);

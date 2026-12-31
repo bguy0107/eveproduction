@@ -5,7 +5,7 @@ const header = document.querySelector('#header');
 const menu = document.querySelector('#menu');
 
 // A list of pages is a part of the menu that folds.
-const MENU = { dashboard: 'Dashboard', assets: 'Assets', Production: { jobs: 'Jobs', blueprints: 'What To Build', queue: 'Build Queue', 'real-profit': 'Real Profit' }, Market: { margins: 'Margin Finder', orders: 'Market Orders', research: 'Market Research' }, Invention: { 'invention-jobs': 'Recommended Jobs', 'invention-queue': 'Invention Queue', 'bpc-stock': 'T2 BPC Stock' }, wishlist: 'Wish List', contracts: 'Contracts', shipping: 'Ready To Sell', courier: 'Shipping Calculator', planets: 'Planetary Industry' };
+const MENU = { dashboard: 'Dashboard', assets: 'Assets', Production: { jobs: 'Jobs', blueprints: 'What To Build', queue: 'Build Queue', 'build-ledger': 'Build Ledger' }, Market: { margins: 'Margin Finder', orders: 'Market Orders', research: 'Market Research' }, Invention: { 'invention-jobs': 'Recommended Jobs', 'invention-queue': 'Invention Queue', 'bpc-stock': 'T2 BPC Stock' }, wishlist: 'Wish List', contracts: 'Contracts', shipping: 'Ready To Sell', courier: 'Shipping Calculator', planets: 'Planetary Industry' };
 const BANNER_PAGES = { settings: 'Settings', characters: 'Characters' };
 const PAGES = { ...Object.fromEntries(Object.entries(MENU).flatMap(([key, entry]) => typeof entry === 'string' ? [[key, entry]] : Object.entries(entry))), ...BANNER_PAGES };
 const ITEM_TAB = 'Item Details';
@@ -176,7 +176,7 @@ function route() {
   return { page: Object.hasOwn(PAGES, page) ? page : 'assets' };
 }
 
-const drawPage = ({ page, id, whose }) => ({ dashboard: showDashboard, assets: showAssets, blueprints: showBlueprints, margins: showMargins, research: showResearch, 'invention-jobs': showInventionJobs, queue: () => showQueue(), 'invention-queue': () => showInventionQueue(), 'bpc-stock': showBpcStock, wishlist: showWishlist, settings: showSettings, characters: showCharacters, jobs: showJobs, 'real-profit': showRealProfit, contracts: showContracts, orders: showOrders, shipping: showShipping, courier: showCourier, planets: showPlanets, contract: () => showContract(id), item: () => showItem(id, whose) }[page]());
+const drawPage = ({ page, id, whose }) => ({ dashboard: showDashboard, assets: showAssets, blueprints: showBlueprints, margins: showMargins, research: showResearch, 'invention-jobs': showInventionJobs, queue: () => showQueue(), 'invention-queue': () => showInventionQueue(), 'bpc-stock': showBpcStock, wishlist: showWishlist, settings: showSettings, characters: showCharacters, jobs: showJobs, 'build-ledger': showBuildLedger, contracts: showContracts, orders: showOrders, shipping: showShipping, courier: showCourier, planets: showPlanets, contract: () => showContract(id), item: () => showItem(id, whose) }[page]());
 
 async function show() {
   const asked = route();
@@ -343,7 +343,7 @@ const timers = h('div', { class: 'timers' });
 let clock = null; // { page, shown, latest, ahead, prices, assets, loads, askedAt }
 
 /** Pages whose data has a timer of its own */
-const READ_FOR = { queue: 'queue', 'invention-queue': 'queue', wishlist: 'wishlist', jobs: 'jobs', contracts: 'contracts', contract: 'contracts', orders: 'orders', dashboard: 'dashboard', 'real-profit': 'dashboard', margins: 'margins', planets: 'planets' };
+const READ_FOR = { queue: 'queue', 'invention-queue': 'queue', wishlist: 'wishlist', jobs: 'jobs', contracts: 'contracts', contract: 'contracts', orders: 'orders', dashboard: 'dashboard', 'build-ledger': 'dashboard', margins: 'margins', planets: 'planets' };
 /** The stations picked on a page that has prices for several */
 const stationsOn = (page) => page === 'margins' ? [marginFilter.station] : page === 'research' ? [research.station] : ['blueprints', 'item', 'queue', 'invention-queue', 'bpc-stock'].includes(page) ? [pickedAt.station, pickedAt.materials] : [];
 /** Tells whether the server has read anything since that the page shows. */
@@ -836,7 +836,7 @@ const SOLD_CARDS = [
     note: (d) => `Fees are a ${feeText(d.brokerFee)} broker fee on both the purchase and the sale, and ${feeText(d.salesTax)} sales tax. ` },
   { key: 'built', title: 'Top 10 items by building profit', from: 'after being built', cost: 'Build cost',
     none: 'Nothing that was built has been sold at a profit in this time.',
-    note: (d) => `Built units come from your delivered industry jobs. Their build cost is an estimate of what you really paid: each job counts the oldest materials you had, and Jita prices for what isn’t on record. Real Profit has the details. Fees are a ${feeText(d.brokerFee)} broker fee and ${feeText(d.salesTax)} sales tax on the sale. ` },
+    note: (d) => `Built units come from your delivered industry jobs. Their build cost is an estimate of what you really paid: each job counts the oldest materials you had, and Jita prices for what isn’t on record. Build Ledger has the details. Fees are a ${feeText(d.brokerFee)} broker fee and ${feeText(d.salesTax)} sales tax on the sale. ` },
 ];
 
 function soldCard({ key, title, from, cost, none, note }, d) {
@@ -2322,7 +2322,7 @@ async function showJobs() {
   };
 }
 
-// ---- Real Profit ----
+// ---- Build Ledger ----
 
 const BUILD_STATES = { sold: 'Sold', part: 'Partly sold', unsold: 'Not sold yet', used: 'Used in other builds' };
 const BUILD_SPANS = ['7', '30', '90', '365'];
@@ -2347,8 +2347,8 @@ function costsRow(r, columns) {
     h('p', { class: 'quiet small' }, `Started ${time(r.startedAt)}.`, r.me !== null && ` Counted with ME ${r.me}${r.meKnown ? '' : ', a guess, because the app never saw the blueprint of this job'}.`))));
 }
 
-async function showRealProfit() {
-  const data = await forThisPage(api(`/real-profit?owner=${owner}`));
+async function showBuildLedger() {
+  const data = await forThisPage(api(`/build-ledger?owner=${owner}`));
   const { rows, problems } = data, owners = new Map(ownerOptions());
   const asked = new Set(problems.wallets?.logins.map((l) => l.name)); // one new sign-in covers both
   const colored = (n, text) => h('span', { class: n < 0 ? 'bad' : n > 0 ? 'good' : '' }, text);
@@ -2393,7 +2393,7 @@ async function showRealProfit() {
   drawTotal();
 
   fill(main,
-    h('h1', {}, 'Real Profit'),
+    h('h1', {}, 'Build Ledger'),
     h('p', { class: 'quiet' }, 'What your finished builds cost with the prices you paid, and what they earned once sold.'),
     h('div', { class: 'caution' }, h('strong', {}, 'These figures are estimates.'), ' EVE doesn’t say which materials went into which job, or which unit was sold. The app takes the oldest first: each job uses the oldest materials you bought or made, and each sale sells the oldest unit.'),
     problems.wallets && readProblems(problems.wallets, 'wallets'),

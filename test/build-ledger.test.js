@@ -8,7 +8,7 @@ import { createCalculator, readSettings } from '../src/costs.js';
 import { saveJobs } from '../src/jobs.js';
 import { saveAssets } from '../src/sync.js';
 import { saveTransactions } from '../src/wallets.js';
-import { matchBuilds, realBuilds } from '../src/real-profit.js';
+import { matchBuilds, realBuilds } from '../src/build-ledger.js';
 
 const DAY = 86_400_000, NOW = Date.now(), STATION = 60003760, STRUCTURE = 1_030_000_000_001;
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6 * Math.max(1, Math.abs(b)), `${a} is not ${b}`);
