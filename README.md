@@ -54,7 +54,7 @@ market history loads, it says longer time frames may be missing, and while Jita 
 **Something blank, old or missing?** That is often a limit of the data EVE gives out, and expected on a new server. See
 [Data limitations](#data-limitations) first, and [Where the data comes from](#where-the-data-comes-from) for what loads when.
 
-It runs in Docker. You need Docker with the Compose plugin, version 2.24 or newer.
+It runs in Docker. You need Docker with the Compose plugin, version 2.24 or newer, and a server with [2 GB of memory or more](#server-specifications).
 
 ## Where the data comes from
 
@@ -71,9 +71,46 @@ It runs in Docker. You need Docker with the Compose plugin, version 2.24 or newe
 
 The large loads run in the background, one at a time, newest days first. The pages work meanwhile, and a restart goes on where a load stopped.
 
-**What the server needs for this:** to stay on, about 600 MB of free memory while past Jita sales load, and disk space for a database that
-starts around 600 MB and grows by a few hundred MB a year. If your connection or hosting has a data limit, set `JITA_FILL_DAYS` in `.env`
-before the first start, because the year of Jita sales is by far the largest download.
+See [Server specifications](#server-specifications) for what the server needs for this.
+
+## Server specifications
+
+For one corporation, on a VPS or a local VM:
+
+| | Minimum | Recommended |
+| --- | --- | --- |
+| Processor | 1 core | 2 cores |
+| Memory | 2 GB | 4 GB |
+| Free disk space | 10 GB | 25 GB, on an SSD |
+| Data, first month | 200 GB | 200 GB or more |
+| Data, every month after | 50 GB | 50 GB or more |
+| Connection | 20 Mbit/s | 100 Mbit/s |
+| Uptime | Can be off for a while, and [catches up](#why-the-server-has-to-keep-running) | Always on |
+
+It needs Linux with Docker and the Compose plugin, version 2.24 or newer. The sizes leave room for the system, Docker and Caddy.
+
+**What they are based on.** Measured on a 2.3 GHz server processor, without anyone signed in:
+
+| | Normal use | While the [year of Jita sales](#how-missed-hours-are-filled-in) loads |
+| --- | --- | --- |
+| Memory | 250 to 350 MB, up to about 460 MB | Up to about 750 MB |
+| Processor | About 10 seconds of work at each price refresh, otherwise almost idle | One core busy, 4 to 5 minutes for each day of sales |
+| Download | About 24 MB at each price refresh, and 6 MB an hour for contracts | About 350 MB for each day of sales |
+
+**Estimates, not measured:**
+
+- **Data:** the downloads above add up to about 40 GB a month. The first loads add about 125 GB, once.
+- **Disk:** the database starts at around 600 MB with three years of history, and grows by a few hundred MB a year. The rest is for Docker's images,
+  copies made while updating, and [backups](#update-and-back-up), which are each as large as the database.
+- **Time:** the year of Jita sales takes 26 to 30 hours at the speed above. A slower or shared processor needs longer, and with a single core
+  the pages can be slow until it is done.
+- **More people:** each character and corporation adds a little memory and data. The recommended size should do for a corporation of a few dozen people.
+
+**On a smaller server,** change these in `.env`:
+
+- `JITA_FILL_DAYS=30` brings the first load down from 125 to about 10 GB. It needs as much memory as a year, but only for 2 to 3 hours.
+- `JITA_FILL_DAYS=0` avoids that load, so 1 GB of memory should do, but hours the app misses stay missing.
+- `MARKET_REFRESH_MINUTES=60` halves the data for prices. They are then up to an hour old, and the estimate of Jita sales is less exact.
 
 ## Data limitations
 
@@ -199,7 +236,7 @@ The items people paste are sent to Janice, and the two systems, the volume and t
 
 ## Deploy it on a VPS
 
-1. Point a domain name at the server, and open ports 80 and 443.
+1. Pick a server with [2 cores and 4 GB of memory](#server-specifications), point a domain name at it, and open ports 80 and 443.
 2. In the EVE developer portal, set the callback URL to `https://your-domain/auth/callback`.
 3. Copy the project and `.env` to the server, and set `BASE_URL=https://your-domain`. Set `ALLOWED_CORPORATION_IDS` too,
    so a stranger can't be the first to sign in. Check that `ESI_CONTACT` is filled in.
@@ -817,7 +854,7 @@ an update it goes on with the days that are left, and only starts the day it was
 
 - Any finished day with less than 23 hours is worked out again in full, once EVE Ref has all its copies. That is after 00:30
   EVE time, so hours missed today are filled in tomorrow.
-- It takes a few minutes and about 350 MB of download for each day, and up to about 600 MB of memory for the app meanwhile.
+- It takes a few minutes and about 350 MB of download for each day, and up to about 750 MB of memory for the app meanwhile.
 - This goes up to a year back. The newest days go first, and other loads get a turn after each day. After the first load, only
   days the app missed are left to do. A month offline takes about 10 GB and 2 to 3 hours.
 - `JITA_FILL_DAYS` in `.env` changes how far back. `30` is about 10 GB. `0` turns it off, and then missed hours stay missing. With
