@@ -123,6 +123,8 @@ tbody tr:hover td { background: color-mix(in srgb, var(--accent) 6%, transparent
 .tile.none strong { color: var(--quiet); }
 .tile small { min-height: 1.5em; }
 .tile[aria-pressed=true] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--panel)); }
+.slots { margin: 1.25rem 0; }
+.slots .scroll { margin: .6rem 0; }
 .job-status { font-weight: 600; }
 .job-status.ready { color: var(--accent); }
 .job-status.paused { color: var(--warn); }

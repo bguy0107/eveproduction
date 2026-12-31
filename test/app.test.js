@@ -1226,6 +1226,29 @@ test('the jobs page lists personal and corporation jobs with their status', asyn
   assert.deepEqual([jobWaits.length, jobWaits.filter((ms) => ms === 0).length], [3, 1]);
 });
 
+test('the jobs page counts the slots of each character, with the jobs they started for their corporation', async (t) => {
+  const { db, browser } = await startApp(t);
+  const director = browser(), member = browser();
+  await member.signIn('2-basic');
+  const slotsOf = async (who) => (await who.get('/jobs')).slots.map((c) => [c.name, c.jobsKnown, c.corporationUnread, c.needsLogin, ...Object.values(c.slots).map((s) => [s.total, s.jobs.length])]);
+  // Nobody has connected the corporation. Without any of the skills there is one slot of each kind.
+  assert.deepEqual(await slotsOf(member), [['Member', true, true, false, [1, 1], [1, 1], [1, 0]]]);
+  const before = (await member.get('/me')).jobsVersion;
+  await director.signIn('1-corp');
+  // Both corporation jobs, a reaction and a paused research job, are the member's, who can't see them in the list.
+  assert.deepEqual(await slotsOf(member), [['Member', true, false, false, [1, 1], [1, 2], [1, 1]]]);
+  assert.notEqual((await member.get('/me')).jobsVersion, before);
+  const levels = { 3387: 5, 24625: 4, 3406: 5, 24624: 5, 45748: 3 };
+  db.prepare('UPDATE characters SET skill_levels = ? WHERE id = 2').run(JSON.stringify(levels));
+  assert.deepEqual((await slotsOf(member))[0].slice(4), [[10, 1], [11, 2], [4, 1]]);
+  // The same job under both owners takes one slot
+  db.exec(`INSERT INTO jobs SELECT 'char:2', job_id, activity_id, blueprint_type_id, product_type_id, runs, licensed_runs, probability, status, starts_at, ends_at, location_id, installer_id
+    FROM jobs WHERE job_id = 11`);
+  assert.deepEqual((await slotsOf(member))[0].slice(4), [[10, 1], [11, 2], [4, 1]]);
+  db.exec("UPDATE characters SET skill_levels = NULL, scopes = '' WHERE id = 2; DELETE FROM job_reads WHERE owner = 'char:2'");
+  assert.deepEqual((await slotsOf(member))[0].slice(1, 5), [false, false, true, [null, 1]]);
+});
+
 test('corporation jobs are only for directors and people they approve', async (t) => {
   const { browser } = await startApp(t);
   const director = browser(), member = browser();

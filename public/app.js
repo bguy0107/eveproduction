@@ -2226,8 +2226,50 @@ function readProblems({ logins, waiting, errors, reading }, noun) {
   ];
 }
 
+const SLOT_KINDS = { manufacturing: 'Manufacturing', science: 'Science', reaction: 'Reactions' };
+
+/** How many more jobs each character can start. draw() keeps it current as jobs finish. */
+function slotList(characters, now) {
+  const isReady = (j) => j.status === 'ready' || (j.status === 'active' && j.endsAt <= now());
+  /** free is null when the skills or jobs aren't known */
+  const count = (c, kind) => {
+    const { total, jobs } = c.slots[kind];
+    const running = jobs.filter((j) => j.status === 'active' && !isReady(j));
+    return { total, free: total === null || !c.jobsKnown ? null : Math.max(0, total - jobs.length), ready: jobs.filter(isReady).length,
+      next: running.length ? Math.min(...running.map((j) => j.endsAt)) : null };
+  };
+  const cell = ({ total, free, ready, next }) => {
+    if (free === null) return h('td', {}, h('span', { class: 'quiet' }, '–'), total !== null && h('small', {}, `${plural(total, 'slot')} in all`));
+    const soon = ready ? `${whole.format(ready)} ready to deliver` : !free && next !== null && `next in ${jobTimeLeft(next - now())}`;
+    return h('td', {}, h('strong', { class: free ? 'good' : 'quiet' }, whole.format(free)), ` of ${whole.format(total)}`, soon && h('small', {}, soon));
+  };
+  const kinds = Object.keys(SLOT_KINDS), body = h('tbody');
+  let shown;
+  const draw = () => {
+    const counts = characters.map((c) => kinds.map((kind) => count(c, kind)));
+    const state = JSON.stringify(counts.flat().map((n) => [n.free, n.ready, !n.free && n.next !== null && jobTimeLeft(n.next - now())]));
+    if (state === shown) return;
+    shown = state;
+    // Characters that aren't known yet can't be added up.
+    const known = counts.filter((row) => row.every((n) => n.free !== null));
+    const sum = (i, key) => known.reduce((n, row) => n + row[i][key], 0);
+    fill(body, characters.map((c, i) => h('tr', {}, h('td', {}, c.name,
+      c.slots.manufacturing.total === null && h('small', {}, 'Skills not known yet'),
+      !c.jobsKnown && h('small', {}, 'Jobs not read yet'),
+      c.corporationUnread && h('small', { title: 'The app can’t see the jobs of this corporation until a director connects it. Jobs this character started for it also take slots.' }, 'Without corporation jobs')),
+    counts[i].map(cell))),
+    known.length > 1 && h('tr', {}, h('td', {}, h('strong', {}, 'Total'), known.length < characters.length && h('small', {}, 'Of the characters above that are known')), kinds.map((_, i) => h('td', {}, h('strong', {}, whole.format(sum(i, 'free'))), ` of ${whole.format(sum(i, 'total'))}`))));
+  };
+  draw();
+  const logins = me.demo ? [] : characters.filter((c) => c.needsLogin);
+  return { draw, el: h('section', { class: 'slots' }, h('h2', {}, 'Free job slots'),
+    h('div', { class: 'scroll' }, h('table', {}, headRow('Character', ...Object.values(SLOT_KINDS)), body)),
+    logins.map((c) => h('p', { class: 'small' }, `The app can’t read the skills of ${c.name} yet, so it can’t count its slots. `, loginLink(me.characters.find((m) => m.id === c.id)))),
+    h('p', { class: 'quiet small' }, 'Science is research, copying and invention. A finished job keeps its slot until you deliver it.')) };
+}
+
 async function showJobs() {
-  const { rows, problems } = await forThisPage(api(`/jobs?owner=${owner}`));
+  const { rows, slots, problems } = await forThisPage(api(`/jobs?owner=${owner}`));
   const now = () => Date.now() + clock.ahead;
   const status = (r) => r.status === 'active' && r.endsAt <= now() ? 'ready' : r.status;
   const owners = new Map(ownerOptions());
@@ -2297,11 +2339,13 @@ async function showJobs() {
   const refilter = () => { grid.filter(matches()); drawTotal(); drawTiles(); };
   drawTotal();
   drawTiles();
+  const slotTable = slotList(slots, now);
 
   fill(main,
     h('h1', {}, 'Jobs'),
     h('p', { class: 'quiet' }, 'Industry jobs that are running, paused, or done and waiting to be delivered in game.'),
     problems && readProblems(problems, 'jobs'),
+    slotTable.el,
     h('div', { class: 'tiles', role: 'group', 'aria-label': 'Running jobs by activity' }, tiles.map((t) => t.el)),
     h('div', { class: 'filters' },
       h('input', { type: 'search', placeholder: 'Search items, locations or people', 'aria-label': 'Search items, locations or people', value: jobFilter.text,
@@ -2313,6 +2357,7 @@ async function showJobs() {
     !me.corporations.length && h('p', { class: 'quiet small' }, 'Corporation jobs show here once a Director or the CEO connects the corporation, or a director approves you. ', h('a', { href: '#characters' }, 'Go to Characters')));
 
   tickPage = () => {
+    slotTable.draw();
     // A job finished: its status, the counts and maybe the filters change.
     if (readyOnes() !== ready) return refilter();
     for (const el of grid.box.querySelectorAll('[data-ends]')) {

@@ -7,7 +7,7 @@ export const JOBS = { table: 'job_reads', noun: 'jobs', role: 'Factory Manager o
   characterScope: CHARACTER_JOBS_SCOPE, corporationScope: CORPORATION_JOBS_SCOPE };
 
 // EVE's numbers for what a job does. Reactions have had two.
-const ACTIVITIES = {
+export const ACTIVITIES = {
   1: 'manufacturing', 3: 'time', 4: 'material', 5: 'copying', 7: 'reverse', 8: 'invention', 9: 'reaction', 11: 'reaction',
 };
 const OPEN = ['active', 'paused', 'ready'];

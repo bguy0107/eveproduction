@@ -9,7 +9,7 @@ each item costs to build, and compares that with current Jita 4-4 prices.
   to build or buy right now. Blueprints are under What To Build.
 - **Production**: a part of the menu that folds, with Jobs, What To Build and Build Queue. While it is folded, their counts show next to its name.
 - **Jobs**: the industry jobs of your characters and corporation that are running, paused or ready to deliver. The menu shows
-  how many are ready, and tiles at the top count the running ones by activity.
+  how many are ready, and tiles at the top count the running ones by activity. A table shows how many job slots each of your characters has free.
 - **What To Build**: profit on every item in the game that can be built, how many runs your materials already cover for the
   blueprints you own, and whether it sells enough to be worth building. Pick the trade hub to sell at and the one to buy materials at. Compare prices and sales over 1 day
   to 3 years. Only time frames this server has the data for are listed, so longer ones turn up as its history grows.
@@ -478,6 +478,13 @@ Jobs are read every 20 minutes, and at once when you press "Check for updates" u
 deliver as soon as its time is up, without waiting for that. It leaves the list once it is delivered in game and the app has read the jobs again. Corporation jobs are those started
 for the corporation, by anyone in it. The same people can see them who can see its assets.
 
+**Free job slots** lists every character you signed in with, whoever is picked under Whose jobs:
+
+- **Slots** come from skills: one of each kind, and one more for each level of Mass Production and Advanced Mass Production (manufacturing), Laboratory Operation and
+  Advanced Laboratory Operation (science), or Mass Reactions and Advanced Mass Reactions (reactions). Only the levels that work now count, which can be lower without a subscription. Skills are read about once an hour.
+- **What takes a slot:** running and paused jobs, and finished ones until they are delivered. Jobs a character started for its corporation count too, once a director connects that
+  corporation. Until then the character says **Without corporation jobs**, and can have fewer slots free than it shows.
+
 ## Contracts
 
 The list is read every 15 minutes, and at once when you press "Check for updates" under Characters. EVE gives contracts from the last 30 days, and older ones
@@ -698,6 +705,7 @@ With [Node.js](https://nodejs.org) 22.13 or newer you can also run it without Do
 | `src/invention-queue.js` | The Invention Queue: what each job buys, copies and moves, and what comes out |
 | `src/invention.js` | Tech II jobs to build or invent with the blueprints someone has |
 | `src/sync.js`, `src/jobs.js`, `src/contracts.js` | Reads assets and blueprints, industry jobs, and contracts |
+| `src/slots.js` | How many job slots each character has, and what takes them |
 | `src/planets.js` | Reads planetary colonies, and when each extractor stops |
 | `src/orders.js` | Reads market orders and compares them with the others at the same station |
 | `src/shipping.js` | What is waiting in the hangar for the market |
