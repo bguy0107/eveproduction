@@ -1336,7 +1336,7 @@ const SIGNALS = { low: 'Yearly Low', high: 'Yearly High' };
 const signalSort = { key: 'off', down: false };
 
 async function showSignals() {
-  const { rows, nearPct, minSold, salesDays, archive } = await pageData('/signals');
+  const { rows, nearPct, steadyPct, minSold, salesDays, archive } = await pageData('/signals');
   const station = stationNamed(JITA_STATION);
   const salesSpan = `Average over ${periodName(salesDays)}, across ${station.region}`;
   const columns = [
@@ -1376,7 +1376,7 @@ async function showSignals() {
       select('Sold per day', SALES_CHOICES, signalFilter.sales, (v) => refilter('sales', v))),
     total, grid.box,
     loading && rows.length > 0 && h('p', { class: 'small' }, 'The past year of prices is still loading, so items are missing.'),
-    h('p', { class: 'quiet small' }, `The Jita price is the lowest sell order from ${time(station.pricesAt)}. For a yearly high, the item must have sold for that much lately too, because sell orders often ask more than people pay. Items near both their low and their high are left out, because their price was steady all year.`),
+    h('p', { class: 'quiet small' }, `The Jita price is the lowest sell order from ${time(station.pricesAt)}. For a yearly high, the item must also have sold for no more than ${steadyPct}% less than that lately, because sell orders often ask more than people pay. Items within ${steadyPct}% of both their low and their high are left out, because their price was steady all year.`),
     h('p', { class: 'quiet small' }, `Items that rarely sell are left out too: those below ${minSold} a day over the last ${salesDays} days, and those that sold on fewer than half of these days. So are items that weren’t on the market a year ago. `,
       `Sales, lows and highs cover ${station.region}, the region around Jita, up to one to three days ago.`,
       archive ? '' : ' This server doesn’t load the history of the whole market, so only items people here own or could build are listed.'));

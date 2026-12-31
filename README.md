@@ -21,7 +21,7 @@ each item costs to build, and compares that with current Jita 4-4 prices.
 - **Margin Finder**: every item with a buy and a sell order at the trade hub you pick (Jita 4-4, Amarr, Dodixie, Rens or Hek) that sells at least once a day, highest margin first, after
   broker fees and sales tax. It starts with margins from 30% to 100%, items that sold 10 or more a day over the last 7 days,
   and a profit of at least 10 million ISK per day. You can change all of these.
-- **Market Signals**: every item whose Jita price is within 10% of its lowest or highest of the past year, marked Yearly Low or Yearly High, with how many sold on the latest day and per day. Items that rarely sell are left out. The menu shows how many there are.
+- **Market Signals**: every item whose Jita price is within 3% of its lowest or highest of the past year, marked Yearly Low or Yearly High, with how many sold on the latest day and per day. Items that rarely sell are left out. The menu shows how many there are.
 - **Market Orders**: the open buy and sell orders of the character you trade with, and whether each is the lowest sell or the
   highest buy order at its station. The page starts on Jita 4-4, and
   you can pick Amarr, Dodixie, Rens, Hek, any other station where you have orders, or all of them. The menu shows how many of that character's are undercut or outbid at any station,
@@ -390,7 +390,7 @@ The margin is what is left when you buy with a buy order at the highest buy pric
 
 ## Market Signals
 
-Lists every item on the market whose price in Jita is within 10% of its lowest or highest of the past year right now, with the status **Yearly Low** or **Yearly High**. The count in the menu covers
+Lists every item on the market whose price in Jita is within 3% of its lowest or highest of the past year right now, with the status **Yearly Low** or **Yearly High**. The count in the menu covers
 both, whatever you filter on the page.
 
 - **Jita price** is the lowest sell order in Jita 4-4, read with the other Jita prices. The time below it, in EVE time, says when. With a refresh every 30 minutes and lists from EVE that can be
@@ -399,8 +399,8 @@ both, whatever you filter on the page.
 - **Yearly low** and **yearly high** are the least and most an item sold for across The Forge over the past 365 days, each the middle one of three daily averages in a row, so one item sold to a 0.01 ISK
   buy order is not a low. Days with odd prices are left out first: more than twice or less than half of what the item usually sold for around then, which is the middle price of the nine days with sales that start or
   end with that day. A drop or rise that lasts more than half of those nine days is real and counts. A newer one counts too, once the last three days with sales are all like that and today's Jita price is close to them. EVE has no older sales for Jita 4-4 alone. **Sold for** is the same for the last three days with sales.
-- **Yearly Low** means that the Jita price is at most 10% above the yearly low. It can also be below it, when the price just fell further.
-- **Yearly High** means that the Jita price is within 10% of the yearly high, and that the item lately sold for that much too. Sell orders often ask more than people pay, so an asking price alone doesn't make a high.
+- **Yearly Low** means that the Jita price is at most 3% above the yearly low. It can also be below it, when the price just fell further.
+- **Yearly High** means that the Jita price is within 3% of the yearly high, and that the item lately sold for no more than 10% less than that high. Sell orders often ask more than people pay, so an asking price alone doesn't make a high.
 - **Sold latest day** is the last day it sold that the app knows of, usually one to three days ago, with its date. **Sold per day** is the average over 30 days.
 - **Left out** are items that sold less than 1 a day over the last 30 days or on fewer than half of those days, items that didn't sell in the last 7 days, items that weren't on the market
   a year ago, and blueprints, because the app keeps no sales history for them.

@@ -349,7 +349,7 @@ test('Market Signals lists what is near its yearly low or high, and the menu cou
   const pilot = browser();
   await pilot.signIn('1-basic');
   const { rows } = await pilot.get('/signals');
-  assert.ok(rows.length && rows.every((r) => ['low', 'high'].includes(r.status) && r.offPct <= 10 && r.dailyVolume >= 1));
+  assert.ok(rows.length && rows.every((r) => ['low', 'high'].includes(r.status) && r.offPct <= 3 && r.dailyVolume >= 1));
   assert.equal((await pilot.get('/me')).signals, rows.length);
   const [{ typeId, lastDay, lastVolume, sell }] = rows;
   assert.equal(lastVolume, db.prepare("SELECT volume FROM history_days WHERE type_id = ? AND day = unixepoch(?) / 86400").get(typeId, lastDay).volume);

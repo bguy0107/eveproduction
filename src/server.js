@@ -23,7 +23,7 @@ import { createHubTrades, hubPrices, hubPricesAt, materialPricesAt } from './hub
 import { ELSEWHERE, JITA, STATIONS } from './stations.js';
 import { sellSupply } from './supply.js';
 import { marginRows, tradeMargin } from './margins.js';
-import { createSignals, MIN_SOLD, NEAR_PCT, SALES_DAYS } from './signals.js';
+import { createSignals, MIN_SOLD, NEAR_PCT, SALES_DAYS, STEADY_PCT } from './signals.js';
 import { ownedUnits, searchItems, SHORTEST_SEARCH } from './search.js';
 import { copyStock, inventionJobs, techTwoCopies } from './invention.js';
 import { addInvention, changeInvention, changeInventionSetup, copiesThere, inventedFrom, inventionPlacesToFill, planInventions, queuedInventions, readyToMove, removeInvention, unfinishedInventions, withCopies } from './invention-queue.js';
@@ -508,7 +508,7 @@ export function createServer({ db, config, gaps = null, esi, sso, accounts, sync
     const now = Date.now(), days = Math.min(config.historyDays, 365);
     const found = await signals.rows(data, prices.prices, now);
     await sendPacked(req, res, {
-      nearPct: NEAR_PCT, minSold: MIN_SOLD, salesDays: SALES_DAYS,
+      nearPct: NEAR_PCT, steadyPct: STEADY_PCT, minSold: MIN_SOLD, salesDays: SALES_DAYS,
       archive: days ? { ...archiveProgress(db, days, now), wanted: days } : null,
       rows: [...found].map(([typeId, { lastDay, ...signal }]) => {
         const { name, group } = data.types.get(typeId);

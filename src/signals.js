@@ -2,7 +2,9 @@ import { inPortions, median, STRAY_FACTOR, tradeReader, tradedTypes } from './hi
 
 const YEAR = 365;
 /** An item is listed while its price is within this many percent of its lowest or highest of the year. */
-export const NEAR_PCT = 10;
+export const NEAR_PCT = 3;
+/** An item within this many percent of both had a steady price all year. A yearly high also needs sales this close to it. */
+export const STEADY_PCT = 10;
 /** Units a day over the last SALES_DAYS days. Items that sell less are left out, and so are those that sold on fewer than half of these days. */
 export const MIN_SOLD = 1;
 export const SALES_DAYS = 30;
@@ -56,17 +58,17 @@ function settle({ newPrice, ...range }, sell) {
 
 /**
  * Whether an item is near its yearly 'low' or 'high' now, and how many percent above that it is (negative when below), or null when it is near neither.
- * sell: the lowest sell order in Jita 4-4. Near both means that the price was steady all year, which is no signal.
+ * sell: the lowest sell order in Jita 4-4. One within STEADY_PCT of both had a steady price all year, which is no signal.
  *
  * Sell orders usually ask more than what an item trades for. So one that is near the low says enough, also when it is even lower. For a high
  * people must have paid about that much too, and an order far above it only asks for more than anyone paid.
  */
 export function signalOf({ price, low, high }, sell) {
   if (!sell) return null;
-  const share = NEAR_PCT / 100, nearLow = sell <= low * (1 + share), nearHigh = sell >= high * (1 - share);
-  if (nearLow === nearHigh) return null;
-  if (nearLow) return { status: 'low', offPct: (sell / low - 1) * 100 };
-  return sell <= high * (1 + share) && price >= high * (1 - share) ? { status: 'high', offPct: (sell / high - 1) * 100 } : null;
+  const share = NEAR_PCT / 100, wide = STEADY_PCT / 100;
+  if (sell <= low * (1 + wide) && sell >= high * (1 - wide)) return null;
+  if (sell <= low * (1 + share)) return { status: 'low', offPct: (sell / low - 1) * 100 };
+  return sell >= high * (1 - share) && sell <= high * (1 + share) && price >= high * (1 - wide) ? { status: 'high', offPct: (sell / high - 1) * 100 } : null;
 }
 
 // Prices of the year only change when a day is added. EVE's own API adds those item by item, so this is worked out again after a while.
