@@ -109,7 +109,9 @@ It needs Linux with Docker and the Compose plugin, version 2.24 or newer. The si
 **On a smaller server,** change these in `.env`:
 
 - `JITA_FILL_DAYS=30` brings the first load down from 125 to about 10 GB. It needs as much memory as a year, but only for 2 to 3 hours.
-- `JITA_FILL_DAYS=0` avoids that load, so 1 GB of memory should do, but hours the app misses stay missing.
+- `JITA_FILL_DAYS=0` is for a server with only 1 GB of memory. Set it before the first start, or before you update from a version without "Jita
+  History" at the top. It turns off all filling in: the past year isn't loaded, and hours the app misses later stay missing too. That 1 GB is
+  enough then is an estimate, from the 460 MB of normal use.
 - `MARKET_REFRESH_MINUTES=60` halves the data for prices. They are then up to an hour old, and the estimate of Jita sales is less exact.
 
 ## Data limitations
@@ -277,7 +279,9 @@ reloaded within about a minute.
 An update can add to the market history it keeps, and then loads the older files again. See [how long that takes](#the-first-load-takes-a-while).
 
 **From a version without "Jita History" at the top:** the app then loads a year of Jita sales once, [about 125 GB over 1 to 2
-days](#how-missed-hours-are-filled-in). To load less, set `JITA_FILL_DAYS` in `.env` before you update.
+days](#how-missed-hours-are-filled-in). That takes up to about 750 MB of memory.
+To load less, set `JITA_FILL_DAYS` in `.env` before you update. If the server has only 1 GB of memory, set it to `0`, which also [turns off filling in
+missed hours](#server-specifications).
 
 To back up, stop the app so the database is complete, copy it out, and start it again:
 
