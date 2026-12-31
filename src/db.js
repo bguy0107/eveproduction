@@ -60,7 +60,8 @@ CREATE TABLE IF NOT EXISTS jita_files (day INTEGER PRIMARY KEY);
 -- Estimated sales in Jita 4-4, and for how many minutes of each day its orders were watched
 CREATE TABLE IF NOT EXISTS jita_sales (
   type_id INTEGER, day INTEGER, low INTEGER NOT NULL, high INTEGER NOT NULL, PRIMARY KEY (type_id, day)) WITHOUT ROWID;
-CREATE TABLE IF NOT EXISTS jita_sales_days (day INTEGER PRIMARY KEY, minutes REAL NOT NULL);
+-- filled is 1 for days worked out again from EVE Ref's copies of the orders.
+CREATE TABLE IF NOT EXISTS jita_sales_days (day INTEGER PRIMARY KEY, minutes REAL NOT NULL, filled INTEGER NOT NULL DEFAULT 0);
 -- The Jita orders as last read, packed, so the estimate goes on where it was after a restart. Only ever one row.
 CREATE TABLE IF NOT EXISTS jita_reading (id INTEGER PRIMARY KEY CHECK (id = 1), at INTEGER NOT NULL, orders BLOB NOT NULL);
 
@@ -242,7 +243,7 @@ export function openDb(file) {
   const db = connect(file);
   db.exec(SCHEMA);
   // Added after the first release, so databases from then don't have it yet.
-  const added = [['characters', 'roles_checked_at', 'INTEGER'], ['corporations', 'hangar_names', 'TEXT'], ['corporations', 'hangars_at', 'INTEGER'], ['history_files', 'all_items', 'INTEGER NOT NULL DEFAULT 0'],
+  const added = [['characters', 'roles_checked_at', 'INTEGER'], ['corporations', 'hangar_names', 'TEXT'], ['corporations', 'hangars_at', 'INTEGER'], ['history_files', 'all_items', 'INTEGER NOT NULL DEFAULT 0'], ['jita_sales_days', 'filled', 'INTEGER NOT NULL DEFAULT 0'],
     ['types', 'volume', 'REAL'], ['types', 'published', 'INTEGER'], ['types', 'base_price', 'REAL'], ['blueprints', 'root_location_id', 'INTEGER'],
     ['blueprints', 'container_id', 'INTEGER'], ['blueprints', 'container_type_id', 'INTEGER'], ['blueprints', 'container_name', 'TEXT'],
     ['assets', 'hangar', 'INTEGER'], ['assets', 'assembled', 'INTEGER'],

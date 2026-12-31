@@ -21,6 +21,7 @@ import { loadMarket, updateIndustryData, updateJitaPrices } from './market.js';
 import { createBlueprintOffers, updateBlueprintSales } from './blueprint-sales.js';
 import { namePlaces } from './blueprint-copies.js';
 import { createArchiveReader, createHistory, importArchives, tradedTypes, typesToFollow } from './history.js';
+import { createGapFiller } from './jita-gaps.js';
 import { dropOldJitaDays, importJitaDays, JITA_DAYS } from './jita-history.js';
 import { importHubSales, updateHubPrices } from './hubs.js';
 import { createSalesTracker, loadReading, saveSales } from './jita-sales.js';
@@ -73,6 +74,9 @@ const refreshHistory = async () => {
 };
 // Orders are compared with the reading before, also when that was before a restart. It may be a little over two refreshes old.
 const sales = createSalesTracker({ maxGapMs: Math.max(2 * 3600_000, 2.5 * config.marketRefreshMs), last: loadReading(db) });
+// The demo reads the orders only once, so there is nothing to keep complete.
+const gaps = demo || config.jitaFillDays === 0 ? null : createGapFiller({ db, contact: config.contact, dbFile: config.dbFile,
+  wanted: config.jitaFillDays === null ? null : Math.min(config.jitaFillDays, config.jitaKeepDays) });
 const readJita = async () => {
   const reading = sales.start();
   const load = progress.start('prices');
@@ -111,7 +115,7 @@ if (demo) {
   seedDemoAccount(db);
 }
 
-const server = createServer({ db, config, esi, sso, accounts, sync, jobs, contracts, orders, wallets, planets, history, blueprintOffers, courier, schedule, progress, getStaticData: () => staticData })
+const server = createServer({ db, config, gaps, esi, sso, accounts, sync, jobs, contracts, orders, wallets, planets, history, blueprintOffers, courier, schedule, progress, getStaticData: () => staticData })
   .listen(config.port, () => console.log(`Open ${config.baseUrl}${demo ? ' (sample data)' : ''}`));
 
 // Docker sends SIGTERM to stop a container.
@@ -204,6 +208,20 @@ if (config.historyDays) {
         const count = await importArchives(db, { typeIds: tradedTypes(staticData), historyDays: config.historyDays,
           contact: config.contact, dbFile: config.dbFile, onDay: load.step });
         if (count) console.log(`Older market history is complete, ${count} days read.`);
+      } finally {
+        load.end();
+      }
+    });
+  });
+}
+if (gaps) {
+  repeat('Jita sales check', 3600_000, async () => {
+    if (!gaps.pending().length) return;
+    await takeTurns(async () => {
+      const load = progress.start('sales');
+      try {
+        const count = await gaps.run(load.step);
+        if (count) console.log(`Filled in Jita sales for ${count} day${count > 1 ? 's' : ''}.`);
       } finally {
         load.end();
       }

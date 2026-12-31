@@ -36,6 +36,8 @@ export function loadConfig({ demo = false } = {}) {
     hubDays: demo ? 14 : Math.min(90, Number(env.HISTORY_DAYS ?? 1095) || 0),
     // How many days of Jita prices and sales to keep. Left empty, nothing is deleted.
     jitaKeepDays: Math.max(Math.floor(Number(env.JITA_HISTORY_DAYS)) || 0, 0) || Infinity,
+    // How many past days of Jita sales to have. Null fills in what was missed since the app first ran.
+    jitaFillDays: /^\d+$/.test(env.JITA_FILL_DAYS?.trim() ?? '') ? Number(env.JITA_FILL_DAYS) : null,
     dbFile: path.join(ROOT, 'data', demo ? 'demo.sqlite' : 'app.sqlite'),
   };
 

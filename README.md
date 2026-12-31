@@ -64,19 +64,19 @@ These are not errors. The app shows "–" when it doesn't know something, instea
 
 | What you see | Why | When it fills in |
 | --- | --- | --- |
-| **Jita IV-4 "Sold per day (estimate)" shows "Expected" and a date** | EVE doesn't publish what sells in Jita alone. The app works it out by watching the orders, so it knows nothing from before it was installed. | [After the first full EVE day the app ran](#why-the-server-has-to-keep-running), from about 11:05 EVE time the day after. The item's page shows the expected date. Installed on Monday afternoon: the first figure is Tuesday's, and shows on Wednesday. |
+| **Jita IV-4 "Sold per day (estimate)" shows "Expected" and a date** | EVE doesn't publish what sells in Jita alone. The app works it out by watching the orders, so by default it knows nothing from before it was installed. | [The day after installing](#why-the-server-has-to-keep-running), from about 11:05 EVE time. The item's page shows the expected date. Installed on Monday afternoon: the first figure is Monday's, and shows on Tuesday. |
 | That estimate says "From 3 days" next to a longer period | Only that many days were watched so far. | One day is added every day. |
 | 2 and 3 year time frames are missing, or some value changes show "–" | Older history is still loading. | [About 2 hours](#the-first-load-takes-a-while) after the first start |
 | The Dashboard has no daily or weekly change for assets and market orders, and a short graph | EVE doesn't tell what those were worth earlier. | A day and a week after the first reading |
 | A contract says "Contents still loading" | EVE limits how many can be read at a time. | By itself, [oldest contracts last](#contracts) |
 
-Every server does its own watching. A test server and a live one have different Jita estimates, and a new one starts from nothing
-unless you [bring the database along](#update-and-back-up).
+Every server does its own watching, so a test server and a live one have slightly different Jita estimates. A new one starts from
+nothing, unless you [bring the database along](#update-and-back-up) or have it [fill in earlier days](#why-the-server-has-to-keep-running).
 
 **Always, because of what EVE offers:**
 
 - **Jita sales are an estimate**, shown as a low and a high figure. The app can't tell an order that sold out from one that was cancelled. A day the app
-  watched for less than 20 hours stays "–" for good.
+  watched for less than 20 hours shows "–" until it is [filled in](#why-the-server-has-to-keep-running).
 - **All other sales figures are for a whole region**, such as The Forge for Jita. EVE has none per station.
 - **Sales figures are never from today.** EVE publishes a day's sales at about 11:05 EVE time the next day. For the other trade hubs, and for some items
   in The Forge, they are 2 to 3 days old.
@@ -152,7 +152,7 @@ the background for [about 2 hours](#the-first-load-takes-a-while), and 2 and 3 y
 `ALLOWED_CORPORATION_IDS`, the first person to sign in decides which corporation can use the app.
 
 Keep the app running from then on. The estimate of what sells in Jita needs that, and its first figures take
-[a day or two](#why-the-server-has-to-keep-running).
+[about a day](#why-the-server-has-to-keep-running).
 
 **5. Connect corporation assets.** On the Characters page, choose "Connect corporation assets, jobs, contracts, orders and wallets" and sign in with a
 character that is the CEO or has the **Director** role. EVE doesn't share these assets with any lesser role. Nobody else sees
@@ -189,7 +189,7 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 
 Caddy gets the certificate and renews it. The app itself is only reachable through Caddy.
 
-Leave it running: the estimate of what sells in Jita [only covers the time the app is on](#why-the-server-has-to-keep-running).
+Leave it running: the estimate of what sells in Jita [needs the app to be on](#why-the-server-has-to-keep-running).
 
 To avoid typing both files each time, add `COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml` to the server's `.env`.
 
@@ -757,39 +757,54 @@ sold.
 
 #### Why the server has to keep running
 
-Nobody publishes what sells in Jita alone. The app has to see it happen, by reading the Jita orders every 30 minutes and
-noting what changed. While it is off, asleep or offline, nobody is watching, and those sales can't be looked up later.
-Everything else catches up by itself:
+Nobody publishes what sells in Jita alone. The app works it out by reading the Jita orders every 30 minutes and noting what
+changed. While it is off, asleep or offline, nobody is watching. It fills in those hours afterwards from the copies of the orders
+that EVE Ref saves every 30 minutes, but that is a large download.
+
+So everything catches up by itself:
 
 | Data | After the app was off |
 | --- | --- |
-| Jita units sold (estimate) | **Lost for good** if it was off for [more than about 2 hours](#why-the-server-has-to-keep-running) |
+| Jita units sold (estimate) | Filled in from EVE Ref, up to 14 days back. About 350 MB for each day |
 | Jita sell and buy prices | Filled in from EVE Ref, up to 93 days back |
 | The Forge's sales and prices | Filled in from EVE and EVE Ref |
 | Current prices, assets, jobs, contracts and market orders | Read again when it starts |
 
 So run it on a machine that stays on, such as a VPS, rather than a computer that sleeps. Nobody has to have the page open.
 
+**Jita Order Integrity**, at the top of every page, shows how much of yesterday and today the app has read the orders. Point at it,
+or tap it, for the hours of each of the last 7 days, and whether a day is being filled in. Below 95% it shows a warning sign. An item's page
+shows "15 of 24 hours" with a day that isn't complete.
+
+**How missed hours are filled in.**
+
+- Any finished day with less than 23 hours is worked out again in full, once EVE Ref has all its copies. That is after 00:30
+  EVE time, so hours missed today are filled in tomorrow.
+- It takes a few minutes and about 350 MB of download for each day, and up to about 600 MB of memory for the app meanwhile.
+- By default this covers the days since the app first ran, up to 14 days back. Longer outages keep a gap.
+- `JITA_FILL_DAYS` in `.env` changes that. A number, such as `30`, covers that many days, also from before the app was installed: about
+  10 GB for 30 days. `0` turns it off.
+- If EVE Ref can't be reached, the app tries again every hour. If EVE Ref itself missed part of a day, that part stays missing.
+
 **When a day shows up.** Days are EVE days, from 00:00 to 24:00 EVE time.
 
 - A day counts once the app has watched at least 20 of its 24 hours. Days with less show "–" and are left out of the
-  averages, not counted as zero sales.
+  averages, not counted as zero sales, until they are filled in.
 - A finished day shows from about 11:05 EVE time the next day, when EVE publishes The Forge's sales for it.
-- After installing, the first estimate is therefore for the first full EVE day the app runs, or for the day you installed it if
-  it started before about 03:30 EVE time. Longer periods say how many days they are based on, and get more reliable as days
-  build up.
-- Until then, the item's page shows the date the next figure is expected, worked out from what this server has watched so far. A long outage
-  can move it back a day.
+- After installing, the first estimate is therefore for the day you installed it, because the hours before that are filled in.
+  With `JITA_FILL_DAYS=0` it is for the first full EVE day the app runs. Longer periods say how many days they are based on, and
+  get more reliable as days build up.
+- Until then, the item's page shows the date the next figure is expected, worked out from what this server has watched so far.
 
 **What a restart costs.** Nothing, if the app is back within 2 hours of its last price refresh, as with a normal update.
 It saves the Jita orders at every refresh, and compares the first ones it reads after the restart with those. Only orders
-placed and sold out while it was off are missed. After a longer gap, too much happened unseen, so that time isn't counted,
-and more than 4 hours of it can cost the whole day. The same goes for when EVE can't be reached.
+placed and sold out while it was off are missed. After a longer gap, too much happened unseen, so that time isn't counted
+until it is filled in. The same goes for when EVE can't be reached.
 
 Updating from a version that didn't save the orders yet costs up to 30 minutes, once.
 
 **Moving to another server.** The estimates only exist in the app's database, so take a [backup](#update-and-back-up) along.
-Starting fresh on the new server starts them from nothing.
+Otherwise the new server starts from nothing, and only `JITA_FILL_DAYS` can bring earlier days back.
 
 Jita figures are kept forever and take a few hundred MB a year. To limit that, set `JITA_HISTORY_DAYS` in `.env`.
 Deleted sales can't be loaded again.
@@ -860,7 +875,7 @@ With [Node.js](https://nodejs.org) 22.13 or newer you can also run it without Do
 | `src/blueprint-sales.js` | Which blueprints are really for sale, and where |
 | `src/blueprint-copies.js` | Blueprint copies in public contracts, from EVE Ref |
 | `src/history.js`, `src/archive*.js` | Market history from EVE and EVE Ref |
-| `src/jita-history.js`, `src/jita-sales.js` | Daily Jita prices from EVE Ref, and the sales estimate |
+| `src/jita-history.js`, `src/jita-sales.js`, `src/jita-gaps.js` | Daily Jita prices from EVE Ref, the sales estimate, and filling in what it missed |
 | `src/progress.js` | How long running loads will still take, for the warning at the top |
 | `src/fees.js` | Sales tax and broker fee from a character's skills and standings |
 | `src/margins.js` | What is left between a station's buy and sell orders after fees |

@@ -142,7 +142,7 @@ export function seedSampleMarket(db) {
   transaction(db, () => {
     for (let day = today - 90; day < today; day++) {
       db.prepare('INSERT OR REPLACE INTO jita_files VALUES (?)').run(day);
-      if (day >= today - 20) db.prepare('INSERT OR REPLACE INTO jita_sales_days VALUES (?, 1440)').run(day);
+      if (day >= today - 20) db.prepare('INSERT OR REPLACE INTO jita_sales_days (day, minutes) VALUES (?, 1440)').run(day);
       SAMPLE.prices.forEach(([id, sell, buy], n) => {
         const wave = 0.97 + 0.06 * Math.sin(day / 9 + n);
         addPrice.run(id, day, sell * wave, buy * wave);

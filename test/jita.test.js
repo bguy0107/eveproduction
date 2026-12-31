@@ -13,7 +13,7 @@ const JITA = 60003760;
 test('only Jita 4-4 orders count, and reading stops after The Forge', async () => {
   const read = [];
   function* lines() {
-    for (const line of ['type_id,region_id,is_buy_order,location_id,min_volume,order_id,price,volume_remain',
+    for (const line of ['type_id,region_id,is_buy_order,location_id,min_volume,order_id,price,volume_remain,volume_total,issued,duration',
       `34,10000001,false,${JITA},1,1,1,5`, `34,10000002,false,${JITA},1,2,4.5,5`, `34,10000002,false,${JITA},1,3,4.2,5`,
       '34,10000002,false,60003761,1,4,2,5', `34,10000002,true,${JITA},1,5,3.9,5`, `34,10000002,true,${JITA},1000,6,4.1,5000`,
       `35,10000002,true,${JITA},1,7,16,5`, `36,10000002,true,${JITA},1,8,70,5`, '34,10000003,false,1,1,9,1,1', 'never read']) {
@@ -91,7 +91,7 @@ test('a new order that has already sold some counts, but an older one seen for t
 
 test('a list with many orders left out, a failed reading and a long gap are not taken for sales', () => {
   assert.deepEqual(readings([order(1, 100), ...others], others.slice(0, 20), [order(1, 50), ...others], [order(1, 40), ...others]),
-    [null, null, null, { low: 10, high: 10 }]);
+    [null, null, { low: 50, high: 50 }, { low: 10, high: 10 }]);
   const tracker = createSalesTracker();
   const read = (at, orders, finish = true) => { const r = tracker.start(NOW + at); r.add(orders); return finish ? r.finish() : null; };
   read(0, [order(1, 100), ...others]);
@@ -127,9 +127,9 @@ test('after a restart the estimate goes on from the reading before it', () => {
   restart();
   assert.equal(read(62 + 121, [order(big, 10), ...others]), null);
   assert.equal(db.prepare('SELECT SUM(minutes) AS m FROM jita_sales_days').get().m, 62);
-  // Part of the list was left out, so nothing may be compared with it
+  // Part of the list was left out, so the reading before it is kept
   read(190, others.slice(0, 20));
-  assert.equal(loadReading(db), null);
+  assert.equal(loadReading(db).at, NOW + 183 * 60_000);
 });
 
 test('estimates are kept below what the whole region sold, and only full days show', () => {
@@ -157,6 +157,12 @@ test('the expected date of the next estimate follows from what was watched', () 
   assert.equal(next('30T12:00', ['29T01:00', '29T22:00'], ['30T00:00', '30T11:45']), '2026-12-31T11:05');
   assert.equal(next('30T12:00', ['30T00:00', '30T06:00']), '2027-01-01T11:05'); // off for six hours
   assert.equal(next('30T09:00', ['30T00:00', '30T06:00']), '2026-12-31T11:05'); // off for three
+  // Every day gets one when missed hours are filled in
+  const db = openDb(':memory:');
+  assert.equal(nextEstimateAt(db, at('30T07:00'), true), at('31T11:05'));
+  saveSales(db, { from: at('29T20:00'), to: at('29T22:00'), sold: new Map() });
+  assert.equal(nextEstimateAt(db, at('30T07:00'), true), at('30T11:05'));
+  assert.equal(nextEstimateAt(db, at('30T12:00'), true), at('31T11:05'));
 });
 
 test('nothing is deleted unless a limit is set', async () => {

@@ -9,7 +9,9 @@ import { parseContracts, saveCopies } from './blueprint-copies.js';
 import { connect } from './db.js';
 import { saveArchives } from './history.js';
 import { saveHubSales } from './hubs.js';
-import { parseOrders, saveJitaDays } from './jita-history.js';
+import { jitaOrders, parseOrders, saveJitaDays } from './jita-history.js';
+import { createReplay, saveReplay } from './jita-gaps.js';
+import { toDate } from './history.js';
 
 const HISTORY = 'https://data.everef.net/market-history';
 const CONTRACTS = 'https://data.everef.net/public-contracts/public-contracts-latest.v2.tar.bz2';
@@ -52,6 +54,23 @@ const getHistory = (date, parse) => getLines(`${HISTORY}/${date.slice(0, 4)}/mar
 let db;
 const connection = () => (db ??= connect(workerData.dbFile));
 let unsaved = []; // files read since the last save
+let replay = null; // the day whose Jita sales are being worked out
+
+const DAY_MS = 24 * 3600_000;
+
+/** EVE Ref's copies of all market orders on a day, oldest first: [{ url, at }]. None when it has no such day. */
+async function orderFiles(date) {
+  const folder = `${ORDERS}/${date.slice(0, 4)}/${date}`;
+  let list;
+  try {
+    list = await get(`${folder}/index.json`, (res) => res.json());
+  } catch (err) {
+    if (err.status === 404) return [];
+    throw err;
+  }
+  return list.files.map(({ name }) => /^market-orders-(\d{4}-\d\d-\d\d)_(\d\d)-(\d\d)-(\d\d)\.v3\.csv\.bz2$/.exec(name)).filter(Boolean)
+    .map(([name, day, h, m, s]) => ({ url: `${folder}/${name}`, at: Date.parse(`${day}T${h}:${m}:${s}Z`) })).sort((a, b) => a.at - b.at);
+}
 
 const jobs = {
   totals: () => get(`${HISTORY}/totals.json`, (res) => res.json()),
@@ -65,21 +84,25 @@ const jobs = {
   },
   /** Reads the last orders of a day. Answers false when EVE Ref has none. */
   readJita: async ({ file: { date, day }, typeIds }) => {
-    let list;
-    try {
-      list = await get(`${ORDERS}/${date.slice(0, 4)}/${date}/index.json`, (res) => res.json());
-    } catch (err) {
-      if (err.status === 404) return false;
-      throw err;
-    }
-    const last = list.files.map((f) => f.name).filter((name) => /^market-orders-[\d_-]+\.v3\.csv\.bz2$/.test(name)).sort().at(-1);
+    const last = (await orderFiles(date)).at(-1);
     if (!last) return false;
-    unsaved.push({ day, rows: await getLines(`${ORDERS}/${date.slice(0, 4)}/${date}/${last}`, (lines) => parseOrders(lines, new Set(typeIds))) });
+    unsaved.push({ day, rows: await getLines(last.url, (lines) => parseOrders(lines, new Set(typeIds))) });
     return true;
   },
   saveJita: async () => {
     await saveJitaDays(connection(), unsaved);
     unsaved = [];
+  },
+  /** Begins working out a day's sales, and answers the files to read for it, in that order. */
+  listReplay: async ({ day }) => {
+    replay = createReplay(day);
+    const [before, files] = [await orderFiles(toDate(day - 1)), await orderFiles(toDate(day))];
+    return files.length ? [...before.slice(-2), ...files] : [];
+  },
+  readReplay: async ({ file: { url, at } }) => getLines(url, (lines) => replay.add(at, jitaOrders(lines))),
+  saveReplay: async () => {
+    saveReplay(connection(), replay.result());
+    replay = null;
   },
   readHubs: async ({ file: { date, day, total }, typeIds, regionIds }) => {
     unsaved.push({ day, total, rows: await getHistory(date, (lines) => parseSales(lines, new Set(regionIds), new Set(typeIds))) });

@@ -15,16 +15,16 @@ const FILES_PER_SAVE = 10;
  */
 export const JITA_DAYS = 93;
 
-const COLUMNS = ['is_buy_order', 'location_id', 'min_volume', 'order_id', 'price', 'type_id', 'volume_remain', 'region_id'];
+const COLUMNS = ['is_buy_order', 'location_id', 'min_volume', 'order_id', 'price', 'type_id', 'volume_remain', 'volume_total', 'issued',
+  'duration', 'region_id'];
 
 /**
- * Picks the best Jita 4-4 prices out of an EVE Ref order file, as [{ typeId, sell, buy }]. Those files list one region
- * after another, so this stops at the end of The Forge, about a quarter of the way in.
+ * Gives the Jita 4-4 orders in an EVE Ref order file one by one, the way EVE's own API has them. Those files list one
+ * region after another, so this stops at the end of The Forge, about a quarter of the way in.
  */
-export async function parseOrders(lines, typeIds) {
+export async function* jitaOrders(lines) {
   let at = null;
   let inForge = false;
-  const { add, book } = createOrderBook();
   for await (const line of lines) {
     if (!line) continue;
     const cells = line.split(',');
@@ -33,16 +33,22 @@ export async function parseOrders(lines, typeIds) {
       if (at.includes(-1)) throw new Error(`EVE Ref changed its order file layout: ${line.slice(0, 200)}`);
       continue;
     }
-    const [isBuy, location, minVolume, orderId, price, typeId, left, region] = at.map((i) => cells[i]);
+    const [isBuy, location, minVolume, orderId, price, typeId, left, total, issued, duration, region] = at.map((i) => cells[i]);
     if (Number(region) !== THE_FORGE) {
-      if (inForge) break;
+      if (inForge) return;
       continue;
     }
     inForge = true;
-    if (Number(location) !== JITA_4_4 || !typeIds.has(Number(typeId))) continue;
-    add([{ is_buy_order: isBuy === 'true', location_id: JITA_4_4, min_volume: Number(minVolume), order_id: Number(orderId),
-      price: Number(price), type_id: Number(typeId), volume_remain: Number(left) }]);
+    if (Number(location) !== JITA_4_4) continue;
+    yield { is_buy_order: isBuy === 'true', location_id: JITA_4_4, min_volume: Number(minVolume), order_id: Number(orderId), price: Number(price),
+      type_id: Number(typeId), volume_remain: Number(left), volume_total: Number(total), issued, duration: Number(duration) };
   }
+}
+
+/** Picks the best Jita 4-4 prices out of an EVE Ref order file, as [{ typeId, sell, buy }]. */
+export async function parseOrders(lines, typeIds) {
+  const { add, book } = createOrderBook();
+  for await (const order of jitaOrders(lines)) if (typeIds.has(order.type_id)) add([order]);
   if (!book.size) throw new Error('EVE Ref sent an order file without Jita');
   return [...book].map(([typeId, { sell, buy }]) => ({ typeId, sell, buy }));
 }
@@ -120,10 +126,13 @@ export function jitaItem(db, typeId, now, wanted = 0) {
   const prices = db.prepare('SELECT day, sell, buy FROM jita_days WHERE type_id = ? AND day > ? AND day <= ? ORDER BY day')
     .all(typeId, oldest, end);
   const read = db.prepare('SELECT day FROM jita_files WHERE day > ? AND day <= ?').all(oldest, end).map((r) => r.day);
-  const sales = salesByDay(db, typeId, oldest + 1, end);
+  const watched = salesByDay(db, typeId, oldest + 1, end);
+  const sales = watched.filter((d) => d.enough);
 
   const days = new Map(prices.map(({ day, sell, buy }) => [day, { date: toDate(day), sell, buy }]));
-  for (const { day, low, high } of sales) days.set(day, { date: toDate(day), sell: null, buy: null, ...days.get(day), low, high });
+  for (const { day, low, high, share, enough } of watched) {
+    days.set(day, { date: toDate(day), sell: null, buy: null, ...days.get(day), ...(enough && { low, high }), share });
+  }
 
   const middle = (rows, side) => {
     const known = rows.map((r) => r[side]).filter((v) => v !== null);
@@ -135,10 +144,10 @@ export function jitaItem(db, typeId, now, wanted = 0) {
       const inPeriod = (r) => r.day > end - period;
       const priced = prices.filter(inPeriod);
       const sold = sales.filter(inPeriod);
-      const watched = sold.reduce((sum, d) => sum + d.share, 0);
-      const perDay = (key) => (watched ? sold.reduce((sum, d) => sum + d[key], 0) / watched : null);
+      const full = sold.reduce((sum, d) => sum + d.share, 0);
+      const perDay = (key) => (full ? sold.reduce((sum, d) => sum + d[key], 0) / full : null);
       return { period, days: read.filter((day) => day > end - period).length, sell: middle(priced, 'sell'), buy: middle(priced, 'buy'),
-        salesDays: sold.length, low: perDay('low'), high: perDay('high') };
+        salesDays: sold.length, share: sold.length ? full / sold.length : null, low: perDay('low'), high: perDay('high') };
     }),
     loading: read.filter((day) => day > end - wanted).length < wanted * 0.95,
   };

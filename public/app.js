@@ -368,6 +368,7 @@ function setClock(m) {
   clock.beaten = m.beatenMargins;
   clock.signals = m.signals ?? 0;
   clock.toShip = m.structuresToShip;
+  clock.integrity = m.jitaOrders;
   clock.latest = dataVersion(m, clock.page);
   clock.askedAt = Date.now();
 }
@@ -404,12 +405,48 @@ assetTimer.el.setAttribute('aria-describedby', 'hover-card');
 const readTimers = { jobs: timer('Jobs refresh'), contracts: timer('Contracts refresh'), dashboard: timer('Wallets refresh'), planets: timer('Planets refresh') };
 const eveTimer = timer('EVE time');
 
+// ---- How complete the readings of the Jita orders are ----
+
+const integrity = timer('Jita Order Integrity');
+integrity.el.tabIndex = 0;
+integrity.el.setAttribute('aria-describedby', 'hover-card');
+const LOW_INTEGRITY = 95;
+const DAY_STATES = {
+  today: 'So far today',
+  later: 'Missed hours are filled in after 00:30 EVE time',
+  live: 'Watched live',
+  filled: 'Filled in afterwards',
+  filling: 'Being filled in now',
+  waiting: 'Waiting to be filled in',
+  incomplete: 'Incomplete',
+};
+/** Rounds down, so that a day with a gap doesn't read as a full one. Readings are off by seconds, which don't count. */
+const hoursOf = (minutes) => String(Math.floor(minutes / 6 + 0.1) / 10);
+
+function drawIntegrity() {
+  if (!clock.integrity) return;
+  const { percent } = clock.integrity;
+  if (integrity.value.dataset.shown === String(percent)) return;
+  integrity.value.dataset.shown = percent;
+  const low = percent < LOW_INTEGRITY;
+  integrity.value.className = low ? 'caution-text with-sign' : '';
+  fill(integrity.value, low && cautionSign(), `${percent}%`);
+}
+
+const integrityDetails = () => [
+  h('p', {}, 'How much of yesterday and today the app has read the Jita orders. It works out what sells in Jita from how they change.'),
+  h('table', {}, h('tbody', {}, clock.integrity.days.map((d) => h('tr', {}, h('td', {}, d.date),
+    h('td', {}, `${hoursOf(d.watched)} of ${hoursOf(d.of)} hours`),
+    h('td', { class: ['later', 'waiting', 'incomplete'].includes(d.state) && 'caution-text' }, DAY_STATES[d.state]))))),
+];
+
 const LOADS = {
   history: 'Loading older market history',
   jita: 'Loading Jita price history',
   assets: 'Refreshing assets',
   hubs: 'Loading sales history for the other trade hubs',
   prices: 'Refreshing Jita prices',
+  sales: 'Filling in missed Jita sales',
 };
 /** Shown in a tab that was open while the server was updated. Its old code may not understand the new server's answers. */
 const updateNotice = h('div', { class: 'warning update', hidden: true, role: 'status' }, h('strong', {}, 'The app was updated'), 'This tab still runs the old version, so some things may not work.',
@@ -438,10 +475,11 @@ function drawWarning() {
   loadWarning.hidden = !lines.length;
   // Changing this is what makes screen readers speak, so it stays the same while a load runs.
   // Loading history doesn't slow the pages, but longer time frames need it.
-  const title = !lines.length ? '' : clock.loads.some((l) => !['history', 'jita', 'hubs'].includes(l.kind))
+  const title = !lines.length ? '' : clock.loads.some((l) => !['history', 'jita', 'hubs', 'sales'].includes(l.kind))
     ? 'The app may be slow while data loads' : clock.loads.some((l) => l.kind === 'history')
       ? 'Longer time frames may be missing for now' : clock.loads.some((l) => l.kind === 'hubs')
-        ? 'The Margin Finder may lack items outside Jita for now' : 'Jita price history may be missing for now';
+        ? 'The Margin Finder may lack items outside Jita for now' : clock.loads.some((l) => l.kind === 'jita')
+          ? 'Jita price history may be missing for now' : 'Jita sales estimates may be incomplete for now';
   if (loadWarning.firstChild.textContent !== title) loadWarning.firstChild.textContent = title;
   fill(loadTimes, lines.map((line) => h('li', {}, line)));
 }
@@ -475,6 +513,7 @@ const pageRead = () => clock.reads[READ_FOR[clock.page]] ?? null;
 function drawTimers() {
   drawWarning();
   drawBubbles();
+  drawIntegrity();
   const [next] = nextAssets();
   eveTimer.value.textContent = eveClock(Date.now() + clock.ahead);
   if (next) assetTimer.value.textContent = countdown(next.at);
@@ -486,6 +525,7 @@ function drawTimers() {
     readAt !== null && readTimer?.el,
     next && assetTimer.el,
     clock.prices !== null && priceTimer.el,
+    clock.integrity && integrity.el,
     eveTimer.el,
   ]);
   // Only touches the page when a part comes or goes, so focus and the hover card stay put.
@@ -801,6 +841,7 @@ function withCard(el, content) {
 }
 
 withCard(assetTimer.el, assetTimes);
+withCard(integrity.el, integrityDetails);
 
 let assetFilter = { text: '', verdict: '', location: '', period: '7' };
 const assetSort = { key: 'worth', down: true };
@@ -3161,19 +3202,19 @@ function historySection(typeId, units) {
         ['Day', 'Jita sell price', 'Jita buy price', 'Jita sold (estimate)', 'Forge average', 'Forge lowest', 'Forge highest', 'Forge sold'],
         dates.map((date) => {
           const f = byDate.get(date), j = jitaByDate.get(date);
-          return [date, isk(j?.sell), isk(j?.buy), estimate(j?.low, j?.high), isk(f?.average), isk(f?.lowest), isk(f?.highest), f ? whole.format(f.volume) : '–'];
+          return [date, isk(j?.sell), isk(j?.buy), [estimate(j?.low, j?.high), j?.share < 0.98 && h('div', { class: 'quiet small' }, `${hoursOf(j.share * 1440)} of 24 hours`)], isk(f?.average), isk(f?.lowest), isk(f?.highest), f ? whole.format(f.volume) : '–'];
         }), true)),
 
       h('h2', {}, 'Jita IV-4'),
       jita.loading && h('p', { class: 'small' }, 'Jita prices are still loading, newest days first.'),
       grid(['Period', 'Sell price', 'Buy price', 'Sold per day (estimate)'], jitaPeriods.map((p) => [
         [lastPeriod(p.period), onRecord(p)], isk(p.sell), isk(p.buy),
-        [p.salesDays || !jita.nextSalesAt ? estimate(p.low, p.high, perDay) : h('span', { class: 'quiet' }, `Expected ${time(jita.nextSalesAt).slice(0, 10)}`), p.salesDays > 0 && p.salesDays < p.period * 0.95 && h('div', { class: 'quiet small' }, `From ${p.salesDays} day${p.salesDays > 1 ? 's' : ''}`)],
+        [p.salesDays || !jita.nextSalesAt ? estimate(p.low, p.high, perDay) : h('span', { class: 'quiet' }, jita.fillingSales ? 'Being filled in' : `Expected ${time(jita.nextSalesAt).slice(0, 10)}`), p.salesDays > 0 && (p.salesDays < p.period * 0.95 || p.share < 0.98) && h('div', { class: 'quiet small' }, `From ${p.salesDays} day${p.salesDays > 1 ? 's' : ''}${p.share < 0.98 ? `, ${Math.floor(p.share * 100)}% complete` : ''}`)],
       ])),
       h('p', { class: 'quiet small' }, 'Prices are the best orders at the end of each day, and the middle one of those over a period. They aren’t sales.'),
       h('p', { class: 'quiet small' }, 'EVE doesn’t publish sales for Jita alone, so the app estimates them from how orders change. The low figure is units that certainly sold. The high one adds orders that disappeared, which either sold out or were cancelled. ',
         jita.nextSalesAt && jitaPeriods.some((p) => !p.salesDays) &&
-          `The next estimate is expected ${time(jita.nextSalesAt)}, if the app keeps running. It needs to watch the orders for at least 20 hours of a day, and can’t fill in earlier days.`),
+          `The next estimate is expected ${time(jita.nextSalesAt)}, if the app keeps running. ${jita.fillingSales ? 'Days it didn’t watch all the way are being filled in from EVE Ref.' : 'A day needs at least 20 hours of readings.'}`),
 
       h('h2', {}, 'The Forge'),
       days.length ? [
