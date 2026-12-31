@@ -41,6 +41,12 @@ const LONGEST_DAY_SHARE = 2;
 const SALES_DAYS = 30;
 const TOP_ORDERS = 5; // shown with the caution sign
 
+// How often others change their prices, told by this many of the best-priced orders on one side. These set the flame and the ice cube.
+const WATCHED_ORDERS = 10;
+const BUSY_CHANGES = 3; // a flame from this many changes...
+const BUSY_MS = 60 * MINUTE; // ...in this time
+const STILL_MS = 24 * 60 * MINUTE; // an ice cube without any change in this time
+
 // Everyone can have 5 orders, and each level of these skills adds more: Trade, Retail, Wholesale and Tycoon.
 const BASE_ORDERS = 5;
 const ORDERS_PER_LEVEL = new Map([[3443, 4], [3444, 8], [16596, 16], [18580, 32]]);
@@ -114,9 +120,11 @@ export function saveBook(db, locationId, typeId, orders, { at = Date.now(), dueA
   const book = orders?.map((o) => ({ id: o.order_id, buy: Boolean(o.is_buy_order), price: o.price, left: o.volume_remain, min: o.min_volume ?? 1,
     ...(o.issued && { issuedAt: Date.parse(o.issued) }) })) ?? null;
   // Each order against all others, whoever's they are, because people see different ones as their own.
+  const followed = new Set();
   const status = db.prepare(`SELECT DISTINCT order_id, data FROM market_orders WHERE data ->> '$.location_id' = ? AND data ->> '$.type_id' = ? ORDER BY order_id`)
     .all(locationId, typeId).map((r) => {
       const order = describeOrder(JSON.parse(r.data));
+      followed.add(order.id);
       return `${order.id} ${compareOrder(order, { read_at: at, orders: book }, new Set([order.id]), at).state}`;
     }).filter((s) => !s.endsWith('gone')).join();
   // EVE made this answer 5 minutes before it can have a newer one. An answer from before an order was opened says nothing new about it.
@@ -125,10 +133,39 @@ export function saveBook(db, locationId, typeId, orders, { at = Date.now(), dueA
   db.prepare(`DELETE FROM opened_orders WHERE opened_at <= ? AND ${ordersHere}`).run(madeAt, locationId, typeId);
   const { openedAt } = db.prepare(`SELECT max(opened_at) AS openedAt FROM opened_orders WHERE ${ordersHere}`).get(locationId, typeId);
   if (openedAt) dueAt = Math.max(dueAt, openedAt + USUAL_WAIT_MS);
-  const before = db.prepare('SELECT status, quiet FROM market_books WHERE location_id = ? AND type_id = ?').get(locationId, typeId);
+  const before = db.prepare('SELECT status, quiet, changes FROM market_books WHERE location_id = ? AND type_id = ?').get(locationId, typeId);
   const quiet = before?.status === status ? before.quiet + 1 : 0;
-  db.prepare('INSERT OR REPLACE INTO market_books VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .run(locationId, typeId, at, book && JSON.stringify(book), quiet > QUIET_CHECKS ? Math.max(dueAt, at + quietWait(quiet)) : dueAt, status, quiet);
+  db.prepare('INSERT OR REPLACE INTO market_books VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(locationId, typeId, at, book && JSON.stringify(book), quiet > QUIET_CHECKS ? Math.max(dueAt, at + quietWait(quiet)) : dueAt, status, quiet,
+      book && JSON.stringify(recentChanges(book, followed, before?.changes ? JSON.parse(before.changes) : null, at)));
+}
+
+/**
+ * When the best-priced orders on each side were placed or got their price: { buy: [[order id, time], …], sell: … }. EVE only tells the last change of
+ * each order, so earlier ones that were seen before are kept for a day, also those of orders that are gone since.
+ * followed: Set(ids of orders of people here), which are left out
+ */
+function recentChanges(book, followed, before, now) {
+  const side = (buy) => {
+    const top = book.filter((o) => o.buy === buy && (!buy || o.min <= 1) && !followed.has(o.id) && o.issuedAt)
+      .sort((a, b) => (buy ? b.price - a.price : a.price - b.price) || a.id - b.id).slice(0, WATCHED_ORDERS).map((o) => [o.id, o.issuedAt]);
+    const current = new Set(top.map(String));
+    const earlier = (before?.[buy ? 'buy' : 'sell'] ?? []).filter((c) => c[1] > now - STILL_MS && !followed.has(c[0]) && !current.has(String(c)));
+    return [...top, ...earlier];
+  };
+  return { buy: side(true), sell: side(false) };
+}
+
+/**
+ * How often others change their orders on one side of a market: { sign, recent, day, latest }, or null without orders of others there.
+ * sign: busy when they change all the time, still when they don't, null in between. latest: when the last change was
+ */
+export function activityOf(changes, readAt, mine) {
+  const times = (changes ?? []).filter(([id]) => !mine.has(id)).map(([, at]) => at);
+  if (!times.length) return null;
+  const within = (ms) => times.filter((at) => at > readAt - ms).length;
+  const recent = within(BUSY_MS), day = within(STILL_MS);
+  return { sign: recent >= BUSY_CHANGES ? 'busy' : day ? null : 'still', recent, day, latest: Math.max(...times) };
 }
 
 /** Reads open market orders from EVE, then every other order for the same items at the same places. */
@@ -371,7 +408,7 @@ export function leaveOutCovered(orders) {
  */
 export function openOrders(db, owners, visible, now) {
   const mine = new Set(db.prepare(`SELECT order_id FROM market_orders WHERE owner IN (${marks(visible)})`).all(...visible).map((r) => r.order_id));
-  const readBook = db.prepare('SELECT read_at, orders, due_at FROM market_books WHERE location_id = ? AND type_id = ?');
+  const readBook = db.prepare('SELECT read_at, orders, due_at, changes FROM market_books WHERE location_id = ? AND type_id = ?');
   // A structure's market is read as a whole, as soon as one of its items is due.
   const structureDue = new Map(db.prepare('SELECT location_id AS id, min(coalesce(due_at, 0)) AS at FROM market_books WHERE location_id >= ? GROUP BY location_id')
     .all(FIRST_STRUCTURE_ID).map((r) => [r.id, r.at]));
@@ -380,7 +417,7 @@ export function openOrders(db, owners, visible, now) {
     const key = `${location}/${type}`;
     if (!books.has(key)) {
       const row = readBook.get(location, type);
-      books.set(key, row && { read_at: row.read_at, due_at: row.due_at, orders: JSON.parse(row.orders) });
+      books.set(key, row && { read_at: row.read_at, due_at: row.due_at, orders: JSON.parse(row.orders), changes: JSON.parse(row.changes) });
     }
     return books.get(key);
   };
@@ -390,7 +427,9 @@ export function openOrders(db, owners, visible, now) {
     const order = { owner: r.owner, ...describeOrder(JSON.parse(r.data)) };
     const book = bookOf(order.locationId, order.typeId);
     // 0: as soon as possible
-    return { ...order, ...compareOrder(order, book, mine, now), nextAt: book ? structureDue.get(order.locationId) ?? book.due_at ?? 0 : 0 };
+    const compared = compareOrder(order, book, mine, now);
+    const activity = ['best', 'tied', 'beaten'].includes(compared.state) ? activityOf(book.changes?.[order.buy ? 'buy' : 'sell'], Math.min(book.read_at, now), mine) : null;
+    return { ...order, ...compared, activity, nextAt: book ? structureDue.get(order.locationId) ?? book.due_at ?? 0 : 0 };
   }).filter((o) => o.expiresAt > now && o.state !== 'gone'); // EVE can go on listing those for 20 minutes
 }
 

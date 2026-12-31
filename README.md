@@ -714,6 +714,7 @@ Each order is compared with everyone else's orders for the same item at the same
   list, unless you pick the status "Best price". The ISK totals count all of them.
 - **Signs** left of the Open button help to decide whether an order needs a new price: a [yellow caution sign](#the-caution-sign) when only
   one small order is ahead of it, and a [red stop sign](#the-stop-sign) when the item's margin is low, which also tells whether small orders are the cause. An order can have both.
+  A [flame or an ice cube](#the-flame-and-the-ice-cube) next to those tells how often others change their prices.
 - **Buy orders placed elsewhere** don't count, even when their range reaches the station.
 - **Buy orders with a minimum amount** higher than yours don't count, because they don't take smaller sales.
 - **Player structures** only show their market to characters who can use it, which is what `esi-markets.structure_markets.v1` is for. If EVE
@@ -798,6 +799,25 @@ For example, with a minimum of 10% and 1,000 sold per day, without fees:
 | 30 at 104, 40 at 105, 800 at 120 | 500 at 100 | 4% | 20% | Leave your order alone |
 | 30 at 104, 800 at 106 | 500 at 100 | 4% | 6% | Below your minimum |
 | 800 at 104 | 500 at 100 | 4% | Nothing to skip | Below your minimum |
+
+### The flame and the ice cube
+
+These tell how often other people change their orders for an item, so you know what to expect after you change yours.
+
+- 🔥 **Prices keep changing:** 3 or more changes in the last hour. Others may beat a new price of yours again soon.
+- 🧊 **Prices hardly change:** no change in the last 24 hours. A new price of yours may hold for a while.
+- **Neither:** anything in between, or nobody else has an order there.
+
+How changes are counted:
+
+- **A change** is a new order or a new price on an existing one. Units that sell aren't a change, and neither is an order that is cancelled.
+- **Which orders count:** the 10 best-priced ones of others at the same station, on the same side as yours. Orders of people who use this app don't count,
+  and neither do buy orders with a minimum amount.
+- **No extra requests:** EVE tells when each order was placed or last got a new price, so one check is enough. It only tells the last time. When someone changes
+  the same order more than once, the app counts the changes that it saw between checks, so an item that it checks once an hour can have more changes than it shows.
+- **The hour and the 24 hours** count back from the item's last check. Point at the icon for both numbers and the time of the latest change.
+- These icons only inform. They don't change the order of the list, the number in the menu or the other signs.
+- The limits are at the top of `src/orders.js`.
 
 ## Open the market in game
 

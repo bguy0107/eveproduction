@@ -268,14 +268,14 @@ export function seedDemoAccount(db) {
   db.exec('DELETE FROM market_books; DELETE FROM opened_orders'); // else a second start finds nothing changed, and checks less often
   let orderId = 1;
   const priceOf = db.prepare('SELECT sell, buy FROM prices WHERE type_id = ?');
-  /** share: the price, compared with the best in Jita. rivals: what others ask or offer there, as [share, units] */
+  /** share: the price, compared with the best in Jita. rivals: what others ask or offer there, as [share, units, hours since the last change] */
   const order = ([type_id, side, share, volume_remain, volume_total, days, rivals, more = {}]) => {
     const { sell, buy } = priceOf.get(type_id) ?? {};
     const price = (s) => Number(((side === 'buy' ? buy : sell) * s).toPrecision(4));
     const mine = { order_id: orderId++, type_id, is_buy_order: side === 'buy', price: price(share), volume_remain, volume_total, min_volume: 1,
       range: side === 'buy' ? 'station' : 'region', region_id: 10000002, location_id: JITA_4_4, issued: at(-days), duration: 90, ...more };
-    saveBook(db, mine.location_id, type_id, rivals && [mine, ...rivals.map(([s, units]) =>
-      ({ order_id: orderId++, is_buy_order: mine.is_buy_order, price: price(s), volume_remain: units })),
+    saveBook(db, mine.location_id, type_id, rivals && [mine, ...rivals.map(([s, units, hours = 5]) =>
+      ({ order_id: orderId++, is_buy_order: mine.is_buy_order, price: price(s), volume_remain: units, issued: at(-hours / 24) })),
       // The best order on the other side, to tell the margin by
       ...(buy && sell ? [{ order_id: orderId++, is_buy_order: !mine.is_buy_order, price: side === 'buy' ? sell : buy, volume_remain: 100 }] : [])], { at: Number.MAX_SAFE_INTEGER, dueAt: Date.now() + orderId * 150_000 });
     return mine;
@@ -283,14 +283,14 @@ export function seedDemoAccount(db) {
   const priced = (rows) => rows.filter(([id, side]) => priceOf.get(id)?.[side]);
   saveOrders(db, `char:${PILOT}`, priced([
     [587, 'sell', 1, 9, 20, 3.2, [[1.02, 40], [1.05, 12]]],
-    [11371, 'sell', 1.03, 2, 3, 6, [[1, 1], [1.01, 4], [1.08, 10]]],
+    [11371, 'sell', 1.03, 2, 3, 6, [[1, 1, 0.1], [1.01, 4, 0.3], [1.08, 10, 0.7]]],
     [34, 'buy', 1, 6_200_000, 10_000_000, 1.5, [[0.98, 90_000_000]]],
     [36, 'buy', 0.94, 400_000, 500_000, 12, [[1, 2_000_000], [0.97, 750_000]]],
     [20172, 'sell', 1, 60, 60, 0.4, [[1, 300], [1.1, 80]]],
   ]).map(order));
   saveOrders(db, `corp:${CORPORATION}`, priced([
     [11545, 'sell', 0.99, 820, 1200, 8, [[1, 5000]], { issued_by: CORPMATE }],
-    [16670, 'sell', 1.04, 90_000, 120_000, 20, [[1, 45_000]], { issued_by: PILOT }],
+    [16670, 'sell', 1.04, 90_000, 120_000, 20, [[1, 45_000, 70]], { issued_by: PILOT }],
     [37, 'buy', 1, 1_500_000, 2_000_000, 5, null, { issued_by: PILOT, location_id: FACTORY }],
   ]).map(order));
 

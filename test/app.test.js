@@ -1590,7 +1590,7 @@ test('items whose status stays the same are checked less often, until something 
   // The page says when, and in a structure everything is due with the first item
   const next = async (id) => (await pilot.get('/orders')).rows.find((r) => r.id === id).nextAt;
   assert.equal(await next(31), db.prepare('SELECT due_at FROM market_books WHERE type_id = 587').get().due_at);
-  db.prepare("INSERT INTO market_books VALUES (?, 35, 1, '[]', 5, NULL, 0)").run(STRUCTURE);
+  db.prepare("INSERT INTO market_books VALUES (?, 35, 1, '[]', 5, NULL, 0, NULL)").run(STRUCTURE);
   assert.equal(await next(33), 5);
   db.exec('DELETE FROM market_books WHERE type_id = 35');
   const known = (await pilot.get('/me')).ordersVersion;
@@ -1719,6 +1719,38 @@ test('the margin is also worked out without the small orders in front', async (t
   assert.deepEqual(after([[120, 800]], [[110, 5], [109, 900, 50], [100, 500]]), { buy: 100, sell: 120, front: { sell: none, buy: { orders: 1, units: 5 } } });
   sold(0);
   assert.equal(after([[104, 30], [120, 800]], deep, 2), null);
+});
+
+test('a flame shows when others keep changing their orders, and an ice cube when nobody does', async (t) => {
+  const { db } = await startApp(t);
+  const now = Date.now(), typeId = 587, minute = 60_000;
+  const listing = (order_id, price, minutesAgo, more = {}) => ({ order_id, type_id: typeId, is_buy_order: false, price, volume_remain: 5, volume_total: 5,
+    region_id: 10000002, location_id: 777, issued: new Date(now - minutesAgo * minute).toISOString(), duration: 90, ...more });
+  const mine = listing(900, 100, 5);
+  saveOrders(db, 'char:1', [mine]);
+  const after = (others, at = now) => {
+    saveBook(db, 777, typeId, [mine, ...others], { at });
+    const { sign, recent, day } = comparedOrders(db, ['char:1'], at).find((o) => o.id === 900).activity ?? {};
+    return [sign, recent, day];
+  };
+  const fresh = () => db.exec('DELETE FROM market_books');
+  assert.deepEqual(after([listing(1, 90, 10), listing(2, 91, 20), listing(3, 92, 59)]), ['busy', 3, 3]); // not their own order
+  fresh();
+  assert.deepEqual(after([listing(1, 90, 10), listing(2, 91, 20), listing(3, 92, 61)]), [null, 2, 3]);
+  fresh();
+  assert.deepEqual(after([listing(1, 90, 1441), listing(2, 91, 5000)]), ['still', 0, 0]);
+  fresh();
+  // Only the ten best on the same side count
+  const old = Array.from({ length: 10 }, (_, i) => listing(i + 1, 80 + i, 5000));
+  assert.deepEqual(after([...old, listing(11, 95, 1), listing(12, 10, 1, { is_buy_order: true })]), ['still', 0, 0]);
+  fresh();
+  assert.deepEqual(after([]), [undefined, undefined, undefined]); // nobody else sells it
+  // One order that changes again and again counts each time, also after it is gone
+  after([listing(1, 90, 0)]);
+  after([listing(1, 89, -10)], now + 10 * minute);
+  assert.deepEqual(after([listing(1, 88, -20)], now + 20 * minute), ['busy', 3, 3]);
+  assert.deepEqual(after([listing(2, 95, 5000)], now + 30 * minute), ['busy', 3, 3]);
+  assert.deepEqual(after([listing(2, 95, 5000)], now + 90 * minute), [null, 0, 3]);
 });
 
 test('open orders are counted out of what the skills of a character allow', async (t) => {

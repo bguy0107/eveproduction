@@ -201,7 +201,9 @@ CREATE TABLE IF NOT EXISTS market_books (
   -- When EVE may have something newer
   due_at INTEGER,
   -- How people's orders there compared, and how many checks in a row found the same
-  status TEXT, quiet INTEGER, PRIMARY KEY (location_id, type_id));
+  status TEXT, quiet INTEGER,
+  -- When the best-priced orders of others last changed, for the flame and the ice cube
+  changes TEXT, PRIMARY KEY (location_id, type_id));
 -- Orders whose market someone opened in the game, probably to change them. They wait here for newer prices.
 CREATE TABLE IF NOT EXISTS opened_orders (order_id INTEGER PRIMARY KEY, opened_at INTEGER NOT NULL);
 
@@ -267,7 +269,7 @@ export function openDb(file) {
     ['blueprints', 'container_id', 'INTEGER'], ['blueprints', 'container_type_id', 'INTEGER'], ['blueprints', 'container_name', 'TEXT'],
     ['assets', 'hangar', 'INTEGER'], ['assets', 'assembled', 'INTEGER'],
     ['assets', 'container_id', 'INTEGER'], ['assets', 'container_type_id', 'INTEGER'], ['assets', 'container_name', 'TEXT'], ['market_books', 'due_at', 'INTEGER'],
-    ['market_books', 'status', 'TEXT'], ['market_books', 'quiet', 'INTEGER'],
+    ['market_books', 'status', 'TEXT'], ['market_books', 'quiet', 'INTEGER'], ['market_books', 'changes', 'TEXT'],
     ['characters', 'order_limit', 'INTEGER'],
     ['characters', 'accounting', 'INTEGER'], ['characters', 'broker_relations', 'INTEGER'],
     ['build_queue', 'location', 'TEXT'], ['build_queue', 'shipping', 'REAL NOT NULL DEFAULT 0'], ['build_queue', 'react_location', 'TEXT'], ['build_queue', 'use_stock', 'INTEGER NOT NULL DEFAULT 1'], ['build_queue', 'use_ore', 'INTEGER NOT NULL DEFAULT 0'], ['build_queue', 'ore_saved', 'REAL'],
