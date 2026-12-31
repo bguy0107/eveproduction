@@ -4,7 +4,7 @@ import { JITA, STATIONS } from './stations.js';
 import {
   createArchiveReader, median, PERIODS, STRAY_ASK_FACTOR, STRAY_FACTOR, toDate, tradeReader, writeSlowly,
 } from './history.js';
-import { lastDayAt, salesByDay } from './station-sales.js';
+import { averageSales, lastDayAt, salesByDay } from './station-sales.js';
 
 const DAY_MS = 24 * 3600_000;
 // EVE Ref needs a few minutes to publish the last orders of a day.
@@ -145,12 +145,8 @@ export function stationItem(db, station, typeId, now, wanted = 0) {
       const inPeriod = (r) => r.day > end - period;
       const priced = prices.filter(inPeriod);
       const sold = sales.filter(inPeriod);
-      const full = sold.reduce((sum, d) => sum + d.share, 0);
-      const perDay = (key) => (full ? sold.reduce((sum, d) => sum + d[key], 0) / full : null);
-      // Sell and buy orders are only told apart when that is known for all of the days, or the two wouldn't add up to the total.
-      const part = (key) => (full && sold.every((d) => d[key]) ? Object.fromEntries(['low', 'high'].map((k) => [k, sold.reduce((sum, d) => sum + d[key][k], 0) / full])) : null);
       return { period, days: read.filter((day) => day > end - period).length, sell: middle(priced, 'sell'), buy: middle(priced, 'buy'),
-        salesDays: sold.length, share: sold.length ? full / sold.length : null, low: perDay('low'), high: perDay('high'), bySell: part('sell'), byBuy: part('buy') };
+        ...averageSales(sold) };
     }),
     loading: read.filter((day) => day > end - wanted).length < wanted * 0.95,
   };

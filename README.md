@@ -726,6 +726,10 @@ Each order is compared with everyone else's orders for the same item at the same
 - **Pending Refresh** shows after you press Open for an order, because you may be changing it in the game. The item is checked again 5
   minutes later, when EVE's prices are sure to be newer, and starts over at checks every 5 minutes. "Refresh all orders" can end the wait
   sooner, if EVE already has newer prices.
+- **Station sell per day** is about how many units people buy per day from sell orders at the order's own station, as a low and a high figure. Sales to
+  buy orders don't count. It covers the last 30 days, or as many of those as the app has. These are the [estimates for the trade hubs](#prices-and-sales-at-the-trade-hubs).
+  Point at it for the sales to buy orders, how many days it is based on, and what the whole region really sold per day. It shows "–" at stations and structures
+  outside the five trade hubs, and while a station has no estimates yet.
 - **Modified** is the time since you placed the order or last changed its price. Sales don't count as a change. Point at it for the
   date and for when the order expires.
 - **Orders open** are shown out of how many the character's Trade, Retail, Wholesale and Tycoon skills allow. Orders

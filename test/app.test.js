@@ -1753,6 +1753,26 @@ test('a flame shows when others keep changing their orders, and an ice cube when
   assert.deepEqual(after([listing(2, 95, 5000)], now + 270 * minute), [null, 0, 3]);
 });
 
+test('market orders come with what sell orders at their own station sell per day', async (t) => {
+  const { db, browser } = await startApp(t);
+  const pilot = browser();
+  await pilot.signIn('1-corp');
+  const sales = async () => Object.fromEntries((await pilot.get('/orders')).rows.map((r) => [r.id, r.stationSales]));
+  forgetSales(db);
+  db.exec('DELETE FROM station_sales; DELETE FROM station_sales_days');
+  assert.deepEqual([(await sales())[32].salesDays, (await sales())[32].bySell], [0, null]);
+  const end = lastPublishedDay(Date.now()), day = db.prepare('INSERT INTO station_sales_days VALUES (?, ?, ?, 0, ?)'), sold = db.prepare('INSERT INTO station_sales VALUES (?, 34, ?, ?, ?, ?, ?)');
+  const add = (ago, minutes, outdated, ...units) => { day.run(STATION, end - ago, minutes, outdated); if (units.length) sold.run(STATION, end - ago, ...units); };
+  add(0, 1440, 0, 100, 200, 40, 60);
+  add(1, 1440, 0); // nothing sold
+  add(2, 600, 0, 9000, 9000, 0, 0); // not watched for long enough
+  add(3, 1440, 1, 9000, 9000, 0, 0); // from before the app told sell and buy orders apart
+  add(30, 1440, 0, 9000, 9000, 0, 0); // too long ago
+  const { 32: jita, 33: structure } = await sales();
+  assert.deepEqual([jita.salesDays, jita.bySell, jita.byBuy], [2, { low: 30, high: 70 }, { low: 20, high: 30 }]);
+  assert.equal(structure, null); // only the trade hubs have them
+});
+
 test('open orders are counted out of what the skills of a character allow', async (t) => {
   const all = (level) => [3443, 3444, 16596, 18580].map((skill_id) => ({ skill_id, active_skill_level: level }));
   assert.deepEqual([[], all(1), all(5)].map(orderLimit), [5, 65, 305]);

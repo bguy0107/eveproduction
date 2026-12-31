@@ -7,7 +7,8 @@ import { saveStandings, saveSkills } from './fees.js';
 import { tradeMargin } from './margins.js';
 import { dailySales } from './history.js';
 import { regionDailySales } from './hubs.js';
-import { JITA } from './stations.js';
+import { recentSales } from './station-sales.js';
+import { JITA, STATIONS } from './stations.js';
 
 export const ORDERS = { table: 'order_reads', noun: 'market orders', role: 'Accountant, Trader or Director',
   characterScope: CHARACTER_ORDERS_SCOPE, corporationScope: CORPORATION_ORDERS_SCOPE };
@@ -447,8 +448,8 @@ export function comparedOrders(db, visible, now, characterId = null) {
   const orders = openOrders(db, visible, visible, now);
   const listed = leaveOutCovered(characterId === null ? orders : orders.filter(placedBy(characterId)))
     .map((o) => opened.has(o.id) && o.state !== 'hidden' ? { ...o, state: 'opened' } : o);
-  const sales = new Map([...Map.groupBy(listed.filter((o) => o.state === 'beaten' || o.market), (o) => o.regionId)].map(([regionId, compared]) => {
-    const types = [...new Set(compared.map((o) => o.typeId))];
+  const sales = new Map([...Map.groupBy(listed, (o) => o.regionId)].map(([regionId, there]) => {
+    const types = [...new Set(there.map((o) => o.typeId))];
     return [regionId, regionId === JITA.regionId ? dailySales(db, types, SALES_DAYS, now) : regionDailySales(db, regionId, types, SALES_DAYS)];
   }));
   return listed.map(({ regionId, top, marketAfter, ...o }) => {
@@ -481,7 +482,9 @@ export function orderRows(db, { types, systems }, visible, now, characterId, fee
   return comparedOrders(db, visible, now, characterId).map(({ locationId, issuerId, ...o }) => {
     const type = types.get(o.typeId);
     const fees = feesAt(locationId);
-    return { ...o, locationId, margin: marginOf(o.market, fees), marginAfter: marginOf(o.marketAfter, fees), name: type?.name ?? `Type ${o.typeId}`, group: type?.group ?? null, hasPage: isListed(type), blueprint: type?.categoryId === 9,
+    const station = STATIONS.find((s) => s.id === locationId);
+    // stationSales: null outside the trade hubs, whose orders are the only ones the app follows
+    return { ...o, locationId, stationSales: station ? recentSales(db, station, o.typeId, now, SALES_DAYS) : null, margin: marginOf(o.market, fees), marginAfter: marginOf(o.marketAfter, fees), name: type?.name ?? `Type ${o.typeId}`, group: type?.group ?? null, hasPage: isListed(type), blueprint: type?.categoryId === 9,
       location: placeName.get(locationId)?.name ?? systems.get(locationId)?.name ?? null, issuer: issuerId && (personName.get(issuerId)?.name ?? null) };
   });
 }

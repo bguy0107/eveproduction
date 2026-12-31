@@ -2860,6 +2860,22 @@ const activitySign = (o) => {
     h('p', { class: 'quiet small' }, `New orders and prices among the 10 best ${o.buy ? 'buy' : 'sell'} orders of others`)]);
 };
 
+const salesRange = (s) => !s ? '–' : perDay(s.low) === perDay(s.high) ? perDay(s.low) : `${perDay(s.low)} to ${perDay(s.high)}`;
+const stationSalesCell = (o) => {
+  const s = o.stationSales;
+  if (!s?.bySell) return h('span', { class: 'quiet', title: s ? 'The app doesn’t have sales at this station yet. They load in the background.' : 'The app only estimates sales at the five trade hubs.' }, '–');
+  return withCard(h('div', { class: 'more-places', tabIndex: 0, 'aria-describedby': 'hover-card' }, perDay(s.bySell.low), perDay(s.bySell.high) !== perDay(s.bySell.low) && h('small', {}, `to ${perDay(s.bySell.high)}`)), () => [
+    h('p', {}, h('strong', {}, 'Sold per day at this station')),
+    h('table', {}, h('tbody', {}, [
+      ['From sell orders', salesRange(s.bySell)],
+      ['To buy orders', salesRange(s.byBuy)],
+      ['Both together', salesRange(s)],
+      ['Based on', `${plural(s.salesDays, 'day')}${s.share < 0.98 ? `, ${Math.floor(s.share * 100)}% complete` : ''}`],
+      ['Whole region, both together, real figure', perDay(o.daily)],
+    ].map(([label, value]) => h('tr', {}, h('td', {}, label), h('td', {}, value))))),
+    h('p', { class: 'quiet small' }, 'An estimate: the low figure surely sold, the high one may have.')]);
+};
+
 /** Whether trading an item leaves less than the minimum margin someone filled in. */
 const lowMargin = (o) => orderFilter.minMargin !== '' && o.margin !== null && o.margin < Number(orderFilter.minMargin);
 /** Whether the margin is only that low because of small orders in front, so it should recover once those sell. */
@@ -2942,6 +2958,7 @@ async function showOrders() {
       cell: (o) => h('div', { title: ORDER_NOTES[o.state] }, h('span', { class: `order-state ${o.state}` }, orderStateName(o)),
         o.state === 'beaten' && h('small', { title: `${whole.format(o.unitsAhead)} units at a better price` }, `${whole.format(o.ahead)} order${o.ahead > 1 ? 's' : ''} ahead`),
         o.also?.orders > 0 && h('small', { title: 'Your other orders for this item at this station. They aren’t listed, because this one has the best price of yours.' }, `+${whole.format(o.also.orders)} more of yours`)) },
+    { key: 'stationSales', label: ['Station sell', h('small', {}, 'per day')], help: 'About how many units sell per day from sell orders at the order’s station, over the last 30 days', value: (o) => o.stationSales?.bySell ? (o.stationSales.bySell.low + o.stationSales.bySell.high) / 2 : null, cell: stationSalesCell },
     { key: 'price', label: 'Your price', help: 'For one unit', value: (o) => o.price, cell: (o) => exact(o.price) },
     { key: 'rival', label: 'Best other price', help: 'The lowest sell or highest buy order of someone else at the same station', value: (o) => o.rival,
       cell: (o) => o.rival === null ? h('span', { class: 'quiet' }, compared(o) ? 'No other orders' : '–') : h('div', {}, exact(o.rival), h('small', {}, gapNote(o))) },
@@ -3006,6 +3023,7 @@ async function showOrders() {
     total, grid.box,
     h('p', { class: 'quiet small' }, 'Only orders placed at the same station count, so a buy order from a nearby system that also reaches it doesn’t. Orders of your other characters and of corporations you can see here don’t count as competition. Of several for the same item, only the one with your best price is listed, and none once that is the lowest sell or highest buy. Pick the status Best price to see those too. The ISK totals count them all. Buy orders with a higher minimum amount than yours are left out.'),
     h('p', { class: 'quiet small' }, 'Each item is checked on its own, every 5 minutes at first. After its status has stayed the same for more than 2 checks, the wait doubles each time, up to 1 hour. It goes back to 5 minutes when the status changes, or when you place an order for the item or change your price. Opening this page, or pressing Refresh all orders, checks everything older than 5 minutes right away. EVE has nothing newer before that. After you press Open, an item says Pending Refresh until it is checked again about 5 minutes later. EVE updates the list of your own orders every 20 minutes, so a new order can take that long to show.'),
+    h('p', { class: 'quiet small' }, 'Station sell per day is about how many units people buy per day from sell orders at the station your order is in. Sales to buy orders don’t count. It is the average of the last 30 days, or of as many of them as the app has. EVE doesn’t publish sales for a single station, so the app estimates them from how orders change: the low figure surely sold, and the high one adds orders that sold out or were cancelled. Point at it for the sales to buy orders and the real figure of the whole region. It shows – outside the five trade hubs, and while the station has no estimates yet.'),
     h('p', { class: 'quiet small' }, 'A flame 🔥 means that prices keep changing: others placed an order or changed a price 3 or more times in the last 4 hours. An ice cube 🧊 means that nobody did in the last 24 hours. Items in between get neither. Only the 10 best-priced orders of others count, on the same side as yours at the same station. Units that sell aren’t a change. These two only inform: they don’t change the order of the list or the number in the menu.'),
     h('p', { class: 'quiet small' }, 'A red stop sign means that the item’s margin is below the minimum you fill in at the top. That is what is left when you buy at the highest buy order and sell at the lowest sell order at the station, with your own orders among them, after broker fees and sales tax. An item without a buy or a sell order there has no margin, so it gets no sign. Point at the sign to see whether small orders are the cause. Orders in front are small while together they are 10% or less of what sells in a day, on the buy and on the sell side each. If the margin is high enough without them, the sign says to leave your order alone, because the margin should recover once they sell. If it isn’t, the margin really is too thin. Your own orders are never skipped. The number in the menu leaves out all orders with a stop sign. ', feesFrom('each trade hub')),
     h('p', { class: 'quiet small' }, 'A yellow sign means that only one order of someone else is ahead of yours at the station, and that it is small, so it may be better to wait than to change your price. It is small when it has 10% or less of what sells in a day, or 10% or less of your order and no more than half a day of sales. With 2 or more orders ahead there is no sign, however small they are. Sales are the average of the last 30 days in the whole region, buy and sell orders together, so the wait can be longer than that suggests. Without sales in that time, or in regions other than those of the five trade hubs, there is no sign. Orders with this sign come after the others that are undercut or outbid, and the number in the menu leaves them out.'));

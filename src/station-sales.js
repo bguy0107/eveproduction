@@ -222,6 +222,21 @@ export function salesByDay(db, station, typeId, from, to) {
     });
 }
 
+/** The estimated sales per day over some of the days from salesByDay(), all with enough to go by. salesDays: how many, share: how much of them was watched */
+export function averageSales(sold) {
+  const full = sold.reduce((sum, d) => sum + d.share, 0);
+  const perDay = (key) => (full ? sold.reduce((sum, d) => sum + d[key], 0) / full : null);
+  // Sell and buy orders are only told apart when that is known for all of the days, or the two wouldn't add up to the total.
+  const part = (key) => (full && sold.every((d) => d[key]) ? Object.fromEntries(['low', 'high'].map((k) => [k, sold.reduce((sum, d) => sum + d[key][k], 0) / full])) : null);
+  return { salesDays: sold.length, share: sold.length ? full / sold.length : null, low: perDay('low'), high: perDay('high'), bySell: part('sell'), byBuy: part('buy') };
+}
+
+/** What one item sells per day at a station lately, over the last `period` days. Only days that tell sell and buy orders apart count, so both are always known. */
+export function recentSales(db, station, typeId, now, period) {
+  const end = lastDayAt(db, station, now);
+  return averageSales(salesByDay(db, station, typeId, end - period + 1, end).filter((d) => d.enough && d.sell));
+}
+
 /**
  * When the next day with an estimate shows up, if the app keeps running from now on. fills: whether missed hours are
  * filled in after a day ends, so that every day gets one.
