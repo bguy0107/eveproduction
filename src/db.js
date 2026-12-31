@@ -10,7 +10,9 @@ CREATE TABLE IF NOT EXISTS types (
   id INTEGER PRIMARY KEY, name TEXT NOT NULL, group_name TEXT, category_id INTEGER,
   market_group_id INTEGER, volume REAL,
   -- 0 for what EVE keeps in its data but not in the game. Empty until static data that says so is downloaded.
-  published INTEGER);
+  published INTEGER,
+  -- For blueprint originals, what NPCs sell them for
+  base_price REAL);
 CREATE TABLE IF NOT EXISTS systems (id INTEGER PRIMARY KEY, name TEXT NOT NULL, security REAL);
 CREATE TABLE IF NOT EXISTS stargates (from_id INTEGER, to_id INTEGER, PRIMARY KEY (from_id, to_id)) WITHOUT ROWID;
 -- number is its place from the star, which its name ends with. name is only for the few that have one of their own.
@@ -228,7 +230,7 @@ export function openDb(file) {
   db.exec(SCHEMA);
   // Added after the first release, so databases from then don't have it yet.
   const added = [['characters', 'roles_checked_at', 'INTEGER'], ['corporations', 'hangar_names', 'TEXT'], ['corporations', 'hangars_at', 'INTEGER'], ['history_files', 'all_items', 'INTEGER NOT NULL DEFAULT 0'],
-    ['types', 'volume', 'REAL'], ['types', 'published', 'INTEGER'], ['blueprints', 'root_location_id', 'INTEGER'],
+    ['types', 'volume', 'REAL'], ['types', 'published', 'INTEGER'], ['types', 'base_price', 'REAL'], ['blueprints', 'root_location_id', 'INTEGER'],
     ['blueprints', 'container_id', 'INTEGER'], ['blueprints', 'container_type_id', 'INTEGER'], ['blueprints', 'container_name', 'TEXT'],
     ['assets', 'hangar', 'INTEGER'], ['assets', 'assembled', 'INTEGER'],
     ['assets', 'container_id', 'INTEGER'], ['assets', 'container_type_id', 'INTEGER'], ['assets', 'container_name', 'TEXT'], ['market_books', 'due_at', 'INTEGER'],

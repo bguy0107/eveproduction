@@ -1,3 +1,4 @@
+import { isForSale } from './blueprint-sales.js';
 import { samePrints, saleFigures } from './inventory.js';
 
 const BLUEPRINT_CATEGORY = 9;
@@ -30,8 +31,10 @@ function bestWay(rows) {
  * their Tech I originals. A copy they already have costs nothing here, because what it took to get it is spent either
  * way. One that still has to be invented counts what that costs, failed attempts included, with the decryptor that makes the item
  * cheapest, or none if that is.
+ * toBuy: also lists what could be invented from Tech I originals that NPCs sell and this person doesn't have, as
+ * { originals: Set of the ones they have anywhere, unsold }. The price of those isn't in the figures.
  */
-export function inventionJobs(data, calculator, settings, blueprints, { traded, usualPrices }) {
+export function inventionJobs(data, calculator, settings, blueprints, { traded, usualPrices }, toBuy = null) {
   const row = (job, recipe, print, runs, more) => {
     const result = calculator.evaluateWith(recipe, print, runs);
     const figures = saleFigures(data, result, calculator, { traded, usualPrices });
@@ -58,11 +61,20 @@ export function inventionJobs(data, calculator, settings, blueprints, { traded, 
   });
 
   const originals = new Set(blueprints.filter((b) => b.runs === -1).map((b) => b.type_id));
+  const forSale = toBuy && isForSale(data, toBuy.unsold);
+  const priceOf = (option) => data.types.get(option.sourceId).basePrice ?? null;
+  /** The originals to invent something from: all that they have, or else the cheapest one for sale. */
+  const waysIn = (id) => {
+    const options = sourcesOf(data, id), have = options.filter((o) => originals.has(o.sourceId));
+    if (have.length || !toBuy || options.some((o) => toBuy.originals.has(o.sourceId))) return have;
+    return options.filter((o) => forSale(o.sourceId)).sort((a, b) => (priceOf(a) ?? Infinity) - (priceOf(b) ?? Infinity)).slice(0, 1);
+  };
   const invent = [...data.inventions.keys()].filter((id) => data.recipes.has(id)).flatMap((id) =>
-    sourcesOf(data, id).filter((option) => originals.has(option.sourceId)).map((option) =>
+    waysIn(id).map((option) =>
       bestWay([null, ...DECRYPTORS].map((decryptor) => row('invent', data.recipes.get(id),
         { me: INVENTED_ME + (decryptor?.me ?? 0), inventFrom: option.sourceId, decryptor }, option.runs + (decryptor?.runs ?? 0), (print) => ({
-          sourceId: option.sourceId, source: data.types.get(option.sourceId).name, decryptor: decryptor?.name ?? null, chance: print.chance ?? null, copyCost: print.perCopy ?? null, skills: print.skills ?? null,
+          sourceId: option.sourceId, source: data.types.get(option.sourceId).name,
+          buyOriginal: !originals.has(option.sourceId), originalPrice: originals.has(option.sourceId) ? null : priceOf(option), decryptor: decryptor?.name ?? null, chance: print.chance ?? null, copyCost: print.perCopy ?? null, skills: print.skills ?? null,
         }))))));
   return [...build, ...invent];
 }

@@ -249,6 +249,9 @@ period you pick, whether or not you own the blueprint. Items whose sales history
 than 10 times the item's usual price that month, its profit counts with the usual price.
 **Profit per day** is the profit each times sold per day: the most there is to make in a day, if every sale were yours.
 
+**Blueprint** picks between the blueprints you own and those you'd have to buy, invent or find as a copy. Where NPCs sell an original you don't have, or the Tech I original to
+invent it from, the row shows its NPC price and how many units pay for it. The profit doesn't count that price, and other players often ask more.
+
 **Sell at** and **Materials from** pick two of the trade hubs. They start on the default stations from Settings, which are Jita 4-4 for both until you change them. Materials follow the station you sell at until you pick another
 one for them. The price, broker fee, sales and price change of the finished item are those where you sell, and materials, datacores included, count at the
 prices where you buy them. A material nobody trades there counts at its Jita price, and the build cost says how many do. Only the best price counts, not how many units are for sale at it, which matters more at the smaller hubs. Moving
@@ -312,7 +315,9 @@ Under Invention in the menu. Each row is one job, for the characters and corpora
   counts what inventing a new one costs, unless you turned that off in Settings, so it shows a lower profit for the same item.
 - **Invent**: a Tech II blueprint you could invent from a Tech I original you have. The [cost](#how-costs-are-worked-out) includes datacores, copying and
   invention fees, averaged over failed attempts, with [your character's skills](#how-costs-are-worked-out) and the best decryptor. **Skill missing** means that this character can't start the job. It always counts, whatever Settings says about invention.
-  Tech I blueprints you only have copies of aren't listed, and neither is Tech III, which is invented from relics.
+  Tick **Include originals I'd have to buy** to add what you could invent from Tech I originals that NPCs sell and you don't have. **Original** then shows its NPC price, and how
+  many of these jobs it takes to earn that back. That price isn't in the profit or the cost. An original that any of your characters or corporations has isn't one to buy, no matter whose blueprints the page shows.
+  Tech I blueprints you only have copies of count as ones you don't have, and Tech III isn't listed, because it is invented from relics.
 - **Decryptor** is the one that makes each item cheapest, counting its Jita price, chance, runs and ME, or none if that is cheaper. Point at it to compare all eight.
   One with more runs can earn more per job at a higher cost each. Only this page counts decryptors: everywhere else, invention is worked out without one.
 - **Profit per job** is the profit on everything one copy makes: the copy with the most runs you have, or a newly invented one. For a Tech II original it uses the job size from Settings.

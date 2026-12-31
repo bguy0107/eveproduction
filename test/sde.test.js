@@ -33,14 +33,14 @@ test('static data stored before volumes were kept is downloaded again, once', as
   assert.deepEqual(db.prepare('SELECT * FROM planets').all().map((p) => ({ ...p })), [{ id: 6, number: 3, name: null }, { id: 7, number: 4, name: 'Jita IV (Home)' }]);
 
   // Databases from before the map had stargates only download the map, and can use it at once
-  setMeta(db, 'sde_version', 'format=4;types=v1;groups=v1;blueprints=v1;mapSolarSystems=v1;mapPlanets=v1');
+  setMeta(db, 'sde_version', 'format=5;types=v1;groups=v1;blueprints=v1;mapSolarSystems=v1;mapPlanets=v1');
   const seen = [];
   await updateStaticData(db, { contact: '', log: () => {}, onStored: () => seen.push(downloads) });
   assert.deepEqual(seen, [8]);
   assert.equal(loadStaticData(db).types.size, 2);
   assert.equal(await updateStaticData(db, { contact: '', log: () => {} }), false);
   // One that is up to date has everything
-  setMeta(db, 'sde_version', `format=4;${names.map((n) => `${n}=v1`).join(';')}`);
+  setMeta(db, 'sde_version', `format=5;${names.map((n) => `${n}=v1`).join(';')}`);
   assert.equal(await updateStaticData(db, { contact: '', log: () => {} }), false);
 });
 
@@ -50,4 +50,13 @@ test('jumps follow the shortest way, or the shortest one through allowed systems
   assert.deepEqual([...jumpsFrom(gates, 1)], [[1, 0], [2, 1], [4, 1], [3, 2], [5, 2]]);
   assert.deepEqual([...jumpsFrom(gates, 1, (id) => id !== 2)], [[1, 0], [4, 1], [5, 2], [3, 3]]);
   assert.deepEqual([...jumpsFrom(new Map(), 1)], [[1, 0]]);
+});
+
+test('booster formulas have no NPC price, because only players sell them', () => {
+  const db = openDb(':memory:');
+  const add = db.prepare('INSERT INTO types (id, name, group_name, category_id, market_group_id, base_price) VALUES (?, ?, ?, 9, 1, 10000000)');
+  add.run(1, 'Rifter Blueprint', 'Frigate Blueprint');
+  add.run(2, 'Synth Drop Booster Reaction Formula', 'Biochemical Reaction Formulas');
+  const { types } = loadStaticData(db);
+  assert.deepEqual([types.get(1).basePrice, types.get(2).basePrice], [10_000_000, null]);
 });

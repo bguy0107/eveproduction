@@ -600,6 +600,20 @@ test('an item page lists the skills to invent its blueprint, with the levels of 
   assert.equal(await skillsOf(587), null); // Tech I isn't invented
 });
 
+test('What To Build and Recommended Jobs say what an original to buy costs', async (t) => {
+  const { db, browser } = await startApp(t);
+  const pilot = browser();
+  await pilot.signIn('1-basic');
+  const wolf = async () => (await pilot.get('/blueprints')).rows.find((r) => r.typeId === 11371);
+  assert.equal((await wolf()).original, null); // they have the original to invent it from
+  assert.deepEqual((await pilot.get('/invention?buy=1')).rows.map((r) => r.buyOriginal), [false]);
+  db.exec('DELETE FROM blueprints');
+  assert.deepEqual((await wolf()).original, { name: 'Rifter Blueprint', price: 2_800_000, invent: true });
+  assert.deepEqual((await pilot.get('/blueprints')).rows.find((r) => r.typeId === 587).original, { name: 'Rifter Blueprint', price: 2_800_000, invent: false });
+  assert.deepEqual((await pilot.get('/invention')).rows, []);
+  assert.deepEqual((await pilot.get('/invention?buy=1')).rows.map((r) => [r.name, r.buyOriginal, r.originalPrice]), [['Wolf', true, 2_800_000]]);
+});
+
 test('the Margin Finder warns when building costs less than the highest buy order', async (t) => {
   const { db, browser } = await startApp(t);
   const pilot = browser();
@@ -1621,7 +1635,7 @@ test('Ready To Sell lists the structures with items in the chosen corporation ha
     ]));
   };
   const { db, browser } = await startApp(t, {}, eve);
-  db.prepare("INSERT INTO types VALUES (?, 'Can', 'Audit Log Secure Container', 2, 1, 1000, 1)").run(CAN);
+  db.prepare("INSERT INTO types VALUES (?, 'Can', 'Audit Log Secure Container', 2, 1, 1000, 1, NULL)").run(CAN);
   const director = browser(), member = browser();
   await director.signIn('1-corp');
   await member.signIn('2-basic');

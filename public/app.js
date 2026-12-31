@@ -1020,12 +1020,19 @@ async function showBlueprints() {
   const SOURCES = { market: 'Blueprint original for sale', invention: 'Blueprint from invention', contract: 'Blueprint copy from a contract', unknown: 'Needs a blueprint copy' };
   // What a copy costs isn't known, so neither is the profit.
   const needsCopy = (r) => source(r) === 'unknown';
+  /** What the original costs, and when that is earned back. The profit doesn't count it. */
+  const noBlueprint = (r) => {
+    if (!r.original || r.original.price === null) return h('span', { class: 'quiet' }, 'No blueprint');
+    const units = paysBack(r.original.price, r.profit);
+    return h('div', { class: 'quiet', title: `NPCs sell the ${r.original.name}${r.original.invent ? ', which this can be invented from,' : ''} for this price. It isn’t in the profit.` },
+      `Original ${isk(r.original.price)}`, h('small', {}, units === null ? 'Doesn’t pay back' : `Paid by selling ${whole.format(units)}`));
+  };
   const dayProfit = (r) => needsCopy(r) || r.profit === null || r.dailyVolume === null ? null : r.profit * r.dailyVolume;
   const usual = `The ${place} price is more than 10 times what people have paid this month, so the profit counts with the usual price.`;
   const columns = [
     { key: 'name', label: 'Item', value: (r) => r.name, cell: (r) => itemCell(r, r.owned ? prints(r) : SOURCES[source(r)], { print: !r.owned && r.blueprintId }) },
     { key: 'ready', label: 'Can build now', help: 'Runs covered by the materials you hold', value: (r) => r.buildableRuns,
-      cell: (r) => !r.owned ? h('span', { class: 'quiet' }, 'No blueprint') : r.buildableRuns ? `${whole.format(r.buildableRuns)} run${r.buildableRuns > 1 ? 's' : ''}` : h('span', { class: 'quiet' }, 'Short of materials') },
+      cell: (r) => !r.owned ? noBlueprint(r) : r.buildableRuns ? `${whole.format(r.buildableRuns)} run${r.buildableRuns > 1 ? 's' : ''}` : h('span', { class: 'quiet' }, 'Short of materials') },
     { key: 'cost', label: 'Build cost', help: `For one unit, with materials from ${from.short}`, value: (r) => r.buildCost,
       cell: (r) => !r.borrowed.length || r.buildCost === null ? costCell(r) : h('div', {}, costCell(r),
         h('small', { title: `Not for sale in ${from.short}, so at the Jita price: ${r.borrowed.join(', ')}` }, `${r.borrowed.length} at Jita price`)) },
@@ -1062,7 +1069,7 @@ async function showBlueprints() {
 
   fill(main, 
     h('div', { class: 'page-top' }, h('h1', {}, 'What To Build'), placeSelects()),
-    h('p', { class: 'quiet' }, 'Profit on every item in EVE that can be built and sells at least once a day over the chosen period, and how many runs your materials already cover for the blueprints you own. Each row is checked on its own, so two rows can count the same materials. The price of a blueprint original you don’t own yet isn’t included.'),
+    h('p', { class: 'quiet' }, 'Profit on every item in EVE that can be built and sells at least once a day over the chosen period, and how many runs your materials already cover for the blueprints you own. Each row is checked on its own, so two rows can count the same materials. The price of a blueprint original you don’t own yet isn’t in the profit, but shows next to the item, with how many you’d have to sell to earn it back.'),
     h('div', { class: 'filters' },
       h('input', { type: 'search', placeholder: 'Search items', 'aria-label': 'Search items', value: printFilter.text,
         oninput: (e) => { printFilter.text = e.target.value; refilter(); } }),
@@ -1342,7 +1349,7 @@ async function showPlanets() {
 
 // ---- Invention: Recommended Jobs ----
 
-const inventionFilter = { text: '', job: '', sales: '1', period: '30' };
+const inventionFilter = { text: '', job: '', buy: false, sales: '1', period: '30' };
 const inventionSort = { key: 'jobProfit', down: true };
 const INVENTION_JOBS = { build: 'Build', invent: 'Invent' };
 const plural = (n, one, many = `${one}s`) => `${whole.format(n)} ${n === 1 ? one : many}`;
@@ -1352,8 +1359,11 @@ const decryptorTable = (r) => h('table', {},
   h('thead', {}, h('tr', {}, ['Decryptor', 'Chance', 'Runs', 'ME', 'Cost each', 'Profit each', 'Profit per job'].map((label) => h('th', { scope: 'col' }, label)))),
   h('tbody', {}, r.ways.map((w) => h('tr', {}, [w.decryptor ?? 'None', `${(w.chance * 100).toFixed(0)}%`, whole.format(w.runs), w.me, isk(w.buildCost), signed(w.profit), signed(w.jobProfit)].map((text) => h('td', {}, text))))));
 
+/** How many of something pay for a blueprint original, at this profit for one. Null when they never do, or it isn't known. */
+const paysBack = (price, profit) => price === null || !(profit > 0) ? null : Math.ceil(price / profit);
+
 async function showInventionJobs() {
-  const data = await pageData(`/invention?owner=${owner}&period=${inventionFilter.period}`);
+  const data = await pageData(`/invention?owner=${owner}&period=${inventionFilter.period}${inventionFilter.buy ? '&buy=1' : ''}`);
   const { period, rows } = data;
   const colored = (n, text) => h('span', { class: n < 0 ? 'bad' : n > 0 ? 'good' : '' }, text);
   const from = (r) => r.job === 'invent' ? `from ${r.source}`
@@ -1361,13 +1371,19 @@ async function showInventionJobs() {
   const usual = 'The Jita price is more than 10 times what people have paid this month, so the profit counts with the usual price.';
   const columns = [
     { key: 'name', label: 'Tech II item', value: (r) => r.name, cell: (r) => itemCell(r, r.group) },
-    { key: 'job', label: 'Job', help: 'Build with a Tech II blueprint you have, or invent one from a Tech I original you have', text: true, value: (r) => INVENTION_JOBS[r.job],
+    { key: 'job', label: 'Job', help: 'Build with a Tech II blueprint you have, or invent one from a Tech I original', text: true, value: (r) => INVENTION_JOBS[r.job],
       cell: (r) => h('div', {}, h('strong', { class: r.job === 'build' ? 'build' : 'buy' }, INVENTION_JOBS[r.job]), h('small', { class: 'print-name', title: from(r) }, from(r)),
         r.job === 'invent' && inventButton({ blueprintId: r.blueprintId, sourceId: r.sourceId }, r.name, { label: 'Add to queue' })) },
     { key: 'jobProfit', label: 'Profit per job', help: 'Profit on everything one blueprint copy makes. For a Tech II original, on the job size from Settings.', value: (r) => r.jobProfit,
       cell: (r) => h('div', {}, colored(r.jobProfit, signed(r.jobProfit)), h('small', {}, plural(r.units, 'unit'))) },
+    inventionFilter.buy && { key: 'original', label: 'Original', help: 'What NPCs sell the Tech I original for, and how many of these jobs pay for it. Its price isn’t in the profit.', rising: true,
+      value: (r) => !r.buyOriginal ? 0 : paysBack(r.originalPrice, r.jobProfit),
+      cell: (r) => !r.buyOriginal ? h('span', { class: 'quiet' }, r.job === 'build' ? 'Not needed' : 'You have it')
+        : r.originalPrice === null ? h('span', { class: 'quiet' }, 'Price not known') : h('div', {}, isk(r.originalPrice), h('small', {}, paysBack(r.originalPrice, r.jobProfit) === null ? 'Doesn’t pay back' : `Paid by ${plural(paysBack(r.originalPrice, r.jobProfit), 'job')}`)) },
     { key: 'profit', label: 'Profit each', help: 'After sales tax and broker fee', value: (r) => r.profit, cell: (r) => colored(r.profit, signed(r.profit)) },
     { key: 'margin', label: 'Margin', help: 'Profit as a share of the cost', value: (r) => r.margin, cell: (r) => colored(r.margin, percent(r.margin)) },
+    { key: 'sales', label: 'Sold per day', help: period === 1 ? 'On the latest day EVE has published, across The Forge region' : `Average over ${periodName(period)}, across The Forge region`, value: (r) => r.dailyVolume,
+      cell: (r) => perDay(r.dailyVolume) },
     { key: 'invention', label: 'Invention cost', help: 'What one successful copy costs on average, failed attempts included', value: (r) => r.job === 'build' ? 0 : r.copyCost,
       cell: (r) => r.job === 'build' ? h('span', { class: 'quiet', title: 'You already have this blueprint' }, 'None')
         : r.copyCost === null ? h('span', { class: 'quiet', title: 'A datacore has no Jita price right now' }, 'No datacore price')
@@ -1379,9 +1395,8 @@ async function showInventionJobs() {
     { key: 'cost', label: 'Cost each', help: 'For one unit: materials, job fee and invention', value: (r) => r.buildCost, cell: (r) => r.buildCost === null ? costCell(r) : isk(r.buildCost) },
     { key: 'jita', label: 'Jita price', help: 'For one unit', value: (r) => r.jita,
       cell: (r) => r.usualPrice === null ? priceCell(r) : h('div', { title: usual }, isk(r.jita), h('small', {}, `usually ${isk(r.usualPrice)}`)) },
-    { key: 'sales', label: 'Sold per day', help: period === 1 ? 'On the latest day EVE has published, across The Forge region' : `Average over ${periodName(period)}, across The Forge region`, value: (r) => r.dailyVolume,
-      cell: (r) => perDay(r.dailyVolume) },
-  ];
+  ].filter(Boolean);
+  if (!columns.some((c) => c.key === inventionSort.key)) Object.assign(inventionSort, { key: 'jobProfit', down: true });
   const chosen = () => rows.filter((r) => (!inventionFilter.job || r.job === inventionFilter.job) &&
     `${r.name} ${r.group} ${r.source ?? ''}`.toLowerCase().includes(inventionFilter.text.toLowerCase()));
   // Without a figure the sales history hasn't loaded yet, which doesn't make it a slow seller.
@@ -1400,15 +1415,18 @@ async function showInventionJobs() {
 
   fill(main,
     h('h1', {}, 'Recommended Jobs'),
-    h('p', { class: 'quiet' }, 'The Tech II blueprints you have, next to what you could invent from your Tech I originals, most profitable job first.'),
+    h('p', { class: 'quiet' }, 'The Tech II blueprints you have, next to what you could invent from your Tech I originals, most profitable job first.',
+      inventionFilter.buy && ' Originals you’d have to buy are included. Their price isn’t in the profit, but shows next to it, with how many jobs pay for it.'),
     h('div', { class: 'filters' },
       h('input', { type: 'search', placeholder: 'Search items or blueprints', 'aria-label': 'Search items or blueprints', value: inventionFilter.text,
         oninput: (e) => { inventionFilter.text = e.target.value; refilter(); } }),
       select('Whose blueprints', ownerOptions(), owner, (v) => { owner = v; assetFilter.location = ''; show(); }),
-      select('Job', [['', 'Build and invent'], ['build', 'Build: Tech II I have'], ['invent', 'Invent: from my originals']], inventionFilter.job,
+      select('Job', [['', 'Build and invent'], ['build', 'Build: Tech II I have'], ['invent', 'Invent: from Tech I originals']], inventionFilter.job,
         (v) => { inventionFilter.job = v; refilter(); }),
       periodSelect('Sales period', data, (v) => { inventionFilter.period = v; show(); }),
       select('Sold per day', [['', 'Any sales'], ...SALES_CHOICES], inventionFilter.sales, (v) => { inventionFilter.sales = v; refilter(); }),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: inventionFilter.buy,
+        onchange: (e) => { inventionFilter.buy = e.target.checked; show(); } }), 'Include originals I’d have to buy'),
       traderSelect()),
     total, grid.box, archiveNote(data.archive),
     h('p', { class: 'quiet small' }, 'A Tech II copy you already have counts as free here, because what it took to invent is spent either way. What To Build counts what a new one costs, unless you turned that off in Settings, so its profits are lower. ',

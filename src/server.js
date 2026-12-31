@@ -429,9 +429,14 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     const calculator = calculatorWith({});
     const span = station === JITA ? periodsFor(req, data, 30) : hubPeriodsFor(req, station);
     const sales = station === JITA ? await salesFor(asked, span.period) : hubSales(asked, station, prices, span.period);
+    const mine = usableBlueprints(req), { unsold } = market();
+    const toBuy = (typeId) => {
+      const found = blueprintToBuy(data, typeId, mine, unsold), type = data.types.get(found?.typeId);
+      return found && { name: type.name, price: type.basePrice ?? null, invent: found.invent };
+    };
     await sendPacked(req, res, {
       ...picked, facilities: calculator.facilities, ...span,
-      rows: blueprintRows(data, calculator, owned, holdings.assets, holdings.blueprints, sales),
+      rows: blueprintRows(data, calculator, owned, holdings.assets, holdings.blueprints, sales, toBuy),
     });
   });
 
@@ -442,7 +447,8 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     await sendPacked(req, res, {
       facilities: calculator.facilities, inventionSkill: settings.inventionSkill, inventor: settings.inventor ?? null,
       ...span,
-      rows: inventionJobs(data, calculator, settings, holdings.blueprints, await salesFor(asked, span.period)),
+      rows: inventionJobs(data, calculator, settings, holdings.blueprints, await salesFor(asked, span.period),
+        req.query.buy === '1' ? { originals: usableBlueprints(req).originals, unsold: market().unsold } : null),
     });
   });
 

@@ -89,9 +89,9 @@ export function saleFigures(data, result, calculator, { traded, usualPrices }) {
 
 /**
  * One row per blueprint type held, with how many runs the held materials cover, and one for every other item that can
- * be built. Items known to sell less than MIN_DAILY_SALES are left out. usualPrices: for items whose price is far above what people pay, what they do pay.
+ * be built. Items known to sell less than MIN_DAILY_SALES are left out. toBuy: tells which original someone could buy to build an item, if they need one. usualPrices: for items whose price is far above what people pay, what they do pay.
  */
-export function blueprintRows(data, calculator, owned, assets, blueprints, { traded = new Map(), usualPrices = new Map() } = {}) {
+export function blueprintRows(data, calculator, owned, assets, blueprints, { traded = new Map(), usualPrices = new Map() } = {}, toBuy = () => null) {
   const stock = new Map();
   for (const a of assets) stock.set(a.type_id, (stock.get(a.type_id) ?? 0) + a.quantity);
   const counts = new Map();
@@ -126,7 +126,7 @@ export function blueprintRows(data, calculator, owned, assets, blueprints, { tra
   for (const typeId of buildableTypes(data)) {
     const recipe = data.recipeByProduct.get(typeId);
     if (listed.has(typeId) || calculator.evaluate(recipe).blueprint.source === 'none') continue;
-    rows.push(row(recipe, { owned: false, buildableRuns: null }));
+    rows.push(row(recipe, { owned: false, buildableRuns: null, original: toBuy(typeId) }));
   }
   // Without a figure the sales history hasn't loaded yet, which doesn't make it a slow seller.
   return rows.filter((r) => r.dailyVolume === null || r.dailyVolume >= MIN_DAILY_SALES);

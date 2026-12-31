@@ -132,3 +132,18 @@ test('the stock of Tech II copies earns what each copy makes as a job of its own
   const [[, row]] = copyStock(data, createCalculator(data, { ...market, prices }, readSettings()), copies, none);
   assert.deepEqual([row.buildCost, row.profit, row.totalProfit], [null, null, null]);
 });
+
+test('originals to buy are only listed on request, with their price', () => {
+  const s = readSettings();
+  const list = (blueprints, toBuy) => inventionJobs(data, createCalculator(data, market, s), s, blueprints, { traded: new Map(), usualPrices: new Map() }, toBuy);
+  const none = new Set();
+  assert.deepEqual(list([]), []);
+  const [row] = list([], { originals: none, unsold: none });
+  assert.deepEqual([row.job, row.typeId, row.source, row.buyOriginal, row.originalPrice], ['invent', WOLF, 'Rifter Blueprint', true, 2_800_000]);
+  // The figures are the same as for someone who has it, who isn't told to buy it
+  const [own] = list([print(RIFTER_BP, -1)], { originals: new Set([RIFTER_BP]), unsold: none });
+  near(row.jobProfit, own.jobProfit);
+  assert.deepEqual([own.buyOriginal, own.originalPrice], [false, null]);
+  assert.deepEqual(list([], { originals: new Set([RIFTER_BP]), unsold: none }), []); // another of their characters has it
+  assert.deepEqual(list([], { originals: none, unsold: new Set([RIFTER_BP]) }), []); // nobody sells it
+});
