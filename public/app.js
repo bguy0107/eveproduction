@@ -2333,9 +2333,9 @@ function slotList(characters, now) {
       next: running.length ? Math.min(...running.map((j) => j.endsAt)) : null };
   };
   const cell = ({ total, free, ready, next }) => {
-    if (free === null) return h('td', {}, h('span', { class: 'quiet' }, '–'), total !== null && h('small', {}, `${plural(total, 'slot')} in all`));
+    if (free === null) return h('td', {}, h('span', { class: 'quiet' }, '–'));
     const soon = ready ? `${whole.format(ready)} ready to deliver` : !free && next !== null && `next in ${jobTimeLeft(next - now())}`;
-    return h('td', {}, h('strong', { class: free ? 'good' : 'quiet' }, whole.format(free)), ` of ${whole.format(total)}`, soon && h('small', {}, soon));
+    return h('td', { title: `Out of ${plural(total, 'slot')}` }, h('strong', { class: free ? 'good' : 'quiet' }, whole.format(free)), soon && h('small', {}, soon));
   };
   const kinds = Object.keys(SLOT_KINDS), body = h('tbody');
   let shown;
@@ -2352,7 +2352,7 @@ function slotList(characters, now) {
       !c.jobsKnown && h('small', {}, 'Jobs not read yet'),
       c.corporationUnread && h('small', { title: 'The app can’t see the jobs of this corporation until a director connects it. Jobs this character started for it also take slots.' }, 'Without corporation jobs')),
     counts[i].map(cell))),
-    known.length > 1 && h('tr', {}, h('td', {}, h('strong', {}, 'Total'), known.length < characters.length && h('small', {}, 'Of the characters above that are known')), kinds.map((_, i) => h('td', {}, h('strong', {}, whole.format(sum(i, 'free'))), ` of ${whole.format(sum(i, 'total'))}`))));
+    known.length > 1 && h('tr', {}, h('td', {}, h('strong', {}, 'Total'), known.length < characters.length && h('small', {}, 'Of the characters above that are known')), kinds.map((_, i) => h('td', { title: `Out of ${plural(sum(i, 'total'), 'slot')}` }, h('strong', {}, whole.format(sum(i, 'free')))))));
   };
   draw();
   const logins = me.demo ? [] : characters.filter((c) => c.needsLogin);

@@ -549,7 +549,7 @@ Jobs are read every 20 minutes, and at once when you press "Check for updates" u
 deliver as soon as its time is up, without waiting for that. It leaves the list once it is delivered in game and the app has read the jobs again. Corporation jobs are those started
 for the corporation, by anyone in it. The same people can see them who can see its assets.
 
-**Free job slots** lists every character you signed in with, whoever is picked under Whose jobs:
+**Free job slots** shows how many more jobs of each kind every character you signed in with can start, whoever is picked under Whose jobs. Point at a number to see how many slots there are in all.
 
 - **Slots** come from skills: one of each kind, and one more for each level of Mass Production and Advanced Mass Production (manufacturing), Laboratory Operation and
   Advanced Laboratory Operation (science), or Mass Reactions and Advanced Mass Reactions (reactions). Only the levels that work now count, which can be lower without a subscription. Skills are read about once an hour.
