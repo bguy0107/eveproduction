@@ -5,7 +5,7 @@ const header = document.querySelector('#header');
 const menu = document.querySelector('#menu');
 
 // A list of pages is a part of the menu that folds.
-const MENU = { dashboard: 'Dashboard', assets: 'Assets', Production: { jobs: 'Jobs', blueprints: 'What To Build', queue: 'Build Queue', 'build-ledger': 'Build Ledger' }, Market: { margins: 'Margin Finder', orders: 'Market Orders', research: 'Market Research' }, Invention: { 'invention-jobs': 'Recommended Jobs', 'invention-queue': 'Invention Queue', 'bpc-stock': 'T2 BPC Stock' }, wishlist: 'Wish List', contracts: 'Contracts', shipping: 'Ready To Sell', courier: 'Shipping Calculator', planets: 'Planetary Industry' };
+const MENU = { dashboard: 'Dashboard', assets: 'Assets', Production: { jobs: 'Jobs', blueprints: 'What To Build', queue: 'Build Queue', 'build-ledger': 'Build Ledger' }, Market: { margins: 'Margin Finder', signals: 'Market Signals', orders: 'Market Orders', research: 'Market Research' }, Invention: { 'invention-jobs': 'Recommended Jobs', 'invention-queue': 'Invention Queue', 'bpc-stock': 'T2 BPC Stock' }, wishlist: 'Wish List', contracts: 'Contracts', shipping: 'Ready To Sell', courier: 'Shipping Calculator', planets: 'Planetary Industry' };
 const BANNER_PAGES = { settings: 'Settings', characters: 'Characters' };
 const PAGES = { ...Object.fromEntries(Object.entries(MENU).flatMap(([key, entry]) => typeof entry === 'string' ? [[key, entry]] : Object.entries(entry))), ...BANNER_PAGES };
 const ITEM_TAB = 'Item Details';
@@ -79,8 +79,8 @@ function showSignIn() {
     h('p', { class: 'quiet small' }, 'You sign in on EVE’s own site. The app can read your assets, blueprints, industry jobs, contracts, market orders, wallets, skills, standings and planetary colonies. It can also open the market window in your game when you ask it to. It can’t change anything else in game.')));
 }
 
-/** How many builds and inventions are queued, things are on the Wish List, jobs are ready to deliver, contracts are open, orders are beaten, structures have items to ship and characters have an extractor that stopped, in the menu on every page. */
-const bubbles = Object.fromEntries(['queue', 'invention-queue', 'wishlist', 'jobs', 'contracts', 'orders', 'shipping', 'planets'].map((key) => [key, h('span', { class: 'bubble', hidden: true })]));
+/** How many builds and inventions are queued, things are on the Wish List, jobs are ready to deliver, contracts are open, orders are beaten, items are near their yearly low, structures have items to ship and characters have an extractor that stopped, in the menu on every page. */
+const bubbles = Object.fromEntries(['queue', 'invention-queue', 'wishlist', 'jobs', 'contracts', 'orders', 'signals', 'shipping', 'planets'].map((key) => [key, h('span', { class: 'bubble', hidden: true })]));
 
 /** Where this browser remembers which parts of the menu someone folded. */
 const foldedKey = (name) => `menu-folded-${name}`;
@@ -138,7 +138,7 @@ async function forThisPage(promise) {
 
 /** Loads the data of a page, or reuses what it had. */
 async function pageData(path) {
-  const version = `${dataVersion(me)}/${me.contractsVersion}/${me.marginsVersion}/${me.stations.map((s) => s.pricesAt)}`;
+  const version = `${dataVersion(me)}/${me.contractsVersion}/${me.marginsVersion}/${me.signalsVersion}/${me.stations.map((s) => s.pricesAt)}`;
   const known = kept.get(path);
   if (!updating && known?.version === version && Date.now() - known.at < KEEP_MS) return known.data;
   const data = await forThisPage(api(path));
@@ -176,7 +176,7 @@ function route() {
   return { page: Object.hasOwn(PAGES, page) ? page : 'assets' };
 }
 
-const drawPage = ({ page, id, whose }) => ({ dashboard: showDashboard, assets: showAssets, blueprints: showBlueprints, margins: showMargins, research: showResearch, 'invention-jobs': showInventionJobs, queue: () => showQueue(), 'invention-queue': () => showInventionQueue(), 'bpc-stock': showBpcStock, wishlist: showWishlist, settings: showSettings, characters: showCharacters, jobs: showJobs, 'build-ledger': showBuildLedger, contracts: showContracts, orders: showOrders, shipping: showShipping, courier: showCourier, planets: showPlanets, contract: () => showContract(id), item: () => showItem(id, whose) }[page]());
+const drawPage = ({ page, id, whose }) => ({ dashboard: showDashboard, assets: showAssets, blueprints: showBlueprints, margins: showMargins, signals: showSignals, research: showResearch, 'invention-jobs': showInventionJobs, queue: () => showQueue(), 'invention-queue': () => showInventionQueue(), 'bpc-stock': showBpcStock, wishlist: showWishlist, settings: showSettings, characters: showCharacters, jobs: showJobs, 'build-ledger': showBuildLedger, contracts: showContracts, orders: showOrders, shipping: showShipping, courier: showCourier, planets: showPlanets, contract: () => showContract(id), item: () => showItem(id, whose) }[page]());
 
 async function show() {
   const asked = route();
@@ -343,7 +343,7 @@ const timers = h('div', { class: 'timers' });
 let clock = null; // { page, shown, latest, ahead, prices, assets, loads, askedAt }
 
 /** Pages whose data has a timer of its own */
-const READ_FOR = { queue: 'queue', 'invention-queue': 'queue', wishlist: 'wishlist', jobs: 'jobs', contracts: 'contracts', contract: 'contracts', orders: 'orders', dashboard: 'dashboard', 'build-ledger': 'dashboard', margins: 'margins', planets: 'planets' };
+const READ_FOR = { queue: 'queue', 'invention-queue': 'queue', wishlist: 'wishlist', jobs: 'jobs', contracts: 'contracts', contract: 'contracts', orders: 'orders', dashboard: 'dashboard', 'build-ledger': 'dashboard', margins: 'margins', signals: 'signals', planets: 'planets' };
 /** The stations picked on a page that has prices for several */
 const stationsOn = (page) => page === 'margins' ? [marginFilter.station] : page === 'research' ? [research.station] : ['blueprints', 'item', 'queue', 'invention-queue', 'bpc-stock'].includes(page) ? [pickedAt.station, pickedAt.materials] : [];
 /** Tells whether the server has read anything since that the page shows. */
@@ -366,6 +366,7 @@ function setClock(m) {
   clock.toInvent = m.queuedInventions;
   clock.wishes = m.wishes;
   clock.beaten = m.beatenOrders;
+  clock.signals = m.signals ?? 0;
   clock.toShip = m.structuresToShip;
   clock.latest = dataVersion(m, clock.page);
   clock.askedAt = Date.now();
@@ -462,6 +463,7 @@ function drawBubbles() {
   drawBubble(bubbles.jobs, clock.jobsReady.filter((t) => t <= now).length, 'ready to deliver');
   drawBubble(bubbles.contracts, clock.contractsEnd.filter((t) => t > now).length, 'open');
   drawBubble(bubbles.orders, clock.beaten, 'undercut or outbid, without those with a caution sign');
+  drawBubble(bubbles.signals, clock.signals, 'near their yearly low');
   drawBubble(bubbles.shipping, clock.toShip, clock.toShip === 1 ? 'structure with items' : 'structures with items');
   const idle = clock.extractorsStop.filter((t) => t <= now).length;
   drawBubble(bubbles.planets, idle, idle === 1 ? 'character needs attention' : 'characters need attention');
@@ -1275,6 +1277,57 @@ async function showMargins() {
     h('p', { class: 'quiet small' }, `After a ${feeText(data.brokerFee)} broker fee on both orders and ${feeText(data.salesTax)} sales tax on the sale. Prices in ${station.short} from ${time(station.pricesAt)}. `, feesFrom(station.short, data.standingsKnown)),
     h('p', { class: 'quiet small' }, h('span', { class: 'sign' }), ` Building this item costs less than the highest buy order, with your build settings${inJita ? '' : ' and materials from Jita'}. Point at the sign for the numbers.`),
     h('p', { class: 'quiet small' }, `Very high margins usually come from a buy order far below what the item is worth, such as 0.01 ISK, or from a lone sell order far above it. The maximum margin hides them. Items with an open buy or sell order in ${station.short} on the Market Orders page aren’t listed. To see everything, empty the margin and profit fields and pick Sells 1+ a day. Price and profit per day count everything sold across ${station.region}, so your own share will be smaller. Blueprints aren’t listed, because the app keeps no sales history for them.`));
+}
+
+// ---- Market Signals ----
+
+const signalFilter = { text: '', sales: '1', fell: '0' };
+const FELL_CHOICES = [['0', 'Any drop from its high'], ['10', '10%+ below its high'], ['25', '25%+ below its high'], ['50', '50%+ below its high']];
+const signalSort = { key: 'aboveLow', down: false };
+
+async function showSignals() {
+  const data = await pageData('/signals');
+  const { rows, nearLowPct, minSold, salesDays, archive } = data;
+  const station = stationNamed(JITA_STATION);
+  const salesSpan = `Average over ${periodName(salesDays)}, across ${station.region}`;
+  const columns = [
+    { key: 'name', label: 'Item', value: (r) => r.name, cell: (r) => itemCell(r, r.group) },
+    { key: 'game', label: 'In game', text: true, cell: (r) => marketButton(r.typeId, r.name, 'Open', { class: 'small', 'aria-label': `Open ${r.name} in the in-game market`,
+      onclick: (e) => openMarket(e.currentTarget, r.typeId, r.name, showSales(r.typeId, r.name, perDay(r.dailyVolume), salesSpan, station)) }) },
+    { key: 'aboveLow', label: 'Above low', rising: true, help: 'How far the price is above the lowest of the past year', value: (r) => r.aboveLowPct,
+      cell: (r) => r.aboveLowPct < 0.05 ? h('strong', {}, 'At its low') : `${r.aboveLowPct.toFixed(1)}%` },
+    { key: 'price', label: 'Price', help: `What it sold for lately across ${station.region}: the middle one of the last three daily averages`, value: (r) => r.price, cell: (r) => isk(r.price) },
+    { key: 'low', label: 'Yearly low', help: 'The lowest price of the past year, counted the same way, so one stray cheap sale isn’t a low', value: (r) => r.low, cell: (r) => isk(r.low) },
+    { key: 'high', label: 'Yearly high', help: 'The highest price of the past year, and how far the price is below it now', value: (r) => r.belowHighPct,
+      cell: (r) => [isk(r.high), h('small', {}, `now ${r.belowHighPct.toFixed(0)}% below`)] },
+    { key: 'sell', label: 'Jita sell price', help: 'The lowest sell order in Jita 4-4 right now', value: (r) => r.sell, cell: (r) => isk(r.sell) },
+    { key: 'last', label: 'Sold latest day', help: `Units sold across ${station.region} on the last day it sold that the app knows of`, value: (r) => r.lastVolume,
+      cell: (r) => [perDay(r.lastVolume), h('small', {}, r.lastDay)] },
+    { key: 'sales', label: 'Sold per day', help: salesSpan, value: (r) => r.dailyVolume, cell: (r) => perDay(r.dailyVolume) },
+  ];
+  const matches = () => rows.filter((r) => r.dailyVolume >= Number(signalFilter.sales) && r.belowHighPct >= Number(signalFilter.fell) && `${r.name} ${r.group}`.toLowerCase().includes(signalFilter.text.toLowerCase()));
+  const loading = archive && archive.days < archive.wanted * 0.95;
+  const grid = table(columns, matches(), signalSort, rows.length ? 'Nothing matches these filters.'
+    : loading ? 'The past year of prices is still loading. Items show here once the app has it.' : `Nothing is within ${nearLowPct}% of its yearly low right now.`);
+  const total = h('p', { class: 'total', role: 'status' });
+  const refilter = () => {
+    const n = matches().length;
+    fill(total, h('strong', {}, whole.format(n)), n === 1 ? ' item' : ' items', n < rows.length && h('span', { class: 'quiet' }, ` of the ${whole.format(rows.length)} near their yearly low`));
+  };
+  refilter();
+  fill(main,
+    h('h1', {}, 'Market Signals'),
+    h('p', { class: 'quiet' }, `Every item whose price is within ${nearLowPct}% of its lowest of the past year.`),
+    h('div', { class: 'filters' },
+      h('input', { type: 'search', placeholder: 'Search items', 'aria-label': 'Search items', value: signalFilter.text,
+        oninput: (e) => { signalFilter.text = e.target.value; grid.filter(matches()); refilter(); } }),
+      select('Sold per day', SALES_CHOICES, signalFilter.sales, (v) => { signalFilter.sales = v; grid.filter(matches()); refilter(); }),
+      select('Drop from yearly high', FELL_CHOICES, signalFilter.fell, (v) => { signalFilter.fell = v; grid.filter(matches()); refilter(); })),
+    total, grid.box,
+    loading && rows.length > 0 && h('p', { class: 'small' }, 'The past year of prices is still loading, so items are missing.'),
+    h('p', { class: 'quiet small' }, `Items that rarely sell are left out: those below ${minSold} a day over the last ${salesDays} days, and those that sold on fewer than half of these days. So are items that weren’t on the market a year ago. `,
+      `Prices and sales cover ${station.region}, the region around Jita, up to one to three days ago. The Jita sell price is from ${time(station.pricesAt)}.`,
+      archive ? '' : ' This server doesn’t load the history of the whole market, so only items people here own or could build are listed.'));
 }
 
 // ---- Planetary Industry ----

@@ -204,6 +204,16 @@ export function priceChanges(db, typeIds, period, now, jitaPrices = new Map(), r
 // How many items are looked up in one go. Other requests wait meanwhile, so this is kept short.
 const TYPES_PER_READ = 200;
 
+/** Goes through the items in portions, and lets other requests in between. */
+export async function inPortions(typeIds, read) {
+  const out = new Map();
+  for (let i = 0; i < typeIds.length; i += TYPES_PER_READ) {
+    if (i) await new Promise((r) => setImmediate(r));
+    for (const [id, value] of read(typeIds.slice(i, i + TYPES_PER_READ))) out.set(id, value);
+  }
+  return out;
+}
+
 /**
  * Reads how everything that can be built, or everything on the market, has traded. Most of it is only known from the archives, which change about
  * once a day, so that part is worked out once and shared by everyone until they do.
@@ -217,15 +227,6 @@ export function createSharedTrades(db) {
     kept.set(key, entry);
     entry.promise.catch(() => { if (kept.get(key) === entry) kept.delete(key); });
     return entry.promise;
-  }
-  /** Goes through the items in portions, and lets other requests in between. */
-  async function inPortions(typeIds, read) {
-    const out = new Map();
-    for (let i = 0; i < typeIds.length; i += TYPES_PER_READ) {
-      if (i) await new Promise((r) => setImmediate(r));
-      for (const [id, value] of read(typeIds.slice(i, i + TYPES_PER_READ))) out.set(id, value);
-    }
-    return out;
   }
   const archives = () => db.prepare('SELECT MAX(day) AS newest, COUNT(*) AS files, TOTAL(total) AS size FROM history_files').get();
 
