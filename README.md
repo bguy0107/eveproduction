@@ -228,6 +228,7 @@ Keep `.env` with the backup: the EVE logins in the database can only be read wit
 
 - Materials: `max(runs, ceil(round(runs × base × (1 − ME) × structure and rig bonus, 2)))`, at the Jita price you chose.
   With your own buy orders, the broker fee is added. Materials you already own count at that price too.
+- Sell orders count for the full amount: the cheapest ones first, until there are enough for the whole job, so "Each" is an average. See [Prices for the full amount](#prices-for-the-full-amount).
 - Job fee: `EIV × (system cost index × (1 − structure bonus) + facility tax + 4% SCC surcharge)`, where EIV is
   the ME 0 materials at CCP's adjusted prices.
 - Tech II and III: datacores, relics, copying and invention fees, averaged over failed attempts.
@@ -254,12 +255,31 @@ invent it from, the row shows its NPC price and how many units pay for it. The p
 
 **Sell at** and **Materials from** pick two of the trade hubs. They start on the default stations from Settings, which are Jita 4-4 for both until you change them. Materials follow the station you sell at until you pick another
 one for them. The price, broker fee, sales and price change of the finished item are those where you sell, and materials, datacores included, count at the
-prices where you buy them. A material nobody trades there counts at its Jita price, and the build cost says how many do. Only the best price counts, not how many units are for sale at it, which matters more at the smaller hubs. Moving
+prices where you buy them. A material nobody trades there counts at Jita prices, and so does what is missing when there is too little for sale. The build cost says how many materials that goes for. Moving
 things between stations isn't included. Outside The Forge, sales and price changes go back 90 days. An item's page
 and the Build Queue have the same two lists. The browser remembers what you pick for all three, so an item you open or queue from this list costs and sells for the same there.
 **Use my defaults** goes back to the stations from Settings, and so does changing those.
 
 Items nobody is selling in Jita, such as capital ships, use the average price across EVE and are marked with `~`.
+
+### Prices for the full amount
+
+A few units at a low price don't make a large job cheap. When you buy materials from sell orders, the app goes through those at the station from the cheapest up, until there are enough.
+With your own buy orders it uses one price, because you wait until they are filled.
+
+| Page | The amount that counts |
+| --- | --- |
+| What To Build, Recommended Jobs, Assets, an item's page, Margin Finder, Dashboard | One job of the size in Settings, or less if a blueprint allows fewer runs. Invention counts the attempts that takes on average |
+| Build Queue | Everything that job takes. Parts are made instead when that is cheaper for the amount it needs |
+| Invention Queue | All attempts of the job, and the materials to build with everything that comes out |
+| T2 BPC Stock | The materials for all copies in the row together |
+| Wish List | The number you want to buy |
+
+- **The shopping list** of a queue adds up all jobs first, so it can cost more than the jobs do one by one.
+- **Too few for sale:** at another trade hub, the rest comes from Jita. What Jita doesn't have either counts at the highest price reached, and the page says so.
+- **Stray orders** for more than 10 times the average price across EVE are left out, unless there is nothing cheaper.
+- **What you sell** still counts at one price, also when you sell straight to buy orders.
+- After an update from a version without this, the best price counts until the next price refresh.
 
 ## Trading fees
 
@@ -359,7 +379,7 @@ Everyone has a queue of their own. A blueprint you add is a job.
   several alike in one place, the one with the most runs goes first. Without the blueprint, the item's page has **Add to build queue**, and getting the
   blueprint becomes the first step: buying it, or copying and inventing with the decryptor that makes the job cheapest.
 - **Sell at** and **Materials from** pick two trade hubs for the whole queue, and are the same as on What To Build. The shopping list has the prices where you buy, and marks
-  what nobody trades there and counts at its Jita price. "Sold per day" is for the region you sell in.
+  what isn't for sale there, or not enough, and counts at Jita prices. "Sold per day" is for the region you sell in.
 - **Collapsing:** the arrow next to a job collapses it to one line with its runs, profit and how many steps are done, and a caution sign when a blueprint is missing. **Collapse
   all** and **Expand all** do that for every job. The browser remembers it.
 - **Steps** are in the order they can be done: get the blueprint, buy what is missing, run reactions and build components, and build the item. Parts in one step can be
@@ -687,6 +707,7 @@ With [Node.js](https://nodejs.org) 22.13 or newer you can also run it without Do
 | `src/costs.js` | Build cost rules |
 | `src/search.js` | Finding items by name for Market Research |
 | `src/market.js`, `src/sde.js`, `src/jumps.js` | Jita prices, cost indices, EVE's static data, and jumps from Jita |
+| `src/supply.js` | What is for sale at each price, and what a whole amount costs |
 | `src/blueprint-sales.js` | Which blueprints are really for sale, and where |
 | `src/blueprint-copies.js` | Blueprint copies in public contracts, from EVE Ref |
 | `src/history.js`, `src/archive*.js` | Market history from EVE and EVE Ref |

@@ -88,15 +88,17 @@ export const techTwoCopies = (data, blueprints) =>
 
 /**
  * What building with each group of Tech II copies earns, for those that are alike and together: Map(item id of the first one -> figures).
- * Every copy is a job of its own, because materials are rounded up per job. The copies cost nothing: what it took to get them is spent either way.
+ * Every copy is a job of its own, because materials are rounded up per job, but they are bought for all of them together. The copies cost nothing: what it took to get them is spent either way.
  */
 export function copyStock(data, calculator, copies, { traded, usualPrices }) {
   return new Map([...Map.groupBy(copies, samePrints).values()].map((prints) => {
     const [{ item_id: itemId, type_id: id, me }] = prints;
-    const jobs = prints.map((b) => calculator.evaluateWith(data.recipes.get(id), { me, ready: true }, b.runs));
+    const runs = prints.reduce((sum, b) => sum + b.runs, 0);
+    const jobs = prints.map((b) => calculator.evaluateWith(data.recipes.get(id), { me, ready: true }, b.runs, runs));
     const units = jobs.reduce((sum, j) => sum + j.units, 0);
     const buildCost = jobs.some((j) => j.total === null) ? null : jobs.reduce((sum, j) => sum + j.total, 0) / units;
     const figures = saleFigures(data, { ...jobs[0], buildCost, ...calculator.profitAt(jobs[0].jita, buildCost) }, calculator, { traded, usualPrices });
-    return [itemId, { ...figures, units, borrowed: jobs[0].borrowed.map((typeId) => data.types.get(typeId).name), totalProfit: figures.profit === null ? null : figures.profit * units }];
+    const names = (ids) => ids.map((typeId) => data.types.get(typeId).name);
+    return [itemId, { ...figures, units, borrowed: names(jobs[0].borrowed), short: names(jobs[0].short), totalProfit: figures.profit === null ? null : figures.profit * units }];
   }));
 }

@@ -20,6 +20,7 @@ import { LoginExpiredError, loginScopes } from './sso.js';
 import { characterFees } from './fees.js';
 import { createHubTrades, hubPrices, hubPricesAt, materialPricesAt } from './hubs.js';
 import { JITA, STATIONS } from './stations.js';
+import { sellSupply } from './supply.js';
 import { marginRows, tradeMargin } from './margins.js';
 import { ownedUnits, searchItems, SHORTEST_SEARCH } from './search.js';
 import { copyStock, inventionJobs, techTwoCopies } from './invention.js';
@@ -177,6 +178,13 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     if (marketCache?.version !== version) marketCache = { version, ...loadMarket(db) };
     return marketCache;
   };
+  // The same for what is for sale at the other trade hubs.
+  const supplies = new Map();
+  function supplyAt({ id }) {
+    const { version, averages } = market(), key = `${hubPricesAt(db, id)}/${version}`;
+    if (supplies.get(id)?.key !== key) supplies.set(id, { key, supply: sellSupply(db, id, averages) });
+    return supplies.get(id).supply;
+  }
   const staticData = () => {
     const data = getStaticData();
     if (!data?.types.size) throw new HttpError(503, 'Still downloading EVE data. Try again in a minute.');
@@ -398,15 +406,15 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
 
   /**
    * What someone's items cost to build with materials from the station they picked and sell for at another, or the same one.
-   * calculatorWith makes a calculator like that with other settings, borrowed has the materials that count at Jita prices.
+   * calculatorWith makes a calculator like that with other settings, and supply tells what is for sale where materials come from.
    */
   function placesFor(req, { data, prices: jita, owned, settings }) {
     const { station, prices, ...fees } = tradingAt(req, data, settings);
     // Whoever sells at a hub is taken to live there, so materials come from the same place unless they pick another.
     const from = tradingAt(req, data, settings, req.query.materials ? 'materials' : 'station');
-    const nearby = from.station === JITA ? jita : { ...jita, ...materialPricesAt(from.prices, jita.prices, settings.materialPrice) };
+    const nearby = from.station === JITA ? jita : { ...jita, ...materialPricesAt(from.prices, supplyAt(from.station), jita, settings.materialPrice) };
     const calculatorWith = (changes) => createCalculator(data, nearby, { ...settings, brokerFee: from.brokerFee, ...changes }, owned, { prices, ...fees });
-    return { station, prices, fees, calculatorWith, borrowed: nearby.borrowed ?? new Set(),
+    return { station, prices, fees, calculatorWith, supply: nearby.supply,
       picked: { station: station.id, materialsAt: from.station.id, ...fees, materialFee: settings.materialPrice === 'buy' ? from.brokerFee : null } };
   }
 
@@ -663,12 +671,15 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
 
   const placesFromSettings = (req, data, places) => defaultPlaces(data, settingsOf(req.user, data.systems), places);
 
+  /** What counts at Jita prices, all of it or a part, anywhere on a queue's page */
+  const atJita = (jobs, shopping) => [...new Set([...shopping, ...jobs.flatMap((j) => [...j.buying, ...j.parts ?? []])].filter((b) => b.atJita > 0).map((b) => b.typeId))];
+
   api.get('/queue', async (req, res) => {
     const asked = context(req);
     const { data } = asked, bases = placesFor(req, asked);
     const fillIn = placesToFill(db, data, req.user.id, placesFromSettings(req, data, buildPlaces(req, data).places));
     const unticked = fillIn ? untickBought(req, fillIn, asked, bases) : [];
-    const { station, prices, picked, borrowed } = bases;
+    const { station, prices, picked } = bases;
     const { planned, inventions, places, calculator } = planFor(req, asked, bases);
     const sales = !planned.length ? null : station === JITA ? await salesFor(asked, 30) : hubSales(asked, station, prices, hubPeriodsFor(req, station).period);
     const checks = stepChecks(data, [...planned, ...inventions], stacksOf(db, ownersFor(req), materialsOf(planned))), withChecks = (steps) => steps.map((s) => ({ ...s, check: checks.get(s) ?? null }));
@@ -679,8 +690,8 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
         { ...result, buildCost, ...calculator.profitAt(result.jita, buildCost) }, calculator, sales);
       return { ...job, final: checks.get(job.build) ?? null, makes: withChecks(job.makes), moves: withChecks(job.moves), typeId: result.productId, name, units: result.units, buildCost, jita, estimate, usualPrice, profit, margin, dailyVolume };
     });
-    const atJita = new Set(jobs.flatMap((j) => [...j.buying, ...j.parts]).map((b) => b.typeId).filter((id) => borrowed.has(id)));
-    await sendPacked(req, res, { ...picked, borrowed: [...atJita], unticked, jobs, shopping: shoppingList(jobs), places: Object.fromEntries(places), facilities: calculator.facilities });
+    const shopping = shoppingList(jobs, calculator);
+    await sendPacked(req, res, { ...picked, borrowed: atJita(jobs, shopping), unticked, jobs, shopping, places: Object.fromEntries(places), facilities: calculator.facilities });
   });
 
   api.post('/queue', (req, res) => {
@@ -709,7 +720,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     const { data, settings, holdings: { blueprints } } = asked, bases = placesFor(req, asked);
     const fillIn = inventionPlacesToFill(db, req.user.id, placesFromSettings(req, data, buildPlaces(req, data).places));
     const unticked = fillIn ? untickBought(req, fillIn, asked, bases) : [];
-    const { station, prices, picked, borrowed } = bases;
+    const { station, prices, picked } = bases;
     const { planned, inventions, places, calculator } = planFor(req, asked, bases);
     const sales = !inventions.length ? null : station === JITA ? await salesFor(asked, 30) : hubSales(asked, station, prices, hubPeriodsFor(req, station).period);
     const checks = stepChecks(data, [...inventions, ...planned], stacksOf(db, ownersFor(req), materialsOf(inventions)));
@@ -724,8 +735,8 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
         // One of the copies this job may have made, to build with
         copyId: job.finished ? blueprints.find((b) => b.type_id === job.blueprintId && b.runs !== -1 && !queued.has(b.item_id))?.item_id ?? null : null };
     });
-    const atJita = [...new Set(jobs.flatMap((j) => j.buying).map((b) => b.typeId).filter((id) => borrowed.has(id)))];
-    await sendPacked(req, res, { ...picked, borrowed: atJita, unticked, jobs, shopping: shoppingList(jobs), places: Object.fromEntries(places), facilities: calculator.facilities,
+    const shopping = shoppingList(jobs, calculator);
+    await sendPacked(req, res, { ...picked, borrowed: atJita(jobs, shopping), unticked, jobs, shopping, places: Object.fromEntries(places), facilities: calculator.facilities,
       inventionSkill: settings.inventionSkill, inventor: settings.inventor ?? null });
   });
 
@@ -837,7 +848,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     const toBuy = blueprintToBuy(data, typeId, mine, market().unsold);
     const volumes = result.materials.map((m) => data.types.get(m.typeId)?.volume ?? null);
     res.json({
-      ...result, ...shared, borrowed: result.borrowed.map((id) => ({ typeId: id, name: name(id) })),
+      ...result, ...shared, ...Object.fromEntries(['borrowed', 'short'].map((key) => [key, result[key].map((id) => ({ typeId: id, name: name(id) }))])),
       facility: calculator.facilities[result.kind],
       materialVolume: volumes.includes(null) ? null : result.materials.reduce((sum, m, i) => sum + m.quantity * volumes[i], 0),
       blueprints: placedPrints(req, data, holdings.blueprints, typeId),

@@ -47,10 +47,10 @@ export function wishRows(data, calculator, averages, holdings, list) {
     // A blueprint has no page of its own, so it leads to the one of what it makes.
     const pageId = blueprint ? data.recipes.get(typeId)?.productId ?? null : typeId;
     const places = [...held.get(typeId)?.values() ?? []].sort((a, b) => b.units - a.units);
-    const price = calculator.materialPrice(typeId), each = price ?? averages.get(typeId) ?? null;
+    const { each: price, short } = calculator.supply(typeId, quantity), each = price ?? averages.get(typeId) ?? null;
     return {
       typeId, name: type.name, group: type.group, blueprint, pageId, quantity, addedAt, places, held: places.reduce((sum, p) => sum + p.units, 0), onMarket: Boolean(type.marketGroupId),
-      each, estimate: price === null && each !== null, total: each === null ? null : each * quantity,
+      each, estimate: price === null && each !== null, total: each === null ? null : each * quantity, short,
       volume: type.volume === null ? null : type.volume * quantity,
     };
   });

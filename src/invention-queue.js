@@ -162,12 +162,13 @@ export function planInventions(data, calculatorIn, product, queue, { stock, prin
       const { chance, skills } = calculator.inventionChance(option, decryptor);
       const materials = materialsWith(decryptor), runs = option.runs + (decryptor?.runs ?? 0), me = INVENTED_ME + (decryptor?.me ?? 0);
       const missing = materials.filter((m) => calculator.materialPrice(m.typeId) === null).map((m) => m.name);
-      const costs = { materials: materials.reduce((sum, m) => sum + m.quantity * (calculator.materialPrice(m.typeId) ?? 0), 0),
+      const costs = { materials: materials.reduce((sum, m) => sum + m.quantity * (calculator.materialPrice(m.typeId, m.quantity) ?? 0), 0),
         copying: toCopy * copier.copyingFee(sourceId), invention: j.runs * calculator.inventionFee(j.blueprint_id), shipping: j.shipping };
       const total = missing.length ? null : Object.values(costs).reduce((sum, n) => sum + n, 0);
-      const result = product.evaluateWith(recipe, { me, ready: true }, runs);
       // On average, so this isn't a whole number
-      const copiesOut = j.runs * chance, units = copiesOut * result.units;
+      const copiesOut = j.runs * chance;
+      // Every copy is a job of its own, but the materials are bought for all of them.
+      const result = product.evaluateWith(recipe, { me, ready: true }, runs, runs * Math.max(1, copiesOut)), units = copiesOut * result.units;
       const buildCost = total === null || result.buildCost === null || !units ? null : result.buildCost + total / units;
       const { profit } = product.profitAt(result.jita, buildCost);
       return { decryptor, chance, skills, runs, me, materials, missing, costs, total, result, copiesOut, units, buildCost, profit, perRun: total === null || !copiesOut ? null : total / (copiesOut * runs) };
@@ -180,8 +181,8 @@ export function planInventions(data, calculatorIn, product, queue, { stock, prin
 
     const buying = way.materials.map((m) => {
       const { held, elsewhere } = (takes ? stock : createStock()).take(m.typeId, m.quantity, at);
-      const each = calculator.materialPrice(m.typeId), buy = m.quantity - held, volume = data.types.get(m.typeId)?.volume ?? null;
-      return { typeId: m.typeId, name: m.name, needed: m.quantity, held, elsewhere, buy, volume: !buy ? 0 : volume === null ? null : volume * buy, each, total: each === null ? null : each * buy, toReact: 0 };
+      const buy = m.quantity - held, { each, ...supply } = calculator.supply(m.typeId, buy || m.quantity), volume = data.types.get(m.typeId)?.volume ?? null;
+      return { typeId: m.typeId, name: m.name, needed: m.quantity, held, elsewhere, buy, volume: !buy ? 0 : volume === null ? null : volume * buy, ...supply, each, total: each === null ? null : each * buy, toReact: 0 };
     });
     const time = (each, n) => each ? each * n : null;
     const planned = { id: j.id, blueprintId: j.blueprint_id, name: name(j.blueprint_id), productId: recipe.productId, product: name(recipe.productId), finished, done: j.done, useStock,

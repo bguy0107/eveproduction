@@ -1,12 +1,13 @@
 import { cheapestCopies } from './blueprint-copies.js';
 import { setMeta, transaction } from './db.js';
 import { JITA } from './stations.js';
+import { saveSellOrders, sellSupply } from './supply.js';
 
 export const THE_FORGE = JITA.regionId;
 export const JITA_4_4 = JITA.id;
 
-/** Collects the best prices at one station from pages of market orders. */
-export function createOrderBook(stationId = JITA_4_4) {
+/** Collects the best prices at one station from pages of market orders. steps: also keeps every sell order, as [price, units] in asks */
+export function createOrderBook(stationId = JITA_4_4, { steps = false } = {}) {
   const seen = new Set();
   const book = new Map();
   return {
@@ -17,13 +18,14 @@ export function createOrderBook(stationId = JITA_4_4) {
         if (o.is_buy_order && o.min_volume > 1) continue;
         seen.add(o.order_id);
         let row = book.get(o.type_id);
-        if (!row) book.set(o.type_id, row = { sell: null, buy: null, sellVolume: 0, buyVolume: 0 });
+        if (!row) book.set(o.type_id, row = { sell: null, buy: null, sellVolume: 0, buyVolume: 0, ...(steps && { asks: [] }) });
         if (o.is_buy_order) {
           row.buy = Math.max(row.buy ?? 0, o.price);
           row.buyVolume += o.volume_remain;
         } else {
           row.sell = Math.min(row.sell ?? Infinity, o.price);
           row.sellVolume += o.volume_remain;
+          if (steps) row.asks.push([o.price, o.volume_remain]);
         }
       }
     },
@@ -32,7 +34,7 @@ export function createOrderBook(stationId = JITA_4_4) {
 }
 
 export async function updateJitaPrices(db, esi, onPage = () => {}, onOrders = () => {}) {
-  const { book, add } = createOrderBook();
+  const { book, add } = createOrderBook(JITA_4_4, { steps: true });
   await esi.eachPage(`/markets/${THE_FORGE}/orders?order_type=all`, { concurrency: 10 }, (orders, pages) => {
     add(orders);
     onOrders(orders);
@@ -48,6 +50,7 @@ export function savePrices(db, book, at = Date.now()) {
     db.exec('DELETE FROM prices');
     const add = db.prepare('INSERT INTO prices VALUES (?, ?, ?, ?, ?)');
     for (const [id, r] of book) add.run(id, r.sell, r.buy, r.sellVolume, r.buyVolume);
+    saveSellOrders(db, JITA_4_4, book);
     setMeta(db, 'prices_at', at);
   });
 }
@@ -91,11 +94,13 @@ export function saveIndustryData(db, adjusted, systems) {
 
 export function loadMarket(db) {
   const reference = db.prepare('SELECT * FROM adjusted_prices').all();
+  // What an item trades for across EVE. Stands in for items nobody sells in Jita, such as capital ships.
+  const averages = new Map(reference.filter((p) => p.average).map((p) => [p.type_id, p.average]));
   return {
+    supply: sellSupply(db, JITA_4_4, averages),
     prices: new Map(db.prepare('SELECT * FROM prices').all().map((p) => [p.type_id, p])),
     adjusted: new Map(reference.map((p) => [p.type_id, p.adjusted])),
-    // What an item trades for across EVE. Stands in for items nobody sells in Jita, such as capital ships.
-    averages: new Map(reference.filter((p) => p.average).map((p) => [p.type_id, p.average])),
+    averages,
     // Blueprints that turned out not to be for sale. Those not looked up yet get the benefit of the doubt.
     unsold: new Set(db.prepare('SELECT type_id FROM blueprint_sales WHERE on_sale = 0').all().map((r) => r.type_id)),
     copies: cheapestCopies(db),

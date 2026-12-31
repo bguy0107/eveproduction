@@ -1,8 +1,9 @@
 import { setMeta, transaction } from './db.js';
 import { JITA_4_4, loadMarket, saveIndustryData, savePrices } from './market.js';
 import { lastPublishedDay, saveHistory } from './history.js';
-import { saveHubPrices } from './hubs.js';
-import { HUBS } from './stations.js';
+import { hubPrices, saveHubPrices } from './hubs.js';
+import { HUBS, STATIONS } from './stations.js';
+import { saveSellOrders } from './supply.js';
 import { loadStaticData, storeStaticData } from './sde.js';
 import { saveAssets } from './sync.js';
 import { createCalculator, readSettings } from './costs.js';
@@ -81,6 +82,15 @@ export const SAMPLE = {
     [20172, 95_000, 88_000], [20410, 78_000, 71_000],
   ],
 };
+
+/** Sell orders in steps, each dearer than the last, for the demo. The other hubs have less for sale, so large jobs run out there. */
+export function seedSampleOrders(db) {
+  for (const [n, { id }] of STATIONS.entries()) {
+    const best = new Map(n ? hubPrices(db, id) : loadMarket(db).prices);
+    transaction(db, () => saveSellOrders(db, id, new Map([...best].map(([type, { sell }]) => [type,
+      { asks: [0, 1, 2, 3, 4].map((step) => [Number((sell * (1 + 0.03 * step ** 1.5)).toFixed(2)), Math.ceil(4e8 / sell / (n ? 8 * n : 1)) * (step + 1)]) }]))));
+  }
+}
 
 /** Prices and sales at the other trade hubs: a bit dearer than Jita, with fewer sales */
 function seedHubs(db) {

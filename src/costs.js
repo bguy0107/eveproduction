@@ -102,6 +102,8 @@ function rigMultiplier(system, kind) {
  * @param market   { prices: Map(type -> {sell, buy}), adjusted: Map, averages: Map, indices: Map('system:activity' -> n),
  *                   unsold: Set(blueprint types nobody sells),
  *                   copies: Map(blueprint type -> { perRun, me }), the cheapest copy in public contracts }
+ *                 supply: what is for sale where the prices are from, from createSupply(). Without it, there is no end to what is for sale at the best price.
+ *                 elsewhere: { prices, supply } of Jita, for what runs out there, when that is another station
  *                 borrowed: Set(types whose price is Jita's because nobody trades them at the station the other prices are from), see materialPricesAt()
  * @param settings from readSettings(). skillLevels: { type: level } of the character who invents, or left out to use inventionSkill
  * @param owned    Map(blueprint type -> { me, te, original, runs }), the blueprints to assume
@@ -134,15 +136,43 @@ export function createCalculator(data, market, settings, owned = new Map(), sale
     index(facility, activity) * facility.fee + facility.tax + SCC_SURCHARGE;
 
   const price = (typeId, side) => market.prices.get(typeId)?.[side] ?? null;
-  /** What a material costs. Buying it with an own order takes the broker fee too. */
-  const materialPrice = (typeId) => {
-    const each = price(typeId, settings.materialPrice);
-    return each === null || settings.materialPrice === 'sell' ? each : each * (1 + settings.brokerFee / 100);
-  };
+  /**
+   * What this many of a material cost each, on average. From sell orders that takes the cheapest ones until there are enough, and then
+   * those in Jita if the materials come from another station. What is still short counts at the dearest price it got to. An own buy order
+   * is filled at one price however many it is for, and takes the broker fee too. each is null when there is no price at all.
+   * atJita: how many count at Jita prices for lack of nearer ones. short: how many aren't for sale at either
+   */
+  function supply(typeId, units = 1) {
+    const best = price(typeId, settings.materialPrice), borrowed = Boolean(market.borrowed?.has(typeId));
+    const plain = { each: best, atJita: borrowed ? units : 0, short: 0 };
+    if (best === null) return plain;
+    if (settings.materialPrice !== 'sell') return { ...plain, each: best * (1 + settings.brokerFee / 100) };
+    const first = (borrowed ? market.elsewhere?.supply : market.supply)?.fill(typeId, units);
+    if (!first || (first.filled >= units && first.last === best)) return plain;
+    let { total, last } = first, short = units - first.filled, atJita = plain.atJita;
+    if (short > 0 && !borrowed && market.elsewhere) {
+      const jita = market.elsewhere.prices.get(typeId)?.sell ?? null;
+      const more = jita === null ? null : market.elsewhere.supply?.fill(typeId, short) ?? { total: short * jita, filled: short, last: jita };
+      if (more) {
+        total += more.total;
+        atJita = more.filled;
+        short -= more.filled;
+        last = Math.max(last, more.last);
+      }
+    }
+    return { each: (total + short * last) / units, atJita, short };
+  }
+  const materialPrice = (typeId, units) => supply(typeId, units).each;
   const itemValue = (recipe) =>
     recipe.materials.reduce((sum, m) => sum + m.quantity * (market.adjusted.get(m.typeID) ?? 0), 0);
 
-  const efficiency = (recipe, own = owned.get(recipe.blueprintId)) => {
+  const efficiencies = new Map(); // of the blueprints to assume
+  const efficiency = (recipe, own) => {
+    if (own !== undefined) return efficiencyWith(recipe, own);
+    if (!efficiencies.has(recipe)) efficiencies.set(recipe, efficiencyWith(recipe, owned.get(recipe.blueprintId)));
+    return efficiencies.get(recipe);
+  };
+  const efficiencyWith = (recipe, own) => {
     if (recipe.kind === 'reaction') return 0;
     if (own) return own.me;
     // Copies that nobody sells as an original, such as faction ones, mostly come unresearched and can't be improved.
@@ -164,8 +194,8 @@ export function createCalculator(data, market, settings, owned = new Map(), sale
       skills: levels && skills ? skills.map(({ name, level, has }) => ({ name, has, missing: has < level })) : null };
   }
 
-  /** Cost of one invented blueprint copy, on average, counting failed attempts. from: only looks at inventing from this blueprint. decryptor: { id, chance, runs }, used up by each attempt. copied: the copies to invent from are there already, so copying costs nothing */
-  function invention(blueprintId, from = null, decryptor = null, copied = false) {
+  /** Cost of one invented blueprint copy, on average, counting failed attempts. from: only looks at inventing from this blueprint. decryptor: { id, chance, runs }, used up by each attempt. copied: the copies to invent from are there already, so copying costs nothing. neededRuns: how many runs all copies together are for, because that decides how much is bought */
+  function invention(blueprintId, from = null, decryptor = null, copied = false, neededRuns = 1) {
     const recipe = data.recipes.get(blueprintId);
     let best = null;
     for (const option of data.inventions.get(blueprintId) ?? []) {
@@ -175,8 +205,10 @@ export function createCalculator(data, market, settings, owned = new Map(), sale
       if (!chance) continue;
       let attempt = scienceFee(recipe, 'invention');
       let known = true, copyFee = 0;
+      const attempts = Math.ceil(Math.ceil(neededRuns / runs) / chance), uses = [];
       const buy = (typeId, quantity) => {
-        const each = materialPrice(typeId);
+        uses.push([typeId, quantity * attempts]);
+        const each = materialPrice(typeId, quantity * attempts);
         if (each === null) known = false;
         else attempt += each * quantity;
       };
@@ -192,7 +224,7 @@ export function createCalculator(data, market, settings, owned = new Map(), sale
       if (!known) continue;
       const perCopy = attempt / chance;
       if (!best || perCopy / runs < best.perCopy / best.runs) {
-        best = { perCopy, copying: copyFee / chance, runs, chance, sourceId: option.sourceId, skills };
+        best = { perCopy, copying: copyFee / chance, runs, chance, sourceId: option.sourceId, skills, uses };
       }
     }
     return best;
@@ -215,18 +247,18 @@ export function createCalculator(data, market, settings, owned = new Map(), sale
     return copy ? { ...copy, source: 'contract' } : { perRun: 0, source: 'unknown', unknown: true };
   };
 
-  /** copyingPerRun: the part of perRun that is for copying the Tech I blueprint */
+  /** copyingPerRun: the part of perRun that is for copying the Tech I blueprint. uses: what is bought for it, as [type, units] */
   const inventionCost = (result) => result
     ? { perRun: result.perCopy / result.runs, copyingPerRun: result.copying / result.runs, source: 'invention', ...result }
     : { perRun: 0, source: 'invention', unknown: true };
 
-  /** What still has to be paid for the blueprint itself, and where it comes from. unknown: its price is. */
-  function blueprintCost(recipe, own = owned.get(recipe.blueprintId)) {
+  /** What still has to be paid for the blueprint itself, and where it comes from, for a job of this many runs. unknown: its price is. */
+  function blueprintCost(recipe, own = owned.get(recipe.blueprintId), runs = 1) {
     const invented = data.inventions.has(recipe.blueprintId);
     if (own?.original || own?.ready) return { perRun: 0, source: 'owned' };
-    if (own?.inventFrom) return inventionCost(invention(recipe.blueprintId, own.inventFrom, own.decryptor, own.copied));
+    if (own?.inventFrom) return inventionCost(invention(recipe.blueprintId, own.inventFrom, own.decryptor, own.copied, runs));
     if (invented && settings.includeInvention) {
-      const result = invention(recipe.blueprintId);
+      const result = invention(recipe.blueprintId, null, null, false, runs);
       // Triglavian blueprints, for example, are invented from copies that are only found in space.
       const isPrint = data.types.get(result?.sourceId)?.categoryId === BLUEPRINT_CATEGORY;
       if (isPrint && !owned.has(result.sourceId) && !isSold(result.sourceId)) {
@@ -243,47 +275,66 @@ export function createCalculator(data, market, settings, owned = new Map(), sale
     return { perRun: 0, source: 'market' };
   }
 
-  // Cheapest way to get one unit of a material, used for large batches.
-  const unitCosts = new Map();
+  /** Everything that can go into an item, however deep, itself left out unless its recipe loops */
+  const insides = new Map();
+  function insideOf(typeId) {
+    if (insides.has(typeId)) return insides.get(typeId);
+    const found = new Set(), queue = [typeId];
+    while (queue.length) {
+      for (const m of data.recipeByProduct.get(queue.pop())?.materials ?? []) if (!found.has(m.typeID)) { found.add(m.typeID); queue.push(m.typeID); }
+    }
+    insides.set(typeId, found);
+    return found;
+  }
+
+  /**
+   * The cheapest way to get this many of a material: { typeId, units, each, build }. A part that is built also has what goes into it as
+   * parts, in the same shape, and the fees and blueprint for all of it as fixed. That counts as a share of a large batch, so runs aren't rounded up.
+   */
+  const ways = new Map(); // type -> Map(units -> the answer)
   const inProgress = new Set();
-  function materialCost(typeId) {
-    const buying = materialPrice(typeId);
+  function materialCost(typeId, units) {
     const recipe = settings.buildComponents ? data.recipeByProduct.get(typeId) : null;
-    if (!recipe || inProgress.has(typeId)) return { each: buying, build: false };
-    const known = unitCosts.get(typeId);
+    if (!recipe || inProgress.has(typeId)) return { typeId, units, each: materialPrice(typeId, units), build: false };
+    const known = ways.get(typeId)?.get(units);
     if (known) return known;
 
+    const buying = materialPrice(typeId, units);
     inProgress.add(typeId);
     const facility = facilities[recipe.kind];
-    const me = efficiency(recipe);
-    const print = blueprintCost(recipe);
-    let total = itemValue(recipe) * feeRate(facility, recipe.kind) + print.perRun;
+    const me = efficiency(recipe), runs = units / recipe.productQuantity;
+    const print = blueprintCost(recipe, undefined, runs);
+    const fixed = (itemValue(recipe) * feeRate(facility, recipe.kind) + print.perRun) * runs;
+    let total = fixed;
     let complete = !print.unknown;
+    const parts = [];
     for (const m of recipe.materials) {
-      const { each } = materialCost(m.typeID);
-      if (each === null) complete = false;
-      else total += each * Math.max(1, m.quantity * (1 - me / 100) * facility.material);
+      const part = materialCost(m.typeID, runs * Math.max(1, m.quantity * (1 - me / 100) * facility.material));
+      if (part.each === null) complete = false;
+      else total += part.each * part.units;
+      parts.push(part);
     }
     inProgress.delete(typeId);
 
-    const building = complete ? total / recipe.productQuantity : null;
+    const building = complete ? total / units : null;
     const build = building !== null && (buying === null || building < buying);
-    const result = { each: build ? building : buying, build };
+    const result = build ? { typeId, units, each: building, build, fixed, parts } : { typeId, units, each: buying, build };
     // Inside a loop of recipes the answer depends on where we started, so don't keep it.
-    if (inProgress.size === 0 || ![...inProgress].some((id) => usesMaterial(recipe, id))) {
-      unitCosts.set(typeId, result);
+    if (![...inProgress].some((id) => insideOf(typeId).has(id))) {
+      if (!ways.has(typeId)) ways.set(typeId, new Map());
+      ways.get(typeId).set(units, result);
     }
     return result;
   }
-  function usesMaterial(recipe, typeId, seen = new Set()) {
-    return recipe.materials.some((m) => {
-      if (m.typeID === typeId) return true;
-      if (seen.has(m.typeID)) return false;
-      seen.add(m.typeID);
-      const next = data.recipeByProduct.get(m.typeID);
-      return next ? usesMaterial(next, typeId, seen) : false;
-    });
+
+  /** Adds up what has to be bought for this, down to the parts of parts: Map(type -> units) */
+  function addBought(way, bought) {
+    if (way.build) for (const part of way.parts) addBought(part, bought);
+    else bought.set(way.typeId, (bought.get(way.typeId) ?? 0) + way.units);
   }
+  /** What this costs each when everything is bought together, so that two parts can't both count on the same cheap orders. */
+  const eachWithin = (way, pricesOf) => !way.build ? pricesOf(way.typeId)
+    : way.parts.reduce((sum, part) => sum + eachWithin(part, pricesOf) * part.units, way.fixed) / way.units;
 
   function runsFor(recipe) {
     const own = owned.get(recipe.blueprintId);
@@ -312,44 +363,41 @@ export function createCalculator(data, market, settings, owned = new Map(), sale
     return { profit, margin: profit !== null && buildCost > 0 ? (profit / buildCost) * 100 : null };
   };
 
-  /** Adds everything that is bought to make this, down to the parts of parts, and counts with a price from Jita for lack of a nearer one. */
-  function borrowedIn(materials, print, found = new Set(), seen = new Set()) {
-    if (!market.borrowed?.size) return found;
-    for (const { typeID } of [...materials, ...(print?.source === 'invention' && !print.unknown ? data.inventions.get(print.blueprintId).find((o) => o.sourceId === print.sourceId).materials : [])]) {
-      if (seen.has(typeID)) continue;
-      seen.add(typeID);
-      if (materialCost(typeID).build) borrowedIn(data.recipeByProduct.get(typeID).materials, null, found, seen);
-      else if (market.borrowed.has(typeID)) found.add(typeID);
-    }
-    return found;
-  }
-
   /** The blueprints of all parts that are built rather than bought to make this, down to the parts of parts. */
-  function partPrints(recipe, found = new Set([recipe.blueprintId])) {
-    for (const { typeID } of recipe.materials) {
-      const part = materialCost(typeID).build && data.recipeByProduct.get(typeID);
-      if (!part || found.has(part.blueprintId)) continue;
-      found.add(part.blueprintId);
-      partPrints(part, found);
-    }
+  function partPrints(recipe) {
+    const found = new Set([recipe.blueprintId]);
+    const visit = (way) => {
+      if (!way.build) return;
+      found.add(data.recipeByProduct.get(way.typeId).blueprintId);
+      way.parts.forEach(visit);
+    };
+    const runs = runsFor(recipe), me = efficiency(recipe);
+    for (const m of recipe.materials) visit(materialCost(m.typeID, materialQuantity(m.quantity, runs, me, facilities[recipe.kind].material)));
     return found;
   }
 
-  /** Full cost breakdown for a recipe, compared with Jita. */
-  function evaluate(recipe, own = owned.get(recipe.blueprintId), runs = runsFor(recipe)) {
+  /** Full cost breakdown for a recipe, compared with Jita. together: the runs that materials are bought for in one go, when this is one of several jobs */
+  function evaluate(recipe, own = owned.get(recipe.blueprintId), runs = runsFor(recipe), together = runs) {
     const facility = facilities[recipe.kind];
     const me = efficiency(recipe, own);
     const units = runs * recipe.productQuantity;
-    const missing = [];
-    const materials = recipe.materials.map((m) => {
-      const quantity = materialQuantity(m.quantity, runs, me, facility.material);
-      const { each, build } = materialCost(m.typeID);
-      if (each === null) missing.push(m.typeID);
-      return { typeId: m.typeID, quantity, each, total: each === null ? null : each * quantity, build };
+    const missing = [], bought = new Map(), priced = new Map();
+    const quantities = recipe.materials.map((m) => materialQuantity(m.quantity, runs, me, facility.material));
+    const getting = recipe.materials.map((m, i) => materialCost(m.typeID, quantities[i] * together / runs));
+    for (const way of getting) addBought(way, bought);
+    for (const [typeId, amount] of bought) priced.set(typeId, supply(typeId, amount));
+    const materials = getting.map((way, i) => {
+      const { typeId, build } = way, quantity = quantities[i];
+      const each = way.each === null ? null : eachWithin(way, (id) => priced.get(id).each);
+      if (each === null) missing.push(typeId);
+      const { atJita = 0, short = 0 } = build ? {} : priced.get(typeId);
+      return { typeId, quantity, each, total: each === null ? null : each * quantity, build, atJita: Math.min(atJita, quantity), short: Math.min(short, quantity) };
     });
     const materialTotal = materials.reduce((sum, m) => sum + (m.total ?? 0), 0);
     const jobFee = itemValue(recipe) * runs * feeRate(facility, recipe.kind);
-    const print = blueprintCost(recipe, own);
+    const { uses = [], ...print } = blueprintCost(recipe, own, together);
+    for (const [typeId, amount] of uses) if (!priced.has(typeId)) priced.set(typeId, supply(typeId, amount));
+    const lacking = (key) => [...priced].filter(([, p]) => p[key] > 0).map(([typeId]) => typeId);
     const total = materialTotal + jobFee + print.perRun * runs;
     const buildCost = missing.length ? null : total / units;
 
@@ -358,7 +406,9 @@ export function createCalculator(data, market, settings, owned = new Map(), sale
     return {
       kind: recipe.kind, blueprintId: recipe.blueprintId, productId: recipe.productId,
       runs, units, me, materials, materialTotal, jobFee, blueprint: print,
-      total: missing.length ? null : total, buildCost, missing, jita, estimate, sell, buy, borrowed: [...borrowedIn(recipe.materials, { ...print, blueprintId: recipe.blueprintId })],
+      total: missing.length ? null : total, buildCost, missing, jita, estimate, sell, buy,
+      // What counts at Jita prices because there is none or too little nearby, and what there isn't enough of anywhere
+      borrowed: lacking('atJita'), short: lacking('short'),
       difference: comparable ? jita - buildCost : null,
       differencePct: comparable && jita > 0 ? ((jita - buildCost) / jita) * 100 : null,
       ...profitAt(jita, buildCost),
@@ -368,8 +418,10 @@ export function createCalculator(data, market, settings, owned = new Map(), sale
   const memo = new Map();
   return {
     jitaPrice,
-    /** What one unit costs to buy, the way the person chose to buy materials. */
+    /** What this many units cost each to buy, the way the person chose to buy materials. One unit costs the best price. */
     materialPrice,
+    /** The same as { each, atJita, short } */
+    supply,
     profitAt,
     evaluate(recipe) {
       if (!memo.has(recipe.blueprintId)) memo.set(recipe.blueprintId, evaluate(recipe));
@@ -378,7 +430,8 @@ export function createCalculator(data, market, settings, owned = new Map(), sale
     /**
      * The same for a job with one particular blueprint, whatever else this person has. print: { me } with ready when they have
      * it, so it costs nothing, or inventFrom with the blueprint it is to be invented from, which always counts, and
-     * maybe the decryptor to use and whether the copies for it are there (copied).
+     * maybe the decryptor to use and whether the copies for it are there (copied). Then the runs, and those of all jobs that
+     * materials are bought for together.
      */
     evaluateWith: evaluate,
     /** The blueprints of the parts the cost counts as built, without the recipe's own. None when Settings has parts bought. */

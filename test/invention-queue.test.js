@@ -11,6 +11,7 @@ import { addInvention, changeInvention, copiesThere, planInventions, queuedInven
 const db = openDb(':memory:');
 seedSampleMarket(db);
 const data = loadStaticData(db), market = loadMarket(db);
+const buyer = createCalculator(data, market, readSettings());
 const RIFTER_BP = 691, WOLF_BP = 11372, CORE_A = 20172, CORE_B = 20410, SYMMETRY = 34206;
 const HERE = 60000001, THERE = 60000002, PLACES = new Map([[HERE, 'Perimeter - Lab'], [THERE, 'Jita IV - Copies']]);
 const near = (a, b) => assert.ok(Math.abs(a - b) < Math.max(1e-6 * Math.abs(b), 1e-6), `${a} is not ${b}`);
@@ -117,7 +118,7 @@ test('materials bought for one invention stay with it, and more to buy is notice
   const id = 5000, job = (runs) => plan([invent({ id, runs, done: ['buy'] })], { stock }).jobs;
   assert.equal(needMore(job(10), job(11)).length, 1);
   assert.equal(needMore(job(10), job(9)).length, 0);
-  assert.deepEqual(shoppingList(plan([invent(), invent()], { stock }).jobs).map((i) => [i.typeId, i.buy]), [[CORE_B, 40], [CORE_A, 20]]);
+  assert.deepEqual(shoppingList(plan([invent(), invent()], { stock }).jobs, buyer).map((i) => [i.typeId, i.buy]), [[CORE_B, 40], [CORE_A, 20]]);
 });
 
 test('the last step checks the datacores and copies that lie where it is invented', () => {
