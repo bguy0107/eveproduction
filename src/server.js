@@ -33,7 +33,7 @@ import { JOBS, jobRows, jobWaits } from './jobs.js';
 import { buildAsks, deliveredJobs, findStepJobs, inventionAsks } from './step-jobs.js';
 import { jobSlots } from './slots.js';
 import { contractDetails, contractRows, CONTRACTS, openContracts } from './contracts.js';
-import { comparedOrders, itemsOrdered, orderCounts, orderOpened, orderRows, ORDERS } from './orders.js';
+import { comparedOrders, itemsOrdered, marginOf, orderCounts, orderOpened, orderRows, ORDERS } from './orders.js';
 import { WALLETS } from './wallets.js';
 import { colonyRows, extractorWaits, PLANETS } from './planets.js';
 import { topSold } from './trading.js';
@@ -280,6 +280,15 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
   const signals = createSignals(db);
   const placeName = (data, id, name) => name ?? data.systems.get(id)?.name ?? (id ? `Unknown location ${id}` : 'Unknown location');
 
+  /** What orders cost whoever asks, for each place: locationId -> fees */
+  function feesAt(req) {
+    const fees = new Map();
+    return (id) => {
+      if (!fees.has(id)) fees.set(id, pricingOf(req, null, STATIONS.find((s) => s.id === id) ?? ELSEWHERE));
+      return fees.get(id);
+    };
+  }
+
   api.get('/me', (req, res) => {
     const corporations = accounts.visibleCorporations(req.user.id);
     const visible = visibleOwners(req.user.id);
@@ -287,6 +296,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     // Market Orders and its count in the menu are about the character someone trades with.
     const trader = tradingCharacter(req);
     const traded = comparedOrders(db, visible, Date.now(), trader.id);
+    const orderFees = feesAt(req);
     // Not every change in a market matters, only those in how these orders compare.
     const versionOf = (list) => sha256(JSON.stringify(list.map((o) => [o.id, o.state, o.price, o.left, o.rival, o.ahead, o.smallAhead, o.also])));
     const nearLow = signals.count(getStaticData(), Date.now());
@@ -322,7 +332,8 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
       contractsIn: schedule.msUntil(CONTRACT_JOB),
       contractsVersion: readsVersion(db, CONTRACTS, visibleOwners(req.user.id)),
       // Not those with a caution sign: the few units ahead of them may sell out by themselves.
-      beatenOrders: traded.filter((o) => o.state === 'beaten' && !o.smallAhead).length,
+      // The margin of each, or null, because the browser remembers which margins get a stop sign and don't count either.
+      beatenMargins: traded.filter((o) => o.state === 'beaten' && !o.smallAhead).map((o) => marginOf(o.market, orderFees(o.locationId))),
       ordersIn: schedule.msUntil(ORDER_JOB),
       // The page also shows when each item is checked next.
       ordersVersion: sha256(JSON.stringify([versionOf(traded), traded.map((o) => o.nextAt), orderCounts(db, [trader], visible, Date.now())])),
@@ -533,13 +544,8 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
       await atMost(OPENING_PATIENCE_MS, orders.opened(req.user.id).catch((err) => console.error(`Comparing market orders failed: ${err.message}`)));
     }
     const trader = tradingCharacter(req), visible = visibleOwners(req.user.id);
-    const fees = new Map();
-    const feesAt = (id) => {
-      if (!fees.has(id)) fees.set(id, pricingOf(req, null, STATIONS.find((s) => s.id === id) ?? ELSEWHERE));
-      return fees.get(id);
-    };
     res.json({
-      rows: orderRows(db, staticData(), visible, Date.now(), trader.id, feesAt),
+      rows: orderRows(db, staticData(), visible, Date.now(), trader.id, feesAt(req)),
       counts: orderCounts(db, [trader], visible, Date.now()),
       // EVE lists what a character placed for a corporation among its own orders too.
       problems: config.demo ? null : readProblems(db, ORDERS, accounts, req.user.id, 'personal', trader.id),

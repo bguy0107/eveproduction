@@ -763,7 +763,7 @@ test('an order waits for newer prices after its market is opened in the game', a
   const open = (who, characterId, orderId) => who.send('/api/items/587/open-market', { method: 'POST', body: JSON.stringify({ characterId, orderId }) });
   const state = async () => (await pilot.get('/orders')).rows.find((r) => r.id === 31).state;
   const book = () => db.prepare('SELECT due_at, quiet FROM market_books WHERE type_id = 587').get();
-  const beaten = (await pilot.get('/me')).beatenOrders;
+  const beaten = (await pilot.get('/me')).beatenMargins.length;
   assert.equal(await state(), 'beaten');
 
   status = 502;
@@ -780,7 +780,7 @@ test('an order waits for newer prices after its market is opened in the game', a
   assert.equal(book().quiet, 0);
   assert.ok(Math.abs(book().due_at - Date.now() - 300_000) < 5000);
   const after = await pilot.get('/me');
-  assert.equal(after.beatenOrders, beaten - 1);
+  assert.equal(after.beatenMargins.length, beaten - 1);
   assert.notEqual(after.ordersVersion, before.ordersVersion);
 
   // Opening the page doesn't check too early. The button does, but EVE may still give an answer from before.
@@ -1436,7 +1436,7 @@ test('market orders are compared with the others at the same station', async (t)
   assert.deepEqual([byId[34].owner, byId[34].issuer], [`corp:${HOME}`, 'Director']);
   assert.deepEqual(problems, { logins: [], waiting: [], errors: [], reading: [] });
   assert.deepEqual([byId[32].smallAhead, byId[33].smallAhead], [null, null]); // nobody knows how much sells
-  assert.equal((await director.get('/me')).beatenOrders, 2);
+  assert.equal((await director.get('/me')).beatenMargins.length, 2);
   const rifter = byId[31];
   assert.deepEqual([rifter.price, rifter.left, rifter.rival, rifter.location], [695_000, 7, 698_000, 'Jita 4-4']); // fresher than the own list
 });
@@ -1453,7 +1453,7 @@ test('Market Orders and its count in the menu follow the character someone trade
   assert.deepEqual([first, second].map((o) => o.counts.map((c) => [c.name, c.open])), [[['Director', 4]], [['Member', 1]]]);
   assert.deepEqual([first, second].map((o) => o.problems.logins.map((l) => l.name)), [[], ['Member']]);
   const menus = [await as(1, '/me'), await as(2, '/me')];
-  assert.deepEqual(menus.map((m) => m.beatenOrders), [2, 0]);
+  assert.deepEqual(menus.map((m) => m.beatenMargins.length), [2, 0]);
   assert.notEqual(menus[0].ordersVersion, menus[1].ordersVersion);
   assert.deepEqual(['marginsVersion', 'dashboardVersion'].map((v) => menus[0][v] === menus[1][v]), [true, true]); // these cover all their orders
   // Without a pick, their default counts
@@ -1505,7 +1505,7 @@ test('an order that left the market leaves the page while EVE still lists it', a
   assert.ok((await pilot.get('/orders')).rows.some((r) => r.id === 32));
   db.exec("UPDATE market_books SET orders = '[]' WHERE type_id = 34 AND location_id = 60003760");
   assert.deepEqual((await pilot.get('/orders')).rows.map((r) => r.id).sort(), [31, 33, 34]);
-  assert.equal((await pilot.get('/me')).beatenOrders, 1);
+  assert.equal((await pilot.get('/me')).beatenMargins.length, 1);
 });
 
 test('an order that left the market is not called the best, unless it is too new to be there', () => {
@@ -1622,6 +1622,9 @@ test('market orders come with the margin between the best orders at their statio
   const cost = 4.2 * (1 + fees.brokerFee / 100);
   assert.ok(Math.abs(rows[32].margin - ((5 * (1 - (fees.salesTax + fees.brokerFee) / 100) - cost) / cost) * 100) < 1e-9);
   assert.deepEqual([rows[31].market, rows[31].margin], [null, null]); // nobody buys it there
+  // The menu counts by these, because the browser knows the minimum
+  forgetSales(db);
+  assert.deepEqual((await pilot.get('/me')).beatenMargins, [rows[32].margin, rows[33].margin]);
 
   // In a structure the standings with Jita's owner don't count
   db.exec('UPDATE characters SET state_standing = 10, navy_standing = 10');
@@ -1672,9 +1675,36 @@ test('the caution sign counts all better orders of others together, with the sal
   assert.equal(compared(10000043, [1, 2, 3, 4, 5, 6].map((i) => other(i, 90 + i, 17))).smallAhead, null);
   assert.equal(compared(10000043, [...small, other(4, 100, 9000), other(5, 101, 9000)]).smallAhead.units, 90);
   assert.equal(compared(10000001, small).smallAhead, null); // no sales figures for that region
-  assert.equal((await pilot.get('/me')).beatenOrders, 1);
+  assert.equal((await pilot.get('/me')).beatenMargins.length, 1);
   compared(10000043, small);
-  assert.equal((await pilot.get('/me')).beatenOrders, 0);
+  assert.equal((await pilot.get('/me')).beatenMargins.length, 0);
+});
+
+test('the margin is also worked out without the small orders in front', async (t) => {
+  const { db } = await startApp(t);
+  forgetSales(db);
+  const now = Date.now(), typeId = 587, day = lastPublishedDay(now);
+  db.prepare('INSERT INTO history_files VALUES (?, 1, 1)').run(day);
+  const sold = (units) => db.prepare('INSERT OR REPLACE INTO history_days VALUES (?, ?, 1, 1, 1, ?)').run(typeId, day, units);
+  sold(1000);
+  const listing = (order_id, is_buy_order, price, volume_remain, min_volume = 1) => ({ order_id, type_id: typeId, is_buy_order, price, volume_remain, volume_total: 900, min_volume,
+    region_id: 10000002, location_id: 777, issued: new Date(now - 7200_000).toISOString(), duration: 90 });
+  const after = (sells, buys, own = 1) => {
+    const book = [...sells.map(([price, left], i) => listing(i + 1, false, price, left)), ...buys.map(([price, left, min], i) => listing(i + 11, true, price, left, min))];
+    saveOrders(db, 'char:1', [book.find((o) => o.order_id === own)]);
+    saveBook(db, 777, typeId, book.reverse());
+    return comparedOrders(db, ['char:1'], now)[0].marketAfter;
+  };
+  const deep = [[100, 500]], none = { orders: 0, units: 0 };
+  assert.deepEqual(after([[104, 30], [105, 40], [120, 800]], deep, 3), { buy: 100, sell: 120, front: { sell: { orders: 2, units: 70 }, buy: none } });
+  assert.deepEqual(after([[104, 30], [105, 80], [120, 800]], deep, 3).sell, 105); // 110 together is more than 10%
+  assert.equal(after([[104, 800], [120, 800]], deep, 2), null);
+  assert.equal(after([[104, 30], [120, 800]], deep, 1), null); // their own order doesn't go away
+  assert.equal(after([[104, 30], [104, 800]], deep, 2), null); // nor does the price
+  assert.equal(after([[104, 30], [105, 30]], deep, 11), null); // nothing to expect after them
+  assert.deepEqual(after([[120, 800]], [[110, 5], [109, 900, 50], [100, 500]]), { buy: 100, sell: 120, front: { sell: none, buy: { orders: 1, units: 5 } } });
+  sold(0);
+  assert.equal(after([[104, 30], [120, 800]], deep, 2), null);
 });
 
 test('open orders are counted out of what the skills of a character allow', async (t) => {

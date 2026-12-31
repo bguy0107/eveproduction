@@ -365,7 +365,7 @@ function setClock(m) {
   clock.queued = m.queuedJobs;
   clock.toInvent = m.queuedInventions;
   clock.wishes = m.wishes;
-  clock.beaten = m.beatenOrders;
+  clock.beaten = m.beatenMargins;
   clock.signals = m.signals ?? 0;
   clock.toShip = m.structuresToShip;
   clock.latest = dataVersion(m, clock.page);
@@ -462,7 +462,7 @@ function drawBubbles() {
   drawBubble(bubbles.wishlist, clock.wishes, 'to buy');
   drawBubble(bubbles.jobs, clock.jobsReady.filter((t) => t <= now).length, 'ready to deliver');
   drawBubble(bubbles.contracts, clock.contractsEnd.filter((t) => t > now).length, 'open');
-  drawBubble(bubbles.orders, clock.beaten, 'undercut or outbid, without those with a caution sign');
+  drawBubble(bubbles.orders, clock.beaten.filter((margin) => !lowMargin({ margin })).length, 'undercut or outbid, without those with a caution or stop sign');
   drawBubble(bubbles.signals, clock.signals, 'near their yearly low');
   drawBubble(bubbles.shipping, clock.toShip, clock.toShip === 1 ? 'structure with items' : 'structures with items');
   const idle = clock.extractorsStop.filter((t) => t <= now).length;
@@ -2771,14 +2771,32 @@ const smallAheadSign = (o) => withCard(h('span', { class: 'sign', tabIndex: 0, r
 
 /** Whether trading an item leaves less than the minimum margin someone filled in. */
 const lowMargin = (o) => orderFilter.minMargin !== '' && o.margin !== null && o.margin < Number(orderFilter.minMargin);
-const stopSign = (o) => withCard(h('span', { class: 'sign stop', tabIndex: 0, role: 'img', 'aria-label': `The margin of ${o.name} is below your minimum`, 'aria-describedby': 'hover-card' }),
-  () => h('table', {}, h('tbody', {}, [
-    [h('strong', {}, 'Below your minimum margin'), ''],
-    ['Lowest sell order', isk(o.market.sell)],
-    ['Highest buy order', isk(o.market.buy)],
-    ['Margin after fees', `${o.margin.toFixed(1)}%`],
-    ['Your minimum', `${Number(orderFilter.minMargin)}%`],
-  ].map(([label, value]) => h('tr', {}, h('td', {}, label), h('td', {}, value))))));
+/** Whether the margin is only that low because of small orders in front, so it should recover once those sell. */
+const squeezed = (o) => lowMargin(o) && o.marginAfter !== null && o.marginAfter >= Number(orderFilter.minMargin);
+const stopSign = (o) => withCard(h('span', { class: 'sign stop', tabIndex: 0, role: 'img', 'aria-describedby': 'hover-card',
+  'aria-label': squeezed(o) ? `Small orders squeeze the margin of ${o.name}` : `The margin of ${o.name} is below your minimum` }),
+  () => {
+    const after = o.marketAfter;
+    const front = (side) => after?.front[side].orders > 0 && [`Small ${side} orders in front`, `${plural(after.front[side].units, 'unit')} in ${plural(after.front[side].orders, 'order')}`];
+    return [
+      h('p', {}, h('strong', {}, squeezed(o) ? 'Small orders squeeze the margin, so leave your order alone' : 'Below your minimum margin')),
+      squeezed(o) ? h('p', {}, 'The margin should be above your minimum again once they are gone.') : after && h('p', {}, 'It stays too low even without the small orders in front.'),
+      h('table', {}, h('tbody', {}, [
+        ['Your minimum', `${Number(orderFilter.minMargin)}%`],
+        [h('strong', {}, 'Now'), ''],
+        ['Lowest sell order', isk(o.market.sell)],
+        ['Highest buy order', isk(o.market.buy)],
+        ['Margin after fees', `${o.margin.toFixed(1)}%`],
+        ...after ? [
+          front('sell'), front('buy'),
+          ['Sold per day in the region, over 30 days', o.daily < 10 ? o.daily.toFixed(1) : whole.format(o.daily)],
+          [h('strong', {}, 'Once the small orders are gone'), ''],
+          ['Lowest sell order', isk(after.sell)],
+          ['Highest buy order', isk(after.buy)],
+          ['Margin after fees', `${o.marginAfter.toFixed(1)}%`],
+        ] : [],
+      ].filter(Boolean).map(([label, value]) => h('tr', {}, h('td', {}, label), h('td', {}, value)))))];
+  });
 
 /** How many orders the character has open out of how many it can have, at all stations. */
 const orderLimit = (c) => h('p', { class: 'total' },
@@ -2881,6 +2899,7 @@ async function showOrders() {
         h('input', { type: 'number', step: 'any', class: 'limit', placeholder: 'None', value: orderFilter.minMargin, oninput: (e) => {
           orderFilter.minMargin = e.target.value;
           localStorage.setItem(MIN_ORDER_MARGIN, e.target.value);
+          drawBubbles();
           refilter();
         } })), refreshOrders),
     h('p', { class: 'quiet' }, `The open orders of ${count.name}, and whether each one is the lowest sell or the highest buy order at its station.`),
@@ -2896,7 +2915,7 @@ async function showOrders() {
     total, grid.box,
     h('p', { class: 'quiet small' }, 'Only orders placed at the same station count, so a buy order from a nearby system that also reaches it doesn’t. Orders of your other characters and of corporations you can see here don’t count as competition. Of several for the same item, only the one with your best price is listed, and none once that is the lowest sell or highest buy. Pick the status Best price to see those too. The ISK totals count them all. Buy orders with a higher minimum amount than yours are left out.'),
     h('p', { class: 'quiet small' }, 'Each item is checked on its own, every 5 minutes at first. After its status has stayed the same for more than 2 checks, the wait doubles each time, up to 1 hour. It goes back to 5 minutes when the status changes, or when you place an order for the item or change your price. Opening this page, or pressing Refresh all orders, checks everything older than 5 minutes right away. EVE has nothing newer before that. After you press Open, an item says Pending Refresh until it is checked again about 5 minutes later. EVE updates the list of your own orders every 20 minutes, so a new order can take that long to show.'),
-    h('p', { class: 'quiet small' }, 'A red stop sign means that the item’s margin is below the minimum you fill in at the top. That is what is left when you buy at the highest buy order and sell at the lowest sell order at the station, with your own orders among them, after broker fees and sales tax. An item without a buy or a sell order there has no margin, so it gets no sign. ', feesFrom('each trade hub')),
+    h('p', { class: 'quiet small' }, 'A red stop sign means that the item’s margin is below the minimum you fill in at the top. That is what is left when you buy at the highest buy order and sell at the lowest sell order at the station, with your own orders among them, after broker fees and sales tax. An item without a buy or a sell order there has no margin, so it gets no sign. Point at the sign to see whether small orders are the cause. Orders in front are small while together they are 10% or less of what sells in a day, on the buy and on the sell side each. If the margin is high enough without them, the sign says to leave your order alone, because the margin should recover once they sell. If it isn’t, the margin really is too thin. Your own orders are never skipped. The number in the menu leaves out all orders with a stop sign. ', feesFrom('each trade hub')),
     h('p', { class: 'quiet small' }, 'A yellow sign means that only a few units are ahead of your order, so it may be better to wait than to change your price. All better-priced orders of other people at the station are added together. They count as few when they are 10% or less of what sells in a day, or when they are 10% or less of your order and no more than half a day of sales. Sales are the average of the last 30 days in the whole region, buy and sell orders together, so the wait can be longer than that suggests. Without sales in that time, or in regions other than those of the five trade hubs, there is no sign. Orders with this sign come after the others that are undercut or outbid, and the number in the menu leaves them out.'));
 
   tickPage = () => {
