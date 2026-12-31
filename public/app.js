@@ -397,7 +397,7 @@ const timer = (label) => {
   const value = h('strong');
   return { el: h('span', {}, `${label} `, value), value };
 };
-const priceTimer = timer('Prices refresh');
+const priceTimer = timer('Current Prices Refresh');
 const assetTimer = timer('Assets refresh');
 assetTimer.el.tabIndex = 0;
 assetTimer.el.setAttribute('aria-describedby', 'hover-card');
