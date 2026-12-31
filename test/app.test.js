@@ -342,6 +342,19 @@ test('the Margin Finder lists what sells in Jita by what is left after fees', as
   assert.ok(Math.abs(free.margin - 110_000 / 610_000 * 100) < 1e-9);
 });
 
+test('Market Signals lists what is near its yearly low, and the menu counts it', async (t) => {
+  const { db, browser } = await startApp(t);
+  assert.equal((await browser().send('/api/signals')).status, 401);
+  const pilot = browser();
+  await pilot.signIn('1-basic');
+  const { rows } = await pilot.get('/signals');
+  assert.ok(rows.length && rows.every((r) => r.aboveLowPct >= 0 && r.aboveLowPct <= 10 && r.dailyVolume >= 1));
+  assert.equal((await pilot.get('/me')).signals, rows.length);
+  const [{ typeId, lastDay, lastVolume, sell }] = rows;
+  assert.equal(lastVolume, db.prepare("SELECT volume FROM history_days WHERE type_id = ? AND day = unixepoch(?) / 86400").get(typeId, lastDay).volume);
+  assert.equal(sell, db.prepare('SELECT sell FROM prices WHERE type_id = ?').get(typeId).sell);
+});
+
 test('the Margin Finder shows another trade hub with its own prices, sales and broker fee', async (t) => {
   const AMARR = 60008494, DOMAIN = 10000043;
   const asked = [];

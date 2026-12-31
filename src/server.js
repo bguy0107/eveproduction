@@ -11,7 +11,7 @@ import { loadMarket, topBuyOrders } from './market.js';
 import { createCalculator, readSettings, setupOf, setupValues } from './costs.js';
 import { bestBlueprints, blueprintPlaces, blueprintRows, buildableTypes, isListed, itemRows, readOwned, saleFigures, stacksOf } from './inventory.js';
 import {
-  archiveProgress, availablePeriods, closestPeriod, compare, createSharedTrades, historyPending, overpriced, PERIODS, priceChanges, tradeReader, typesToFollow,
+  archiveProgress, availablePeriods, closestPeriod, compare, createSharedTrades, historyPending, overpriced, PERIODS, priceChanges, toDate, tradeReader, typesToFollow,
 } from './history.js';
 import { jitaChanges, JITA_DAYS, jitaItem } from './jita-history.js';
 import { nextEstimateAt } from './jita-sales.js';
@@ -22,6 +22,7 @@ import { createHubTrades, hubPrices, hubPricesAt, materialPricesAt } from './hub
 import { JITA, STATIONS } from './stations.js';
 import { sellSupply } from './supply.js';
 import { marginRows, tradeMargin } from './margins.js';
+import { createSignals, MIN_SOLD, NEAR_LOW_PCT, SALES_DAYS } from './signals.js';
 import { ownedUnits, searchItems, SHORTEST_SEARCH } from './search.js';
 import { copyStock, inventionJobs, techTwoCopies } from './invention.js';
 import { addInvention, changeInvention, changeInventionSetup, copiesThere, inventedFrom, inventionPlacesToFill, planInventions, queuedInventions, readyToMove, removeInvention, unfinishedInventions, withCopies } from './invention-queue.js';
@@ -276,6 +277,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
 
   const sharedTrades = createSharedTrades(db);
   const hubTrades = createHubTrades(db);
+  const signals = createSignals(db);
   const placeName = (data, id, name) => name ?? data.systems.get(id)?.name ?? (id ? `Unknown location ${id}` : 'Unknown location');
 
   api.get('/me', (req, res) => {
@@ -287,6 +289,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     const traded = comparedOrders(db, visible, Date.now(), trader.id);
     // Not every change in a market matters, only those in how these orders compare.
     const versionOf = (list) => sha256(JSON.stringify(list.map((o) => [o.id, o.state, o.price, o.left, o.rival, o.ahead, o.smallFront, o.also])));
+    const nearLow = signals.count(getStaticData(), Date.now());
     const { characterFees: fromCharacter, salesTax, brokerFee, skillLevels = null, sellStation, materialsStation, ...usual } = pricingOf(req, null);
     res.json({
       now: Date.now(),
@@ -324,6 +327,9 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
       // The page also shows when each item is checked next.
       ordersVersion: sha256(JSON.stringify([versionOf(traded), traded.map((o) => o.nextAt), orderCounts(db, [trader], visible, Date.now())])),
       marginsVersion: [getMeta(db, 'prices_at'), ...STATIONS.map((s) => [...itemsOrdered(compared, s.id)].sort((a, b) => a - b))].join('/'),
+      // Null until it was worked out for the first time
+      signals: nearLow.count,
+      signalsVersion: [getMeta(db, 'prices_at'), nearLow.at].join('/'),
       planetsIn: schedule.msUntil(PLANET_JOB),
       extractorWaits: extractorWaits(db, getStaticData()?.types ?? new Map(), characterOwners(req.user.id), Date.now()),
       planetsVersion: readsVersion(db, PLANETS, characterOwners(req.user.id)),
@@ -482,6 +488,20 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     }
     const span = hubPeriodsFor(req, station);
     await send(span, hubTrades.traded(station.regionId, span.period));
+  });
+
+  api.get('/signals', async (req, res) => {
+    const { data, prices } = context(req);
+    const now = Date.now(), days = Math.min(config.historyDays, 365);
+    const found = await signals.rows(data, now);
+    await sendPacked(req, res, {
+      nearLowPct: NEAR_LOW_PCT, minSold: MIN_SOLD, salesDays: SALES_DAYS,
+      archive: days ? { ...archiveProgress(db, days, now), wanted: days } : null,
+      rows: [...found].map(([typeId, { lastDay, ...range }]) => {
+        const { name, group } = data.types.get(typeId);
+        return { typeId, name, group, ...range, lastDay: toDate(lastDay), sell: prices.prices.get(typeId)?.sell ?? null };
+      }),
+    });
   });
 
   api.get('/jobs', (req, res) => {

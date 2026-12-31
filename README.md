@@ -17,10 +17,11 @@ each item costs to build, and compares that with current Jita 4-4 prices.
   takes, whether to make or buy each component and reaction, and a shopping list to paste into the game's Multibuy.
 - **Build Ledger**: what each finished build cost with the prices you paid and the fee EVE charged, and what it earned once sold. It is an estimate, because EVE doesn't
   say which materials went into which job.
-- **Market**: a part of the menu that folds, with Margin Finder, Market Orders and Market Research. While it is folded, the count of Market Orders shows next to its name.
+- **Market**: a part of the menu that folds, with Margin Finder, Market Signals, Market Orders and Market Research. While it is folded, the counts of Market Signals and Market Orders show next to its name.
 - **Margin Finder**: every item with a buy and a sell order at the trade hub you pick (Jita 4-4, Amarr, Dodixie, Rens or Hek) that sells at least once a day, highest margin first, after
   broker fees and sales tax. It starts with margins from 30% to 100%, items that sold 10 or more a day over the last 7 days,
   and a profit of at least 10 million ISK per day. You can change all of these.
+- **Market Signals**: every item within 10% of its lowest price of the past year, with how many sold on the latest day and per day. Items that rarely sell are left out. The menu shows how many there are.
 - **Market Orders**: the open buy and sell orders of the character you trade with, and whether each is the lowest sell or the
   highest buy order at its station. The page starts on Jita 4-4, and
   you can pick Amarr, Dodixie, Rens, Hek, any other station where you have orders, or all of them. The menu shows how many of that character's are undercut or outbid at any station,
@@ -320,6 +321,20 @@ The margin is what is left when you buy with a buy order at the highest buy pric
 - **Blueprints** aren't listed, because the app keeps no sales history for them.
 - **Sales outside The Forge** go back 90 days and are 2 to 3 days older, because they only come from EVE Ref. The first load is 90 small files and took about 3 minutes in a test.
 - With `HISTORY_DAYS=0`, only items people here own or could build have a sales history in Jita, so only those are listed, and the other stations list nothing.
+
+## Market Signals
+
+Lists every item on the market whose price is at most 10% above its lowest of the past year. The count in the menu is the whole list, whatever you filter on the page.
+
+- **Price** is what the item sold for lately across The Forge: the middle one of the last three daily averages. **Yearly low** and **yearly high** are the lowest and highest price
+  counted that same way over the past 365 days, so one item sold to a 0.01 ISK buy order is not a low. EVE has no older sales for Jita 4-4 alone.
+- **Jita sell price** is the lowest sell order in Jita 4-4 right now. It doesn't decide what is listed, and it can differ from what the item sold for a few days ago.
+- **Sold latest day** is the last day it sold that the app knows of, usually one to three days ago, with its date. **Sold per day** is the average over 30 days.
+- **Left out** are items that sold less than 1 a day over the last 30 days or on fewer than half of those days, items that didn't sell in the last 7 days, items that weren't on the market
+  a year ago, and blueprints, because the app keeps no sales history for them.
+- **An item with a steady price** is always near its low. Pick a drop from the yearly high to hide those, or sort by yearly high to see what fell furthest.
+- The list is worked out again when a new day of prices comes in, and at least once an hour. It stays empty until the past year of [market history](#market-history) has loaded. With `HISTORY_DAYS` under a year, only
+  items people here own or could build are listed.
 
 ## Market Research
 
@@ -790,6 +805,7 @@ With [Node.js](https://nodejs.org) 22.13 or newer you can also run it without Do
 | `src/progress.js` | How long running loads will still take, for the warning at the top |
 | `src/fees.js` | Sales tax and broker fee from a character's skills and standings |
 | `src/margins.js` | What is left between a station's buy and sell orders after fees |
+| `src/signals.js` | Which items are near their lowest price of the year |
 | `src/stations.js`, `src/hubs.js` | The trade hubs, and prices and sales at those besides Jita |
 | `src/step-jobs.js` | Which running job belongs to a ticked step of the queues, and when it is done |
 | `src/ore.js` | Yields of compressed ore, and the cheapest mix of ore and minerals for a shopping list |
