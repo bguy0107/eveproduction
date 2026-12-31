@@ -15,6 +15,8 @@ each item costs to build, and compares that with current Jita 4-4 prices.
   to 3 years. Only time frames this server has the data for are listed, so longer ones turn up as its history grows.
 - **Build Queue**: the jobs you plan to run. Add a blueprint from an item's page, or from **Blueprints** on the Assets page, and get every step it
   takes, whether to make or buy each component and reaction, and a shopping list to paste into the game's Multibuy.
+- **Stock Targets**: how many of an item you want to keep. The app counts what is in stock, on the market, being built and queued, and adds what is short to the Build Queue.
+  The menu shows how many items are below their target.
 - **Market**: a part of the menu that folds, with Margin Finder, Market Orders and Market Research. While it is folded, the count of Market Orders shows next to its name.
 - **Margin Finder**: every item with a buy and a sell order at the trade hub you pick (Jita 4-4, Amarr, Dodixie, Rens or Hek) that sells at least once a day, highest margin first, after
   broker fees and sales tax. It starts with margins from 30% to 100%, items that sold 10 or more a day over the last 7 days,
@@ -426,6 +428,21 @@ Everyone has a queue of their own. A blueprint you add is a job.
 - **Volume to ship** is the m³ of what is still to buy, for each job and for the whole queue, with ships packaged.
 - **Times** are for the runs and the blueprint's TE. Skills, structures and rigs make jobs faster, and aren't counted.
 - **Not included:** the price of blueprint originals, and shipping you haven't filled in.
+
+## Stock Targets
+
+Under Production in the menu. Everyone has targets of their own, for items that can be built.
+
+- **Adding a target:** search for the item on the page and pick it, or right-click it on another page, such as What To Build, and pick **Keep in stock**. That starts at 1. You can change
+  the number on the Stock Targets page.
+- **What counts:** your own and your corporation's assets everywhere, what is left in sell orders, what running and undelivered jobs make, and what the unfinished jobs in your
+  [Build Queue](#build-queue) make. **Short** is what is missing after all of those. Contracts and buy orders don't count. Assembled ships and fitted modules do, because they are among your assets.
+- **Queue** adds the runs it takes to the Build Queue, and **Queue everything short** does that for every item. Whole runs can make a few more than you need. An item is
+  built with your best original, or else with your copies, the highest ME first and a job for each. Copies that are queued or in use in a job are skipped. What those don't
+  cover becomes a job that starts with getting a blueprint. At most 20 jobs are added at once, with up to 10,000 runs each.
+- **Tick the last step** of a queued job once you start it in the game. Until then it counts twice, as queued and as being built.
+- **Right after a change in the game** the counts can be off for up to an hour, because EVE updates assets about that often. An item you just delivered may be
+  missing, and one you just put on the market may count twice.
 
 ## Wish List
 

@@ -12,7 +12,7 @@ const parsed = ({ choices, done, ...job }) => ({ ...job, location: job.location 
 export const queuedJobs = (db, userId) => db.prepare('SELECT * FROM build_queue WHERE user_id = ? ORDER BY id').all(userId).map(parsed);
 
 /** Someone ticked the last step, so the job needs nothing any more. */
-const isFinished = (job) => job.done.includes('build');
+export const isFinished = (job) => job.done.includes('build');
 export const unfinishedJobs = (db, userId) => queuedJobs(db, userId).filter((j) => !isFinished(j)).length;
 
 /**
@@ -21,14 +21,16 @@ export const unfinishedJobs = (db, userId) => queuedJobs(db, userId).filter((j) 
  * The job starts with the places from Settings, or is built where the blueprint is without one there. They can fill in others.
  * @param places Map(location -> name) of the places they have something
  * @param defaults from defaultPlaces()
+ * @param runs how many to build, as far as one job can, instead of the usual job size
+ * @param inUse the blueprints that jobs in the game use now, whose copies can't be used again
  */
-export function addToQueue(db, data, userId, blueprints, { itemId, blueprintId }, { settings, places, defaults, now }) {
+export function addToQueue(db, data, userId, blueprints, { itemId, blueprintId }, { settings, places, defaults, now, runs: wanted, inUse = new Set() }) {
   let print = null;
   if (itemId !== undefined) {
     const asked = blueprints.find((b) => b.item_id === itemId);
     if (!asked) throw new QueueError('You can’t see this blueprint, or it is gone.');
     const taken = new Set(queuedJobs(db, userId).filter((j) => !isFinished(j)).map((j) => j.item_id));
-    print = asked.runs === -1 ? asked : blueprints.filter((b) => samePrints(b) === samePrints(asked) && !taken.has(b.item_id))
+    print = asked.runs === -1 ? asked : blueprints.filter((b) => samePrints(b) === samePrints(asked) && !taken.has(b.item_id) && !inUse.has(b.item_id))
       .sort((a, b) => b.runs - a.runs)[0];
     if (!print) throw new QueueError('Every one of these copies is in the build queue already.');
   }
@@ -38,7 +40,7 @@ export function addToQueue(db, data, userId, blueprints, { itemId, blueprintId }
   const invented = data.inventions.get(id);
   const copyRuns = print && print.runs !== -1 ? print.runs : null;
   // What one invented copy makes, or the job size from the settings
-  const runs = copyRuns ?? (print || !invented ? Math.min(settings.runs, recipe.maxRuns || Infinity) : Math.max(...invented.map((o) => o.runs)));
+  const runs = wanted ? Math.min(wanted, copyRuns ?? MAX_RUNS) : copyRuns ?? (print || !invented ? Math.min(settings.runs, recipe.maxRuns || Infinity) : Math.max(...invented.map((o) => o.runs)));
   // A new job leaves what is in the hangars alone until they tick the box. The column's own default is only for jobs from before there was one.
   db.prepare('INSERT INTO build_queue (user_id, blueprint_id, item_id, me, te, copy_runs, runs, location, react_location, added_at, use_stock) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)')
     .run(userId, id, print?.item_id ?? null, print?.me ?? null, print?.te ?? null, copyRuns, runs, (recipe.kind === 'reaction' ? defaults.react : defaults.build) ?? places.get(print?.location) ?? null, defaults.react, now);

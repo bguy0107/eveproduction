@@ -2234,3 +2234,35 @@ test('the wait for a character is until the first of its extractors stops, on an
   saveColonies(db, 'char:3', [colony(4, 90, -5)]);
   assert.deepEqual(extractorWaits(db, data.types, ['char:1', 'char:2', 'char:3', 'char:4'], now), [600_000, 0]);
 });
+
+test('stock targets are counted in the menu until what is short is in the build queue', async (t) => {
+  const { browser } = await startApp(t);
+  const director = browser(), member = browser();
+  await director.signIn('1-corp');
+  await member.signIn('2-basic');
+  const send = async (who, method, path, body) => { const res = await who.send(`/api${path}`, { method, body: JSON.stringify(body) }); return [res.status, await res.json()]; };
+  assert.deepEqual((await director.get('/targets/search?q=r')).rows, []);
+  // Neither its blueprint nor minerals
+  assert.deepEqual((await director.get('/targets/search?q=rifter')).rows, [{ typeId: 587, name: 'Rifter', group: 'Frigate' }]);
+  const { targetsVersion } = await director.get('/me');
+  assert.deepEqual(await send(director, 'POST', '/targets', { typeId: 587, quantity: 500 }), [200, { name: 'Rifter', added: true, target: 500 }]);
+  assert.equal((await send(director, 'POST', '/targets', { typeId: 34 }))[0], 400);
+  const [row] = (await director.get('/targets')).rows;
+  assert.equal(row.short, 500 - row.stock - row.selling - row.building);
+  assert.deepEqual([row.stock, row.selling], [2, 14]); // two orders, by the market itself, which is fresher than EVE's list of own orders
+  const me = await director.get('/me');
+  assert.equal(me.shortTargets, 1);
+  assert.notEqual(me.targetsVersion, targetsVersion);
+  assert.deepEqual([(await member.get('/me')).shortTargets, (await member.get('/targets')).rows], [0, []]);
+
+  assert.equal((await send(member, 'POST', '/targets/queue', {}))[0], 400);
+  assert.deepEqual(await send(director, 'POST', '/targets/queue', { typeId: 587 }), [200, { names: ['Rifter'], jobs: 1, left: 0 }]);
+  const after = await director.get('/me');
+  assert.deepEqual([after.shortTargets, after.queuedJobs], [0, 1]);
+  assert.deepEqual((await director.get('/queue')).jobs.map((j) => [j.typeId, j.build.runs]), [[587, row.runs]]);
+  assert.equal((await send(director, 'PUT', '/targets/587', { quantity: 0 }))[0], 400);
+  assert.equal((await send(director, 'PUT', '/targets/587', { quantity: 501 }))[0], 200);
+  assert.equal((await director.get('/me')).shortTargets, 1);
+  await send(director, 'DELETE', '/targets/587');
+  assert.deepEqual((await director.get('/targets')).rows, []);
+});

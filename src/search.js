@@ -12,13 +12,14 @@ const plain = (text) => text.toLowerCase().replace(/[’‘`]/g, "'").replace(/\
 /**
  * What is in the game with every word of a search in its name, best match first: the exact name, then names that start
  * with it, then those with it at the start of a word. rows holds the first ones, and total says how many there are.
+ * fits: which types to look among
  */
-export function searchItems(data, text) {
+export function searchItems(data, text, fits = () => true) {
   const wanted = plain(text), words = wanted.split(' ');
   if (wanted.length < SHORTEST_SEARCH) return { rows: [], total: 0 };
   const found = [];
   for (const type of data.types.values()) {
-    if (!type.published || type.categoryId === STATION_CATEGORY) continue;
+    if (!type.published || type.categoryId === STATION_CATEGORY || !fits(type.id)) continue;
     const name = plain(type.name);
     if (!words.every((w) => name.includes(w))) continue;
     // A blueprint has no page of its own, so it leads to the one of what it makes.

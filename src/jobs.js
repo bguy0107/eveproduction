@@ -25,13 +25,13 @@ export function saveFinishedJobs(db, owner, jobs) {
 export function saveJobs(db, owner, jobs) {
   const rows = jobs.filter((j) => OPEN.includes(j.status)).sort((a, b) => a.job_id - b.job_id).map((j) => [
     owner, j.job_id, j.activity_id, j.blueprint_type_id, j.product_type_id ?? null, j.runs, j.licensed_runs ?? null,
-    j.probability ?? null, j.status, Date.parse(j.start_date), Date.parse(j.end_date), j.facility_id, j.installer_id]);
+    j.probability ?? null, j.status, Date.parse(j.start_date), Date.parse(j.end_date), j.facility_id, j.installer_id, j.blueprint_id ?? null]);
   transaction(db, () => {
     const before = db.prepare('SELECT * FROM jobs WHERE owner = ? ORDER BY job_id').all(owner).map((r) => Object.values(r));
     const same = JSON.stringify(before) === JSON.stringify(rows);
     if (!same) {
       db.prepare('DELETE FROM jobs WHERE owner = ?').run(owner);
-      const add = db.prepare('INSERT INTO jobs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+      const add = db.prepare('INSERT INTO jobs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
       for (const row of rows) add.run(...row);
     }
     saveFinishedJobs(db, owner, jobs);

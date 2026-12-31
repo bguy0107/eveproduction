@@ -5,7 +5,7 @@ const header = document.querySelector('#header');
 const menu = document.querySelector('#menu');
 
 // A list of pages is a part of the menu that folds.
-const MENU = { dashboard: 'Dashboard', assets: 'Assets', Production: { jobs: 'Jobs', blueprints: 'What To Build', queue: 'Build Queue' }, Market: { margins: 'Margin Finder', orders: 'Market Orders', research: 'Market Research' }, Invention: { 'invention-jobs': 'Recommended Jobs', 'invention-queue': 'Invention Queue', 'bpc-stock': 'T2 BPC Stock' }, wishlist: 'Wish List', contracts: 'Contracts', shipping: 'Ready To Sell', courier: 'Shipping Calculator', planets: 'Planetary Industry' };
+const MENU = { dashboard: 'Dashboard', assets: 'Assets', Production: { jobs: 'Jobs', blueprints: 'What To Build', queue: 'Build Queue', targets: 'Stock Targets' }, Market: { margins: 'Margin Finder', orders: 'Market Orders', research: 'Market Research' }, Invention: { 'invention-jobs': 'Recommended Jobs', 'invention-queue': 'Invention Queue', 'bpc-stock': 'T2 BPC Stock' }, wishlist: 'Wish List', contracts: 'Contracts', shipping: 'Ready To Sell', courier: 'Shipping Calculator', planets: 'Planetary Industry' };
 const BANNER_PAGES = { settings: 'Settings', characters: 'Characters' };
 const PAGES = { ...Object.fromEntries(Object.entries(MENU).flatMap(([key, entry]) => typeof entry === 'string' ? [[key, entry]] : Object.entries(entry))), ...BANNER_PAGES };
 const ITEM_TAB = 'Item Details';
@@ -79,8 +79,8 @@ function showSignIn() {
     h('p', { class: 'quiet small' }, 'You sign in on EVE’s own site. The app can read your assets, blueprints, industry jobs, contracts, market orders, wallets, skills, standings and planetary colonies. It can also open the market window in your game when you ask it to. It can’t change anything else in game.')));
 }
 
-/** How many builds and inventions are queued, things are on the Wish List, jobs are ready to deliver, contracts are open, orders are beaten, structures have items to ship and characters have an extractor that stopped, in the menu on every page. */
-const bubbles = Object.fromEntries(['queue', 'invention-queue', 'wishlist', 'jobs', 'contracts', 'orders', 'shipping', 'planets'].map((key) => [key, h('span', { class: 'bubble', hidden: true })]));
+/** How many builds and inventions are queued, things are on the Wish List, items are below their stock target, jobs are ready to deliver, contracts are open, orders are beaten, structures have items to ship and characters have an extractor that stopped, in the menu on every page. */
+const bubbles = Object.fromEntries(['queue', 'targets', 'invention-queue', 'wishlist', 'jobs', 'contracts', 'orders', 'shipping', 'planets'].map((key) => [key, h('span', { class: 'bubble', hidden: true })]));
 
 /** Where this browser remembers which parts of the menu someone folded. */
 const foldedKey = (name) => `menu-folded-${name}`;
@@ -176,7 +176,7 @@ function route() {
   return { page: Object.hasOwn(PAGES, page) ? page : 'assets' };
 }
 
-const drawPage = ({ page, id, whose }) => ({ dashboard: showDashboard, assets: showAssets, blueprints: showBlueprints, margins: showMargins, research: showResearch, 'invention-jobs': showInventionJobs, queue: () => showQueue(), 'invention-queue': () => showInventionQueue(), 'bpc-stock': showBpcStock, wishlist: showWishlist, settings: showSettings, characters: showCharacters, jobs: showJobs, contracts: showContracts, orders: showOrders, shipping: showShipping, courier: showCourier, planets: showPlanets, contract: () => showContract(id), item: () => showItem(id, whose) }[page]());
+const drawPage = ({ page, id, whose }) => ({ dashboard: showDashboard, assets: showAssets, blueprints: showBlueprints, margins: showMargins, research: showResearch, 'invention-jobs': showInventionJobs, queue: () => showQueue(), 'invention-queue': () => showInventionQueue(), 'bpc-stock': showBpcStock, wishlist: showWishlist, targets: showTargets, settings: showSettings, characters: showCharacters, jobs: showJobs, contracts: showContracts, orders: showOrders, shipping: showShipping, courier: showCourier, planets: showPlanets, contract: () => showContract(id), item: () => showItem(id, whose) }[page]());
 
 async function show() {
   const asked = route();
@@ -343,7 +343,7 @@ const timers = h('div', { class: 'timers' });
 let clock = null; // { page, shown, latest, ahead, prices, assets, loads, askedAt }
 
 /** Pages whose data has a timer of its own */
-const READ_FOR = { queue: 'queue', 'invention-queue': 'queue', wishlist: 'wishlist', jobs: 'jobs', contracts: 'contracts', contract: 'contracts', orders: 'orders', dashboard: 'dashboard', margins: 'margins', planets: 'planets' };
+const READ_FOR = { queue: 'queue', 'invention-queue': 'queue', wishlist: 'wishlist', targets: 'targets', jobs: 'jobs', contracts: 'contracts', contract: 'contracts', orders: 'orders', dashboard: 'dashboard', margins: 'margins', planets: 'planets' };
 /** The stations picked on a page that has prices for several */
 const stationsOn = (page) => page === 'margins' ? [marginFilter.station] : page === 'research' ? [research.station] : ['blueprints', 'item', 'queue', 'invention-queue', 'bpc-stock'].includes(page) ? [pickedAt.station, pickedAt.materials] : [];
 /** Tells whether the server has read anything since that the page shows. */
@@ -365,6 +365,7 @@ function setClock(m) {
   clock.queued = m.queuedJobs;
   clock.toInvent = m.queuedInventions;
   clock.wishes = m.wishes;
+  clock.short = m.shortTargets;
   clock.beaten = m.beatenOrders;
   clock.toShip = m.structuresToShip;
   clock.latest = dataVersion(m, clock.page);
@@ -459,6 +460,7 @@ function drawBubbles() {
   drawBubble(bubbles.queue, clock.queued, 'to build');
   drawBubble(bubbles['invention-queue'], clock.toInvent, 'to invent');
   drawBubble(bubbles.wishlist, clock.wishes, 'to buy');
+  drawBubble(bubbles.targets, clock.short, 'below target');
   drawBubble(bubbles.jobs, clock.jobsReady.filter((t) => t <= now).length, 'ready to deliver');
   drawBubble(bubbles.contracts, clock.contractsEnd.filter((t) => t > now).length, 'open');
   drawBubble(bubbles.orders, clock.beaten, 'undercut or outbid, without those with a caution sign');
@@ -701,7 +703,7 @@ function table(columns, rows, sort, emptyText, under = () => null) {
   return { box, filter(rowsNow) { current = rowsNow; sort.limit = PAGE_SIZE; draw(); } };
 }
 
-/** What a right-click on a part of a page can add to the Wish List: element -> [{ typeId, name }] */
+/** What a right-click on a part of a page can add to the Wish List, and to Stock Targets when it has a kind, so it can be built: element -> [{ typeId, name, kind }] */
 const wishing = new WeakMap();
 /** Lets people right-click an element, or anywhere in its table row, to add these to the Wish List. Leaves out what isn't there. */
 function wishable(el, ...things) {
@@ -2088,6 +2090,7 @@ document.addEventListener('contextmenu', (e) => {
   hideCard();
   const before = document.activeElement, link = target.closest('a[href]');
   fill(itemMenu, wishing.get(el).map(({ typeId, name }) => h('button', { type: 'button', role: 'menuitem', onclick: () => { closeMenu(); addWish(typeId); } }, `Add ${name} to Wish List`)),
+    wishing.get(el).filter((t) => ['manufacturing', 'reaction'].includes(t.kind)).map(({ typeId, name }) => h('button', { type: 'button', role: 'menuitem', onclick: () => { closeMenu(); addTarget(typeId); } }, `Keep ${name} in stock`)),
     // The browser's own menu had this.
     link && h('a', { href: link.getAttribute('href'), target: '_blank', role: 'menuitem', onclick: closeMenu }, 'Open in new tab'));
   itemMenu.onkeydown = (key) => {
@@ -2175,6 +2178,111 @@ async function showWishlist() {
       forGame.length > 0 && copyButton('Wish List', multibuy(forGame), 'Copy for Multibuy'), removeAll),
       grid.box,
       h('p', { class: 'quiet small' }, `The copied list can be pasted into Multibuy in the game. Adding something again raises its number by one. Things stay here until you remove them, also after you bought them. Jita prices from ${time(me.pricesAt)}. A price with ~ is the average across EVE, for things without a price in Jita.`)]);
+}
+
+// ---- Stock Targets ----
+
+/** What someone is adding, kept while the page is drawn again. */
+const newTarget = { text: '', quantity: 1 };
+const targetSort = { key: 'short', down: true };
+
+async function addTarget(typeId, quantity) {
+  try {
+    const { name, added, target } = await api('/targets', { method: 'POST', body: JSON.stringify({ typeId, quantity }) });
+    const onPage = route().page === 'targets';
+    notify(added ? `Keeping ${whole.format(target)} × ${name} in stock. ` : `${name} already has a target of ${whole.format(target)}. `, !onPage && h('a', { href: '#targets' }, 'Open Stock Targets'));
+    if (onPage) await showTargets();
+  } catch (err) { if (me && !(err instanceof LeftPage)) notify(err.message); }
+  refreshMenu();
+}
+
+/** A search field for what can be built, and how many to keep. Picking a match adds it. */
+function targetForm() {
+  const list = h('div', { class: 'target-matches', role: 'status' });
+  let timer, matches = [];
+  const search = async () => {
+    clearTimeout(timer);
+    const text = newTarget.text.trim();
+    if (!text) { matches = []; return fill(list); }
+    let found;
+    try { found = await api(`/targets/search?q=${encodeURIComponent(text)}`); } catch (err) { if (me) fill(list, h('p', { class: 'quiet small' }, err.message)); return; }
+    if (text !== newTarget.text.trim()) return;
+    matches = found.rows;
+    const shown = matches.slice(0, 8);
+    fill(list, !shown.length ? h('p', { class: 'quiet small' }, text.length < found.shortest ? 'Type at least 2 letters of a name.' : `Nothing you can build has “${text}” in its name.`) : [
+      shown.map((r) => h('button', { type: 'button', class: 'small', onclick: () => add(r) }, `+ ${r.name}`)),
+      found.total > shown.length && h('p', { class: 'quiet small' }, `The best ${shown.length} of ${whole.format(found.total)} matches. Type more of the name to narrow it down.`)]);
+  };
+  const add = (r) => {
+    if (!quantity.reportValidity()) return;
+    newTarget.text = ''; // now, so what they type while it is being added stays
+    field.value = '';
+    field.focus(); // ready for the next one
+    fill(list);
+    addTarget(r.typeId, newTarget.quantity);
+  };
+  const quantity = h('input', { type: 'number', class: 'units', min: 1, max: 1e9, step: 1, required: true, value: newTarget.quantity, oninput: (e) => { newTarget.quantity = Number(e.target.value); } });
+  const field = h('input', { type: 'search', placeholder: 'Add an item you can build', 'aria-label': 'Add an item you can build', autocomplete: 'off', spellcheck: false, value: newTarget.text,
+    oninput: (e) => { newTarget.text = e.target.value; clearTimeout(timer); timer = setTimeout(search, 150); } });
+  const form = h('form', { class: 'filters target-form', role: 'search', onsubmit: async (e) => {
+    e.preventDefault();
+    await search();
+    if (matches.length === 1 || matches[0]?.name.toLowerCase() === newTarget.text.trim().toLowerCase()) add(matches[0]);
+  } },
+  field, h('label', { class: 'check' }, 'Keep', quantity));
+  if (newTarget.text) search();
+  return [form, list];
+}
+
+async function showTargets() {
+  const { rows } = await forThisPage(api('/targets'));
+  /** Makes a change and draws the page again where it was. */
+  const save = async (path, options, done = () => notice.hidePopover()) => {
+    try { done(await api(path, options)); } catch (err) { if (me) notify(err.message); }
+    const place = notePlace();
+    try { await showTargets(); restorePlace(place); } catch (err) { if (me && !(err instanceof LeftPage)) notify(err.message); }
+    refreshMenu();
+  };
+  const queue = (typeId) => async (e) => {
+    e.currentTarget.disabled = true;
+    await save('/targets/queue', { method: 'POST', body: JSON.stringify({ typeId }) }, ({ names, jobs, left }) => {
+      kept.clear(); // pages show how many are queued
+      notify(`Added ${plural(jobs, 'job')} for ${names.length === 1 ? names[0] : plural(names.length, 'item')} to the build queue. `,
+        left > 0 && `${left === 1 ? 'One item is' : `${whole.format(left)} items are`} still short, because that takes more jobs than can be added at once. `, h('a', { href: '#queue' }, 'Open Build Queue'));
+    });
+  };
+  const count = (key, label, help) => ({ key, label, help, value: (r) => r[key], cell: (r) => r[key] ? whole.format(r[key]) : h('span', { class: 'quiet' }, '–') });
+  const columns = [
+    { key: 'name', label: 'Item', value: (r) => r.name, cell: (r) => itemCell(r, r.group, { whose: 'all' }) },
+    { key: 'target', label: 'Keep', value: (r) => r.target, cell: (r) => h('input', { type: 'number', class: 'units', min: 1, max: 1e9, step: 1, value: r.target, 'data-saved': r.target,
+      'aria-label': `How many ${r.name} to keep`, onchange: (e) => save(`/targets/${r.typeId}`, { method: 'PUT', body: JSON.stringify({ quantity: Number(e.target.value) }) }) }) },
+    count('stock', 'In stock', 'In your assets and your corporation’s, everywhere'),
+    count('selling', 'On the market', 'What is left in your sell orders and your corporation’s'),
+    count('building', 'Being built', 'What running jobs make, and finished ones that aren’t delivered yet'),
+    count('queued', 'In Build Queue', 'What the jobs in your Build Queue make, until their last step is ticked'),
+    { key: 'short', label: 'Short', help: 'How many are missing after all of those', value: (r) => r.short,
+      cell: (r) => r.short ? h('strong', { class: 'bad' }, whole.format(r.short)) : h('span', { class: 'good' }, 'On target') },
+    { key: 'add', label: '', cell: (r) => r.short > 0 && h('button', { type: 'button', class: 'small', 'aria-label': `Add ${plural(r.runs, 'run')} of ${r.name} to the build queue`, onclick: queue(r.typeId) }, `Queue ${plural(r.runs, 'run')}`) },
+    { key: 'remove', label: '', cell: (r) => h('button', { type: 'button', class: 'small', 'aria-label': `Remove the stock target of ${r.name}`, onclick: () => save(`/targets/${r.typeId}`, { method: 'DELETE' }) }, 'Remove') },
+  ];
+  const short = rows.filter((r) => r.short).length;
+  const grid = table(columns, rows, targetSort, '');
+  // Someone who adds several can be typing the next one already.
+  const typingIn = [...main.querySelectorAll('.target-form input')].indexOf(document.activeElement);
+  grid.box.classList.add('tight');
+  fill(main,
+    h('h1', {}, 'Stock Targets'),
+    h('p', { class: 'quiet' }, 'Say how many of an item you want to keep, and queue what is short. Only you see these targets.'),
+    targetForm(),
+    !rows.length ? h('div', { class: 'empty' }, 'Nothing here yet. Search for an item above, or right-click one under ', h('a', { href: '#blueprints' }, 'What To Build'), ' and pick “Keep in stock”.') : [
+      h('div', { class: 'step-line wish-total' }, h('p', { class: 'total', role: 'status' }, short ? [h('strong', {}, `${whole.format(short)} of ${plural(rows.length, 'item')}`), ' below target'] : 'Everything is on target'),
+        short > 0 && h('button', { type: 'button', class: 'primary', onclick: queue() }, 'Queue everything short')),
+      grid.box,
+      h('p', { class: 'quiet small' }, 'Whole runs can make a few more than you need. An item is built with your best original, or else with your copies, one job for each. Without either, the job starts with getting a blueprint.'),
+      h('p', { class: 'quiet small' }, 'Tick the last step of a job in the Build Queue once you start it in the game. Until then it counts twice, as queued and as being built. EVE updates assets about once an hour, so something you just delivered, sold or put on the market can be counted wrong for that long. What is in contracts doesn’t count.')]);
+  const typing = main.querySelectorAll('.target-form input')[typingIn];
+  typing?.focus({ preventScroll: true });
+  if (typing?.type === 'search') typing.setSelectionRange(typing.value.length, typing.value.length);
 }
 
 // ---- Jobs ----
@@ -3055,7 +3163,7 @@ async function showItem(typeId, asked) {
       h('div', {}, h('div', { class: 'name' }, h('h1', {}, d.name),
         h('div', { class: 'moves' }, h('span', {}, 'Jita'), priceMoves(d.changes))), d.onMarket && station.pricesAt && tradeLine(d, station), h('p', { class: 'quiet small' }, job ?? 'Can’t be built')),
       d.onMarket && h('div', { class: 'in-game' }, traderSelect(), marketButton(typeId, d.name, 'Open market in game'))),
-    { typeId: Number(typeId), name: d.name }, d.kind && !d.blueprints.length && { typeId: d.blueprintId, name: 'its blueprint' }),
+    { typeId: Number(typeId), name: d.name, kind: d.kind }, d.kind && !d.blueprints.length && { typeId: d.blueprintId, name: 'its blueprint' }),
     d.kind ? placeSelects() : d.onMarket && h('div', { class: 'stations' }, stationSelect('Prices at', pickedAt.station, sellAt)),
     unreadNote(picked),
     d.kind ? buildBreakdown(d, whose, picked) : sumList([

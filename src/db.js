@@ -125,7 +125,8 @@ CREATE TABLE IF NOT EXISTS jobs (
   owner TEXT NOT NULL, job_id INTEGER NOT NULL, activity_id INTEGER NOT NULL, blueprint_type_id INTEGER NOT NULL,
   product_type_id INTEGER, runs INTEGER NOT NULL, licensed_runs INTEGER, probability REAL, status TEXT NOT NULL,
   starts_at INTEGER NOT NULL, ends_at INTEGER NOT NULL, location_id INTEGER NOT NULL, installer_id INTEGER NOT NULL,
-  PRIMARY KEY (owner, job_id));
+  -- The blueprint it uses. Empty when it was last read before the app kept this.
+  blueprint_id INTEGER, PRIMARY KEY (owner, job_id));
 -- The ones that are delivered. EVE only lists those for a while, so they are kept. cost is the fee for installing the job.
 CREATE TABLE IF NOT EXISTS finished_jobs (
   owner TEXT NOT NULL, job_id INTEGER NOT NULL, activity_id INTEGER NOT NULL, blueprint_id INTEGER, blueprint_type_id INTEGER NOT NULL,
@@ -154,6 +155,10 @@ CREATE TABLE IF NOT EXISTS invention_queue (
 CREATE INDEX IF NOT EXISTS invention_queue_user ON invention_queue (user_id);
 -- What people want to buy, items and blueprints alike
 CREATE TABLE IF NOT EXISTS wish_list (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, type_id INTEGER NOT NULL, quantity INTEGER NOT NULL,
+  added_at INTEGER NOT NULL, PRIMARY KEY (user_id, type_id));
+-- How many of an item people want to keep in stock
+CREATE TABLE IF NOT EXISTS stock_targets (
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, type_id INTEGER NOT NULL, quantity INTEGER NOT NULL,
   added_at INTEGER NOT NULL, PRIMARY KEY (user_id, type_id));
 
@@ -239,7 +244,7 @@ export function openDb(file) {
     ['characters', 'accounting', 'INTEGER'], ['characters', 'broker_relations', 'INTEGER'],
     ['build_queue', 'location', 'TEXT'], ['build_queue', 'shipping', 'REAL NOT NULL DEFAULT 0'], ['build_queue', 'react_location', 'TEXT'], ['build_queue', 'use_stock', 'INTEGER NOT NULL DEFAULT 1'],
     ['characters', 'skill_levels', 'TEXT'], ['characters', 'state_standing', 'REAL'], ['characters', 'navy_standing', 'REAL'], ['characters', 'hub_standings', 'TEXT'],
-    ['hub_sales', 'average', 'REAL']];
+    ['hub_sales', 'average', 'REAL'], ['jobs', 'blueprint_id', 'INTEGER']];
   for (const [table, column, type] of added) {
     const columns = db.prepare('SELECT name FROM pragma_table_info(?)').all(table).map((c) => c.name);
     if (columns.includes(column)) continue;

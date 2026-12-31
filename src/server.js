@@ -26,6 +26,7 @@ import { copyStock, inventionJobs, techTwoCopies } from './invention.js';
 import { addInvention, changeInvention, copiesThere, inventedFrom, inventionPlacesToFill, planInventions, queuedInventions, readyToMove, removeInvention, unfinishedInventions, withCopies } from './invention-queue.js';
 import { addToQueue, changeJob, createStock, defaultPlaces, materialsOf, needMore, placeNamed, placesToFill, planQueue, QueueError, queuedJobs, removeJob, shoppingList, stepChecks, unfinishedJobs } from './queue.js';
 import { addWish, changeWish, clearWishes, removeWish, WishError, wishes, wishRows } from './wishlist.js';
+import { addTarget, canTarget, changeTarget, queueShort, removeTarget, TargetError, targetRows } from './targets.js';
 import { JOBS, jobRows, jobWaits } from './jobs.js';
 import { contractDetails, contractRows, CONTRACTS, openContracts } from './contracts.js';
 import { comparedOrders, itemsOrdered, orderCounts, orderOpened, orderRows, ORDERS } from './orders.js';
@@ -275,6 +276,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     const traded = comparedOrders(db, visible, Date.now(), trader.id);
     // Not every change in a market matters, only those in how these orders compare.
     const versionOf = (list) => sha256(JSON.stringify(list.map((o) => [o.id, o.state, o.price, o.left, o.rival, o.ahead, o.smallFront, o.also])));
+    const targets = getStaticData()?.types.size ? targetRows(db, getStaticData(), req.user.id, visible, Date.now()) : [];
     const { characterFees: fromCharacter, salesTax, brokerFee, skillLevels = null, sellStation, materialsStation } = pricingOf(req, null);
     res.json({
       now: Date.now(),
@@ -300,6 +302,8 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
       wishes: wishes(db, req.user.id).length,
       wishlistVersion: sha256(JSON.stringify([getMeta(db, 'prices_at'), wishes(db, req.user.id),
         ...accounts.userCharacters(req.user.id).map((c) => c.synced_at), ...corporations.map((c) => c.synced_at)])),
+      shortTargets: targets.filter((t) => t.short).length,
+      targetsVersion: sha256(JSON.stringify(targets)),
       openContracts: openContracts(db, visibleOwners(req.user.id), Date.now()),
       contractsIn: schedule.msUntil(CONTRACT_JOB),
       contractsVersion: readsVersion(db, CONTRACTS, visibleOwners(req.user.id)),
@@ -778,6 +782,47 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
 
   api.delete('/wishlist/:typeId', (req, res) => {
     removeWish(db, req.user.id, Number(req.params.typeId));
+    res.json({ ok: true });
+  });
+
+  // ---- Stock targets ----
+
+  /** Runs a change to the stock targets, and passes on why it can't be made. */
+  const changeTargets = (change) => {
+    try { return change(); } catch (err) { throw err instanceof TargetError || err instanceof QueueError ? new HttpError(400, err.message) : err; }
+  };
+
+  api.get('/targets', (req, res) => {
+    res.json({ rows: targetRows(db, staticData(), req.user.id, visibleOwners(req.user.id), Date.now()) });
+  });
+
+  /** Items that can have a target, by name. */
+  api.get('/targets/search', (req, res) => {
+    const data = staticData();
+    const { rows, total } = searchItems(data, String(req.query.q ?? ''), (typeId) => canTarget(data, typeId));
+    res.json({ total, shortest: SHORTEST_SEARCH, rows: rows.map(({ typeId, name, group }) => ({ typeId, name, group })) });
+  });
+
+  api.post('/targets', (req, res) => {
+    const { typeId, quantity } = req.body ?? {};
+    res.json(changeTargets(() => addTarget(db, staticData(), req.user.id, { typeId, quantity }, Date.now())));
+  });
+
+  /** Queues what is short of one item, or of everything without a typeId. */
+  api.post('/targets/queue', (req, res) => {
+    const data = staticData(), { typeId } = req.body ?? {};
+    const { places, blueprints } = buildPlaces(req, data);
+    res.json(changeTargets(() => queueShort(db, data, req.user.id, visibleOwners(req.user.id), blueprints, typeId,
+      { settings: settingsOf(req.user, data.systems), places, defaults: placesFromSettings(req, data, places), now: Date.now() })));
+  });
+
+  api.put('/targets/:typeId', (req, res) => {
+    changeTargets(() => changeTarget(db, req.user.id, Number(req.params.typeId), req.body?.quantity));
+    res.json({ ok: true });
+  });
+
+  api.delete('/targets/:typeId', (req, res) => {
+    removeTarget(db, req.user.id, Number(req.params.typeId));
     res.json({ ok: true });
   });
 
