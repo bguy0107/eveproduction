@@ -22,6 +22,7 @@ export const unfinishedJobs = (db, userId) => queuedJobs(db, userId).filter((j) 
  * The job starts with the places from Settings, or is built where the blueprint is without one there. They can fill in others.
  * @param places Map(location -> name) of the places they have something
  * @param defaults from defaultPlaces()
+ * The settings are those of the default setup, which the job gets.
  */
 export function addToQueue(db, data, userId, blueprints, { itemId, blueprintId }, { settings, places, defaults, now }) {
   let print = null;
@@ -43,8 +44,8 @@ export function addToQueue(db, data, userId, blueprints, { itemId, blueprintId }
   // It goes along when the rest of the queue uses ore, so the box for the whole queue stays ticked.
   const others = queuedJobs(db, userId).filter((j) => !isFinished(j));
   // A new job leaves what is in the hangars alone until they tick the box. The column's own default is only for jobs from before there was one.
-  db.prepare('INSERT INTO build_queue (user_id, blueprint_id, item_id, me, te, copy_runs, runs, location, react_location, added_at, use_stock, use_ore) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)')
-    .run(userId, id, print?.item_id ?? null, print?.me ?? null, print?.te ?? null, copyRuns, runs, (recipe.kind === 'reaction' ? defaults.react : defaults.build) ?? places.get(print?.location) ?? null, defaults.react, now, others.length && others.every((j) => j.use_ore) ? 1 : 0);
+  db.prepare('INSERT INTO build_queue (user_id, blueprint_id, item_id, me, te, copy_runs, runs, location, react_location, added_at, use_stock, use_ore, setup) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)')
+    .run(userId, id, print?.item_id ?? null, print?.me ?? null, print?.te ?? null, copyRuns, runs, (recipe.kind === 'reaction' ? defaults.react : defaults.build) ?? places.get(print?.location) ?? null, defaults.react, now, others.length && others.every((j) => j.use_ore) ? 1 : 0, settings.defaultSetup);
   return { name: data.types.get(recipe.productId).name, runs };
 }
 
@@ -120,6 +121,15 @@ export function changeJob(db, userId, id, places, { shipping, location, reactLoc
 export function useOreInAll(db, userId, on) {
   const change = db.prepare('UPDATE build_queue SET use_ore = ? WHERE id = ?');
   for (const j of queuedJobs(db, userId)) if (!isFinished(j) && !hasBought(j)) change.run(on ? 1 : 0, j.id);
+}
+
+/** Moves a job to another industry setup, and to the places of that one. defaults: those, from defaultPlaces(). printAt: where its blueprint is, for a setup without a place to build */
+export function changeJobSetup(db, data, userId, id, setup, defaults, printAt) {
+  const job = queuedJobs(db, userId).find((j) => j.id === id);
+  if (!job) throw new QueueError('This job is no longer in the queue.');
+  const isReaction = data.recipes.get(job.blueprint_id)?.kind === 'reaction';
+  db.prepare('UPDATE build_queue SET setup = ?, location = ?, react_location = ? WHERE id = ?')
+    .run(setup, (isReaction ? defaults.react : defaults.build) ?? printAt(job.item_id) ?? null, defaults.react, id);
 }
 
 export const removeJob = (db, userId, id) => db.prepare('DELETE FROM build_queue WHERE user_id = ? AND id = ?').run(userId, id);
@@ -623,16 +633,17 @@ export function systemFinder(data) {
 export function defaultPlaces(data, settings, places) {
   const systemOf = systemFinder(data);
   const onlyIn = (systemId) => { const names = [...new Set(places.values())].filter((name) => systemOf(name)?.id === systemId); return names.length === 1 ? names[0] : null; };
-  return { build: settings.buildPlace || onlyIn(settings.buildSystemId),
-    // Without a place of their own, inventions go where things are built, and copying where they are invented.
-    invent: settings.inventPlace || settings.buildPlace || onlyIn(settings.buildSystemId), copy: settings.copyPlace || null,
+  const build = settings.buildPlace || onlyIn(settings.buildSystemId);
+  return { build,
+    // Without a place or system of their own, inventions go where things are built, and copying where they are invented.
+    invent: settings.inventPlace || (settings.scienceStructure === 'same' ? build : onlyIn(settings.scienceSystemId)), copy: settings.copyPlace || null,
     react: settings.reactPlace || (data.systems.get(settings.reactionSystemId)?.security < HIGH_SECURITY ? onlyIn(settings.reactionSystemId) : null) };
 }
 
-/** Fills in the places from Settings for jobs that never got any. Returns what does that, or null when there is nothing to fill in. */
-export function placesToFill(db, data, userId, { build, react }) {
+/** Fills in the places from Settings for jobs that never got any. defaultsFor: gives those of a job's setup, from defaultPlaces(). Returns what does that, or null when there is nothing to fill in. */
+export function placesToFill(db, data, userId, defaultsFor) {
   const rows = db.prepare('SELECT * FROM build_queue WHERE user_id = ?').all(userId).filter((j) => !JSON.parse(j.done).includes('build')).map((j) => {
-    const isReaction = data.recipes.get(j.blueprint_id)?.kind === 'reaction';
+    const isReaction = data.recipes.get(j.blueprint_id)?.kind === 'reaction', { build, react } = defaultsFor(j.setup);
     return { id: j.id, location: j.location ?? (isReaction ? react : build), reactLocation: j.react_location ?? (isReaction ? null : react), was: j };
   }).filter((j) => j.location !== j.was.location || j.reactLocation !== j.was.react_location);
   return rows.length === 0 ? null : () => { for (const j of rows) db.prepare('UPDATE build_queue SET location = ?, react_location = ? WHERE id = ?').run(j.location, j.reactLocation, j.id); };
@@ -685,15 +696,16 @@ export function keepApart(job, stock) {
  * @param usable     the blueprints to make parts with
  * @param buyReactions buys the parts that come from reactions. A queued reaction itself is still run.
  * @param optimal chooses what is cheapest whether or not they have the blueprints and materials
+ * @param setupValues gives the settings of a job's industry setup, by its id
  * @param reserve plans what else uses their things, such as the invention queue. It comes after the jobs whose materials were bought and
  *                before the others, and gets { stock, prints, taken }: what is left, and the item ids of the blueprints queued here
  */
-export function planQueue(data, calculatorIn, queue, { stock, places, everything, usable, buyReactions = false, optimal = false, reserve = () => {} }) {
+export function planQueue(data, calculatorIn, queue, { stock, places, everything, usable, buyReactions = false, optimal = false, setupValues = () => ({}), reserve = () => {} }) {
   const named = new Map([...places].map(([id, name]) => [plain(name), id]));
   const systemOf = systemFinder(data), calculators = new Map();
-  const calculatorFor = (system, reactSystem) => {
-    const key = `${system?.id}/${reactSystem?.id}`;
-    if (!calculators.has(key)) calculators.set(key, calculatorIn({ ...(system && { buildSystemId: system.id }), ...(reactSystem && { reactionSystemId: reactSystem.id }) }));
+  const calculatorFor = (setup, system, reactSystem) => {
+    const key = `${setup}/${system?.id}/${reactSystem?.id}`;
+    if (!calculators.has(key)) calculators.set(key, calculatorIn({ ...setupValues(setup), ...(system && { buildSystemId: system.id }), ...(reactSystem && { reactionSystemId: reactSystem.id }) }));
     return calculators.get(key);
   };
   const items = new Map(everything.map((b) => [b.item_id, b]));
@@ -714,14 +726,14 @@ export function planQueue(data, calculatorIn, queue, { stock, places, everything
     const system = j.location === null ? undefined : systemOf(j.location);
     const reactsAt = reactLocation ?? j.location, reactSystem = reactsAt === null ? undefined : systemOf(reactsAt);
     const canReact = !(reactSystem?.security >= HIGH_SECURITY);
-    const calculator = calculatorFor(system, canReact ? reactSystem : undefined);
+    const calculator = calculatorFor(j.setup, system, canReact ? reactSystem : undefined);
     const known = (id) => id > 0 ? id : null;
     // Without a place for them, reactions are run where the job is built, if they can be.
     const reactsKnown = reactsAt !== null && (canReact || reactLocation !== null);
     job.reactPlace = reactsKnown ? job.reactAt ?? placeId(reactsAt, NOWHERE) : undefined;
     // A finished job takes nothing away from the others.
     const plan = planJob(data, calculator, job, finished || !j.use_stock ? createStock() : stock, finished ? structuredClone(prints) : prints, { buyReactions, optimal });
-    const planned = { id: j.id, useStock: Boolean(j.use_stock), useOre: Boolean(j.use_ore), oreSaved: j.ore_saved ?? 0, printThere: Boolean(live) && (job.at === undefined || live.location === job.at), printPlace: live?.location ?? null, blueprintId: j.blueprint_id, finished, done: j.done, copyRuns: j.copy_runs, mostRuns: j.copy_runs ?? MAX_RUNS, print, location: j.location, builtAt: known(job.at),
+    const planned = { id: j.id, setup: j.setup ?? null, useStock: Boolean(j.use_stock), useOre: Boolean(j.use_ore), oreSaved: j.ore_saved ?? 0, printThere: Boolean(live) && (job.at === undefined || live.location === job.at), printPlace: live?.location ?? null, blueprintId: j.blueprint_id, finished, done: j.done, copyRuns: j.copy_runs, mostRuns: j.copy_runs ?? MAX_RUNS, print, location: j.location, builtAt: known(job.at),
       // Where the reactions for its parts are run. reactsAt is null while that isn't known.
       reactLocation, reactsAt: reactsKnown ? reactsAt : null, reactAt: reactsAt === null ? null : known(placeId(reactsAt, NOWHERE)), canReact, reactSystemKnown: Boolean(reactSystem) && canReact, apart, placeKnown: job.at !== NOWHERE,
       facilities: calculator.facilities, systemKnown: Boolean(system), noReactions: isReaction && Boolean(system) && !canReact,

@@ -172,6 +172,8 @@ td .caution-text { color: var(--warn); }
 
 textarea { width: 100%; resize: vertical; }
 form.panel .fields { margin-top: 1rem; }
+.setup-fields h3 { margin: 1.5rem 0 .75rem; padding-top: 1.25rem; border-top: 1px solid var(--line); }
+.setup-fields [hidden] { display: none; }
 .courier-result .top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .5rem 1rem; margin-bottom: .6rem; }
 .caution { margin: 0 0 .75rem; padding: .6rem .9rem; border-left: 4px solid var(--warn); background: color-mix(in srgb, var(--warn) 14%, var(--panel)); }
 .caution ul { margin: .25rem 0 0; padding-left: 1.25rem; }

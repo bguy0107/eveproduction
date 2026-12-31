@@ -232,6 +232,9 @@ async function startApp(t, overrides = {}, eve = fakeEve, courier = createCourie
   return { db, data, sync, jobs, contracts, orders, wallets, planets, accounts, schedule, progress, browser };
 }
 
+/** Settings with something else in their first industry setup */
+const withSetup = (settings, changes) => ({ ...settings, setups: settings.setups.map((s, i) => i ? s : { ...s, ...changes }) });
+
 test('signing in reads all pages of assets and finds the build costs', async (t) => {
   const { db, browser } = await startApp(t);
   const pilot = browser();
@@ -1048,7 +1051,7 @@ test('changes need the app header, and bad settings are refused', async (t) => {
   assert.equal((await save({ buildSystem: 'Nowhere' })).status, 400);
   assert.equal((await save({ buildSystem: 'perimeter', productPrice: 'buy' })).status, 200);
   const saved = await pilot.get('/settings');
-  assert.equal(saved.buildSystem, 'Perimeter');
+  assert.equal(saved.setups[0].buildSystem, 'Perimeter');
   assert.equal((await pilot.get('/items')).rows.find((r) => r.typeId === 587).jita, 610_000);
 });
 
@@ -2002,8 +2005,8 @@ test('blueprints go into the build queue of whoever adds them, and each copy onl
   // Both places start with those from Settings
   const settings = await director.get('/settings');
   assert.deepEqual([settings.buildPlace, settings.reactPlace, settings.places.includes('Jita 4-4')], ['', '', true]);
-  assert.equal((await send(director, 'PUT', '/settings', { ...settings, reactPlace: 5 }))[0], 400);
-  assert.equal((await send(director, 'PUT', '/settings', { ...settings, buildPlace: 'Amarr Factory', reactPlace: 'unknown' }))[0], 200);
+  assert.equal((await send(director, 'PUT', '/settings', withSetup(settings, { reactPlace: 5 })))[0], 400);
+  assert.equal((await send(director, 'PUT', '/settings', withSetup(settings, { buildPlace: 'Amarr Factory', reactPlace: 'unknown' })))[0], 200);
   assert.equal((await director.get('/settings')).reactPlace, `Unknown location ${STRUCTURE}`);
   const placesOf = async () => (await director.get('/queue')).jobs.map((j) => [j.location, j.reactLocation]);
   assert.deepEqual(await placesOf(), [[null, `Unknown location ${STRUCTURE}`]]); // Build at was emptied by hand, React at never filled in
@@ -2011,17 +2014,17 @@ test('blueprints go into the build queue of whoever adds them, and each copy onl
   assert.deepEqual((await placesOf())[1], ['Amarr Factory', `Unknown location ${STRUCTURE}`]);
   const next = (await director.get('/queue')).jobs[1];
   await send(director, 'PUT', `/queue/${next.id}`, { reactLocation: 'Amarr' });
-  await send(director, 'PUT', '/settings', { ...settings, buildPlace: '', reactPlace: '' });
+  await send(director, 'PUT', '/settings', withSetup(settings, { buildPlace: '', reactPlace: '' }));
   assert.deepEqual((await placesOf())[1], ['Amarr Factory', 'Amarr']);
   await send(director, 'DELETE', `/queue/${next.id}`);
   // Filling in a place where the materials aren't takes the tick for buying off
   assert.equal((await send(director, 'PUT', `/queue/${job.id}`, { step: 'buy', isDone: true }))[0], 200);
   db.exec('UPDATE build_queue SET location = NULL');
-  await send(director, 'PUT', '/settings', { ...settings, buildPlace: 'Amarr Factory' });
+  await send(director, 'PUT', '/settings', withSetup(settings, { buildPlace: 'Amarr Factory' }));
   const filled = await director.get('/queue');
   assert.deepEqual([filled.unticked, filled.jobs[0].location, filled.jobs[0].done], [[job.name], 'Amarr Factory', []]);
   assert.deepEqual((await director.get('/queue')).unticked, []);
-  await send(director, 'PUT', '/settings', { ...settings, buildPlace: '' });
+  await send(director, 'PUT', '/settings', withSetup(settings, { buildPlace: '' }));
   await send(director, 'PUT', `/queue/${job.id}`, { location: '' });
   assert.equal((await send(director, 'PUT', `/queue/${job.id}`, { step: 'move/build', isDone: true }))[0], 200);
   assert.equal((await send(director, 'PUT', `/queue/${job.id}`, { reactLocation: '', step: 'move/build', isDone: false }))[0], 200);
@@ -2076,7 +2079,8 @@ test('the invention queue starts with the stations from Settings, and each job c
   assert.deepEqual(row.invents, [{ blueprintId: 11372, name: 'Wolf' }]);
   assert.equal((await pilot.get('/items/11371')).canInvent, true);
   const { queueVersion } = await pilot.get('/me'), settings = await pilot.get('/settings');
-  assert.deepEqual((await send(pilot, 'PUT', '/settings', { ...settings, inventPlace: 'unknown', copyPlace: 'Jita' }))[1], { ok: true, buildPlace: '', reactPlace: '', inventPlace: `Unknown location ${STRUCTURE}`, copyPlace: 'Jita 4-4' });
+  const [, { setups: [saved] }] = await send(pilot, 'PUT', '/settings', withSetup(settings, { inventPlace: 'unknown', copyPlace: 'Jita' }));
+  assert.deepEqual([saved.buildPlace, saved.reactPlace, saved.inventPlace, saved.copyPlace], ['', '', `Unknown location ${STRUCTURE}`, 'Jita 4-4']);
   assert.deepEqual(await send(pilot, 'POST', '/invention-queue', { blueprintId: 11372, itemId: 7002 }), [200, { name: 'Wolf Blueprint', runs: 20 }]);
   assert.equal((await send(other, 'POST', '/invention-queue', { blueprintId: 11372, itemId: 7002 }))[0], 400);
   assert.equal((await send(pilot, 'POST', '/invention-queue', { blueprintId: 34 }))[0], 400);
@@ -2337,4 +2341,83 @@ test('a job or the whole queue can use compressed ore, which changes what to buy
   assert.equal(await put(`/queue/${one.id}`, { step: 'reprocess', isDone: true }), 200);
   await put(`/queue/${one.id}`, { step: 'buy', isDone: false });
   assert.deepEqual((await pilot.get('/queue')).jobs[0].done, []); // there may be other ore to buy now
+});
+
+test('each queued job counts with its own industry setup, and moves to the stations of another one', async (t) => {
+  const { db, browser } = await startApp(t);
+  seedSampleOrders(db);
+  const pilot = browser(), other = browser();
+  await pilot.signIn('1-corp');
+  await other.signIn('2-basic');
+  const send = async (method, path, body, who = pilot) => { const res = await who.send(`/api${path}`, { method, body: body && JSON.stringify(body) }); return [res.status, await res.json()]; };
+  await send('POST', '/queue', { blueprintId: 11372 });
+  await send('POST', '/invention-queue', { blueprintId: 11372, itemId: 7002 });
+  // From before there were setups
+  db.prepare('UPDATE build_queue SET setup = NULL').run();
+  const settings = await pilot.get('/settings'), [main] = settings.setups;
+  assert.deepEqual([settings.setups.length, main.id, main.name, main.buildSystem, settings.defaultSetup], [1, 1, 'Main setup', 'Perimeter', 1]);
+  assert.equal((await pilot.get('/me')).setup, null);
+
+  const jita = { ...main, name: 'Jita', buildPlace: 'Perimeter - Factory', copyPlace: '' };
+  const second = { ...main, id: -1, name: 'Second', buildPlace: 'Tama - Factory', structure: 'raitaru', rig: 't2', facilityTax: 5, reactPlace: 'Tama - Refinery', copyPlace: 'Tama - Lab', orePlace: 'Tama - Refinery',
+    scienceStructure: 'azbel', scienceSystem: 'tama', scienceTax: 1, oreStructure: 'tatara', oreRig: 't2', oreSecurity: 'low', oreTax: 0 };
+  const save = (setups, defaultSetup) => send('PUT', '/settings', { ...settings, setups, defaultSetup });
+  assert.match((await save([jita, { ...second, name: 'JITA' }], 1))[1].error, /same name/);
+  assert.match((await save([jita, { ...second, buildSystem: 'Nowhere' }], 1))[1].error, /“Second”.*Nowhere/);
+  assert.match((await save([jita, { ...second, facilityTax: 99 }], 1))[1].error, /“Second”.*facilityTax/);
+  assert.equal((await save([jita, { ...second, name: ' ' }], 1))[0], 400);
+  assert.equal((await save([], 1))[0], 400);
+  const [status, saved] = await save([jita, second], -1);
+  assert.deepEqual([status, saved.setups.map((s) => s.id), saved.defaultSetup, saved.setups[1].scienceSystem], [200, [1, 2], 2, 'Tama']);
+  assert.equal((await pilot.get('/me')).setup, 'Second');
+  // Everything that isn't a queued job goes by the default
+  assert.equal((await pilot.get('/settings')).facilityTax, 5);
+
+  // Jobs from before keep the setup that was the default then, and new ones get the new default
+  await send('POST', '/queue', { blueprintId: 11372 });
+  const jobs = async (queue = 'queue') => (await pilot.get(`/${queue}`)).jobs;
+  let [one, two] = await jobs();
+  assert.deepEqual([one.setup, two.setup, two.location, two.reactLocation, two.orePlace], [1, 2, 'Tama - Factory', 'Tama - Refinery', 'Tama - Refinery']);
+  assert.ok(two.build.fee > one.build.fee); // 5% tax
+  assert.ok(two.build.materials.reduce((sum, m) => sum + m.quantity, 0) < one.build.materials.reduce((sum, m) => sum + m.quantity, 0)); // the rig
+
+  // Another setup makes it the same job as one that started there
+  assert.deepEqual(await send('PUT', `/queue/${one.id}`, { setup: 2 }), [200, { ok: true, unticked: [] }]);
+  [one, two] = await jobs();
+  assert.deepEqual([one.setup, one.location, one.reactLocation, one.build.fee], [2, two.location, two.reactLocation, two.build.fee]);
+  assert.equal((await send('PUT', `/queue/${one.id}`, { setup: 3 }))[0], 400);
+  assert.equal((await send('PUT', `/queue/${one.id}`, { setup: 1 }, other))[0], 400);
+
+  const [before] = await jobs('invention-queue');
+  assert.equal(before.setup, 1);
+  assert.equal((await send('PUT', `/invention-queue/${before.id}`, { setup: 2 }))[0], 200);
+  const [after] = await jobs('invention-queue');
+  assert.deepEqual([after.setup, after.copyLocation, after.facilities.copying.system], [2, 'Tama - Lab', 'Tama']);
+  assert.notEqual(after.costs.invention, before.costs.invention);
+
+  // The jobs of a removed setup go to the default, and keep their places. A new one never gets its number.
+  assert.equal((await save([jita], 1))[0], 200);
+  assert.deepEqual((await jobs()).map((j) => [j.setup, j.location]), [[1, 'Tama - Factory'], [1, 'Tama - Factory']]);
+  assert.deepEqual((await jobs('invention-queue')).map((j) => j.setup), [1]);
+});
+
+test('ore is reprocessed where the setup of each job says, on one shopping list', async (t) => {
+  const { db, browser } = await startApp(t);
+  seedSampleOrders(db);
+  const pilot = browser();
+  await pilot.signIn('1-basic');
+  const put = async (path, body) => (await pilot.send(`/api${path}`, { method: 'PUT', body: JSON.stringify(body) })).status;
+  const settings = await pilot.get('/settings'), good = { ...settings.setups[0], oreStructure: 'tatara', oreRig: 't2', oreSecurity: 'null', oreTax: 1 };
+  assert.equal(await put('/settings', { ...settings, characterOre: false, oreSkill: 5, setups: [good, { ...good, id: -1, name: 'Athanor', oreStructure: 'athanor', oreTax: 2 }] }), 200);
+  for (let i = 0; i < 2; i++) await pilot.send('/api/queue', { method: 'POST', body: JSON.stringify({ blueprintId: 691 }) });
+  const before = await pilot.get('/queue');
+  await put(`/queue/${before.jobs[1].id}`, { setup: 2 });
+  await put('/queue', { useOre: true });
+  const { jobs, shopping, ore } = await pilot.get('/queue'), near = (a, b) => assert.ok(Math.abs(a - b) < 0.01, `${a} is not ${b}`);
+  assert.ok(jobs[0].withOre.ore.yields[0] > jobs[1].withOre.ore.yields[0]);
+  assert.deepEqual(ore.yields, [jobs[1].withOre.ore.yields[0], jobs[0].withOre.ore.yields[1]]);
+  assert.equal(new Set(shopping.map((b) => b.typeId)).size, shopping.length); // one line for each item
+  const sum = (list) => list.reduce((n, b) => n + b.total, 0);
+  near(sum(shopping) + ore.tax, sum(before.shopping) - ore.saved);
+  for (const b of before.shopping) assert.ok(shopping.reduce((n, x) => n + (x.typeId === b.typeId ? x.buy : x.gives?.find((g) => g.typeId === b.typeId)?.units ?? 0), 0) >= b.buy, b.name);
 });

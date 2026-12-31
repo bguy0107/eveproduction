@@ -60,24 +60,58 @@ export const DEFAULT_SETTINGS = {
   oreImplant: 'none',         // what an implant adds to the yield, in percent
   characterOre: true,         // use the skills of the character that gets the most out of ore, once those are known
   oreSkill: 4,                // else the level of every skill for it
+  scienceStructure: 'same',   // where blueprints are invented and copied. 'same': the same system, structure and tax as for building
+  scienceSystemId: 30000144,
+  scienceTax: 0.25,
+  orePlace: '',               // the name of the place where ore is reprocessed, only to show it
   shipHangar: 'none',         // the corporation hangar whose contents go to market, '1' to '7'
 };
 
+/** What an industry setup has of its own. The settings themselves have those of the default setup, for everything that isn't a queued job. */
+export const SETUP_KEYS = ['buildSystemId', 'buildPlace', 'structure', 'rig', 'facilityTax', 'scienceStructure', 'scienceSystemId', 'scienceTax', 'inventPlace', 'copyPlace',
+  'reactionSystemId', 'reactPlace', 'reactionRig', 'reactionTax', 'orePlace', 'oreStructure', 'oreRig', 'oreSecurity', 'oreTax'];
+const FIRST_SETUP = 'Main setup', MOST_SETUPS = 20, LONGEST_NAME = 50;
+
 const LIMITS = {
-  runs: [1, 10_000], defaultMe: [0, 10], facilityTax: [0, 10], reactionTax: [0, 10],
+  runs: [1, 10_000], defaultMe: [0, 10], facilityTax: [0, 10], reactionTax: [0, 10], scienceTax: [0, 10],
   inventionSkill: [0, 5], salesTax: [0, 20], brokerFee: [0, 20], oreTax: [0, 50], oreSkill: [0, 5],
 };
 const WHOLE = new Set(['runs', 'defaultMe', 'inventionSkill', 'oreSkill']);
 const CHOICES = {
   materialPrice: ['sell', 'buy'], productPrice: ['sell', 'buy'],
   sellStation: STATIONS.map((s) => String(s.id)), materialsStation: ['same', ...STATIONS.map((s) => String(s.id))],
-  structure: Object.keys(STRUCTURES), rig: Object.keys(RIGS), reactionRig: Object.keys(RIGS),
+  structure: Object.keys(STRUCTURES), rig: Object.keys(RIGS), reactionRig: Object.keys(RIGS), scienceStructure: ['same', ...Object.keys(STRUCTURES)],
   oreStructure: Object.keys(ORE_STRUCTURES), oreRig: Object.keys(ORE_RIGS), oreSecurity: Object.keys(ORE_SECURITY), oreImplant: Object.keys(ORE_IMPLANTS),
   shipHangar: ['none', '1', '2', '3', '4', '5', '6', '7'],
 };
 
-/** Fills in defaults. Throws a readable error on a bad value. */
+/**
+ * Fills in defaults. Throws a readable error on a bad value. The result has setups: [{ id, name, and the SETUP_KEYS }], always at
+ * least one, and defaultSetup, the id of the one whose values the settings themselves have. Input without setups makes up the first one.
+ */
 export function readSettings(input = {}, systems = null) {
+  const flat = readValues(input, systems);
+  const own = (values) => Object.fromEntries(SETUP_KEYS.map((key) => [key, values[key]]));
+  if (input.setups === undefined) return { ...flat, setups: [{ id: 1, name: FIRST_SETUP, ...own(flat) }], defaultSetup: 1 };
+  if (!Array.isArray(input.setups) || !input.setups.length || input.setups.length > MOST_SETUPS) throw new RangeError(`There can be 1 to ${MOST_SETUPS} industry setups.`);
+  const setups = input.setups.map((setup) => {
+    const name = typeof setup?.name === 'string' ? setup.name.trim() : '';
+    if (!name || name.length > LONGEST_NAME) throw new RangeError(`Every industry setup needs a name of up to ${LONGEST_NAME} characters.`);
+    if (!Number.isInteger(setup.id) || setup.id < 1) throw new RangeError(`The industry setup “${name}” has no number.`);
+    try { return { id: setup.id, name, ...own(readValues(setup, systems)) }; } catch (err) { throw new RangeError(`In the industry setup “${name}”: ${err.message}`); }
+  });
+  const names = new Set(setups.map((s) => s.name.toLowerCase())), ids = new Set(setups.map((s) => s.id));
+  if (names.size < setups.length || ids.size < setups.length) throw new RangeError('Two industry setups have the same name.');
+  const usual = setups.find((s) => s.id === input.defaultSetup) ?? setups[0];
+  return { ...flat, ...own(usual), setups, defaultSetup: usual.id };
+}
+
+/** The setup a queued job counts with: its own, or the default one when it never got any or that one is gone */
+export const setupOf = ({ setups, defaultSetup }, id) => setups.find((s) => s.id === id) ?? setups.find((s) => s.id === defaultSetup);
+/** The same, as changes to the settings */
+export const setupValues = (settings, id) => { const { id: _, name, ...values } = setupOf(settings, id); return values; };
+
+function readValues(input, systems) {
   const out = { ...DEFAULT_SETTINGS };
   for (const key of Object.keys(DEFAULT_SETTINGS)) {
     const value = input[key];
@@ -127,6 +161,8 @@ export function createCalculator(data, market, settings, owned = new Map(), sale
   const buildSystem = data.systems.get(settings.buildSystemId);
   const reactionSystem = data.systems.get(settings.reactionSystemId);
   const structure = STRUCTURES[settings.structure];
+  const apart = settings.scienceStructure !== 'same';
+  const scienceSystem = apart ? data.systems.get(settings.scienceSystemId) : buildSystem;
 
   const facilities = {
     manufacturing: {
@@ -141,6 +177,11 @@ export function createCalculator(data, market, settings, owned = new Map(), sale
       material: 1 - RIGS[settings.reactionRig] * rigMultiplier(reactionSystem, 'reaction'),
       fee: 1,
       tax: settings.reactionTax / 100,
+    },
+    science: {
+      system: scienceSystem,
+      fee: 1 - (apart ? STRUCTURES[settings.scienceStructure] : structure).fee,
+      tax: (apart ? settings.scienceTax : settings.facilityTax) / 100,
     },
   };
 
@@ -195,7 +236,7 @@ export function createCalculator(data, market, settings, owned = new Map(), sale
     return isSold(recipe.blueprintId) ? settings.defaultMe : 0;
   };
 
-  const scienceFee = (recipe, activity) => itemValue(recipe) * SCIENCE_JOB_SHARE * feeRate(facilities.manufacturing, activity);
+  const scienceFee = (recipe, activity) => itemValue(recipe) * SCIENCE_JOB_SHARE * feeRate(facilities.science, activity);
 
   /** The chance that one attempt succeeds, and the skills that go into it. option: one of the ways in data.inventions */
   function inventionChance(option, decryptor = null) {
@@ -458,8 +499,8 @@ export function createCalculator(data, market, settings, owned = new Map(), sale
     facilities: {
       manufacturing: { system: buildSystem?.name ?? 'Unknown', index: index(facilities.manufacturing, 'manufacturing') },
       reaction: { system: reactionSystem?.name ?? 'Unknown', index: index(facilities.reaction, 'reaction') },
-      invention: { system: buildSystem?.name ?? 'Unknown', index: index(facilities.manufacturing, 'invention') },
-      copying: { system: buildSystem?.name ?? 'Unknown', index: index(facilities.manufacturing, 'copying') },
+      invention: { system: scienceSystem?.name ?? 'Unknown', index: index(facilities.science, 'invention') },
+      copying: { system: scienceSystem?.name ?? 'Unknown', index: index(facilities.science, 'copying') },
     },
   };
 }

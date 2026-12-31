@@ -135,6 +135,35 @@ export function withOre(forOre, shopping, instead, supply) {
   return { ore, shopping: [...ore.ores, ...rest].sort((a, b) => (b.total ?? Infinity) - (a.total ?? Infinity) || a.name.localeCompare(b.name)) };
 }
 
+/** Several lines of the same item as one */
+function joinLines(lines) {
+  const joined = new Map();
+  for (const l of lines) {
+    const j = joined.get(l.typeId);
+    if (!j) { joined.set(l.typeId, l); continue; }
+    const buy = j.buy + l.buy, total = j.total === null || l.total === null ? null : j.total + l.total, gives = new Map();
+    for (const g of [...j.gives ?? [], ...l.gives ?? []]) gives.set(g.typeId, { ...g, units: g.units + (gives.get(g.typeId)?.units ?? 0) });
+    joined.set(l.typeId, { ...j, buy, total, each: total === null ? null : total / buy, volume: j.volume === null || l.volume === null ? null : j.volume + l.volume, ...(gives.size && { gives: [...gives.values()], share: (j.share * j.buy + l.share * l.buy) / buy }) });
+  }
+  return [...joined.values()];
+}
+
+/**
+ * The same as withOre() for jobs that reprocess their ore at different places: one after another, each on top of what the ones before it buy.
+ * @param groups [{ forOre, instead }], one for each place
+ */
+export function withOreAt(groups, shopping, supply) {
+  return groups.reduce((sofar, { forOre, instead }) => {
+    const { shopping: list, ore } = withOre(forOre, sofar.shopping, instead, supply), was = sofar.ore;
+    if (!was || !ore) return { shopping: list, ore: ore ?? was };
+    const plus = (key) => was[key] + ore[key], shares = [...was.yields ?? [], ...ore.yields ?? []], spare = new Map();
+    for (const s of [...was.spare, ...ore.spare]) spare.set(s.typeId, { ...s, units: s.units + (spare.get(s.typeId)?.units ?? 0) });
+    return { shopping: joinLines(list), ore: { ...ore, ores: joinLines([...was.ores, ...ore.ores]), minerals: [...was.minerals, ...ore.minerals], spare: [...spare.values()],
+      tax: plus('tax'), total: plus('total'), before: plus('before'), saved: plus('saved'), volumeBefore: plus('volumeBefore'),
+      replaces: [...new Set([...was.replaces, ...ore.replaces])], yields: shares.length ? [Math.min(...shares), Math.max(...shares)] : null } };
+  }, { shopping, ore: null });
+}
+
 /**
  * The cheapest mix of compressed ore and minerals that covers the minerals on a shopping list.
  * @param shopping from shoppingList()

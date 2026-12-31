@@ -26,8 +26,9 @@ export function inventedFrom(data) {
  * @param holdings { blueprints, assets } they can use
  * @param places   Map(location -> name) of the places they have something
  * @param defaults from defaultPlaces()
+ * @param setup    the id of the industry setup those are from
  */
-export function addInvention(db, data, userId, { blueprints, assets }, { blueprintId, sourceId, itemId }, { places, defaults, now }) {
+export function addInvention(db, data, userId, { blueprints, assets }, { blueprintId, sourceId, itemId }, { places, defaults, setup = null, now }) {
   const print = itemId === undefined ? null : blueprints.find((b) => b.item_id === itemId);
   if (print === undefined) throw new QueueError('You can’t see this blueprint, or it is gone.');
   const options = data.recipes.has(blueprintId) ? data.inventions.get(blueprintId) ?? [] : [];
@@ -38,8 +39,8 @@ export function addInvention(db, data, userId, { blueprints, assets }, { bluepri
   if (!option?.probability) throw new QueueError('This blueprint can’t be invented from that.');
   const own = print ?? blueprints.find((b) => b.type_id === option.sourceId && b.runs === -1);
   const runs = print && print.runs !== -1 ? print.runs : Math.ceil(1 / option.probability);
-  db.prepare('INSERT INTO invention_queue (user_id, blueprint_id, source_id, runs, location, copy_location, added_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .run(userId, blueprintId, option.sourceId, runs, defaults.invent ?? places.get(own?.location) ?? null, defaults.copy, now);
+  db.prepare('INSERT INTO invention_queue (user_id, blueprint_id, source_id, runs, location, copy_location, added_at, setup) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(userId, blueprintId, option.sourceId, runs, defaults.invent ?? places.get(own?.location) ?? null, defaults.copy, now, setup);
   return { name: data.types.get(blueprintId).name, runs };
 }
 
@@ -72,12 +73,19 @@ export function changeInvention(db, data, userId, id, places, { runs, decryptor,
   for (const [column, value] of Object.entries(changes)) db.prepare(`UPDATE invention_queue SET ${column} = ? WHERE id = ?`).run(value, id);
 }
 
+/** Moves a job to another industry setup, like changeJobSetup() for the build queue. originalAt: gives where the original to copy is */
+export function changeInventionSetup(db, userId, id, setup, defaults, originalAt) {
+  const job = queuedInventions(db, userId).find((j) => j.id === id);
+  if (!job) throw new QueueError('This job is no longer in the queue.');
+  db.prepare('UPDATE invention_queue SET setup = ?, location = ?, copy_location = ? WHERE id = ?').run(setup, defaults.invent ?? originalAt(job.source_id) ?? null, defaults.copy, id);
+}
+
 export const removeInvention = (db, userId, id) => db.prepare('DELETE FROM invention_queue WHERE user_id = ? AND id = ?').run(userId, id);
 
 /** Fills in the places from Settings for jobs that never got any, like placesToFill() for the build queue. */
-export function inventionPlacesToFill(db, userId, { invent, copy }) {
+export function inventionPlacesToFill(db, userId, defaultsFor) {
   const rows = db.prepare('SELECT * FROM invention_queue WHERE user_id = ?').all(userId).filter((j) => !JSON.parse(j.done).includes('invent'))
-    .map((j) => ({ id: j.id, location: j.location ?? invent, copyLocation: j.copy_location ?? copy, was: j }))
+    .map((j) => { const { invent, copy } = defaultsFor(j.setup); return { id: j.id, location: j.location ?? invent, copyLocation: j.copy_location ?? copy, was: j }; })
     .filter((j) => j.location !== j.was.location || j.copyLocation !== j.was.copy_location);
   return rows.length === 0 ? null : () => { for (const j of rows) db.prepare('UPDATE invention_queue SET location = ?, copy_location = ? WHERE id = ?').run(j.location, j.copyLocation, j.id); };
 }
@@ -113,19 +121,25 @@ function createCopies(rows, prints) {
 /**
  * Plans every queued invention, oldest first: what to buy, how much to copy, what goes where, what it costs, and what comes out on
  * average. What one job uses, the next can't. As in planQueue(), jobs whose materials were bought come first.
- * @param calculatorIn gives a calculator with these settings changed: buildSystemId, for the job fees
- * @param product      the calculator that knows what it costs to build with what is invented
+ * @param calculatorIn gives a calculator with these settings changed: buildSystemId and scienceSystemId, for the job fees
+ * @param productIn    the same for the calculator that knows what it costs to build with what is invented, by a job's setup
+ * @param setupValues  gives the settings of a job's industry setup, by its id
  * @param stock, prints, taken  what planQueue() hands to reserve. All that is used is taken out.
  * @param places       Map(location -> name) of the places they have something
  * @param blueprints   the ones they can use
  * @param copying      [{ typeId, location, runs }], what is being copied right now
  */
-export function planInventions(data, calculatorIn, product, queue, { stock, prints, taken, places, blueprints, copying }) {
+export function planInventions(data, calculatorIn, productIn, queue, { stock, prints, taken, places, blueprints, copying, setupValues = () => ({}) }) {
   const named = new Map([...places].map(([id, name]) => [plain(name), id]));
-  const systemOf = systemFinder(data), calculators = new Map();
-  const calculatorFor = (system) => {
-    if (!calculators.has(system?.id)) calculators.set(system?.id, calculatorIn(system ? { buildSystemId: system.id } : {}));
-    return calculators.get(system?.id);
+  const systemOf = systemFinder(data), calculators = new Map(), products = new Map();
+  const calculatorFor = (setup, system) => {
+    const key = `${setup}/${system?.id}`;
+    if (!calculators.has(key)) calculators.set(key, calculatorIn({ ...setupValues(setup), ...(system && { buildSystemId: system.id, scienceSystemId: system.id }) }));
+    return calculators.get(key);
+  };
+  const productFor = (setup) => {
+    if (!products.has(setup)) products.set(setup, productIn(setupValues(setup)));
+    return products.get(setup);
   };
   const copies = createCopies([...blueprints.filter((b) => b.runs !== -1 && !taken.has(b.item_id)).map((b) => ({ typeId: b.type_id, location: b.location, runs: b.runs })),
     ...copying.map((c) => ({ ...c, coming: true }))], prints);
@@ -140,7 +154,7 @@ export function planInventions(data, calculatorIn, product, queue, { stock, prin
     const at = j.location === null ? undefined : placeId(j.location, NOWHERE), copyAt = apart ? placeId(j.copy_location, NOWHERE_TO_COPY) : at;
     const copiesAt = j.copy_location ?? j.location, known = (id) => id > 0 ? id : null;
     const system = j.location === null ? undefined : systemOf(j.location), copySystem = copiesAt === null ? undefined : systemOf(copiesAt);
-    const calculator = calculatorFor(system), copier = calculatorFor(copySystem);
+    const calculator = calculatorFor(j.setup, system), copier = calculatorFor(j.setup, copySystem), product = productFor(j.setup);
 
     // Copies first, because they decide how much there is to copy.
     const here = relic || !takes ? 0 : copies.take(sourceId, j.runs, at);
@@ -185,7 +199,7 @@ export function planInventions(data, calculatorIn, product, queue, { stock, prin
       return { typeId: m.typeId, name: m.name, needed: m.quantity, held, elsewhere, buy, volume: !buy ? 0 : volume === null ? null : volume * buy, ...supply, each, total: each === null ? null : each * buy, toReact: 0 };
     });
     const time = (each, n) => each ? each * n : null;
-    const planned = { id: j.id, blueprintId: j.blueprint_id, name: name(j.blueprint_id), productId: recipe.productId, product: name(recipe.productId), finished, done: j.done, useStock,
+    const planned = { id: j.id, setup: j.setup ?? null, blueprintId: j.blueprint_id, name: name(j.blueprint_id), productId: recipe.productId, product: name(recipe.productId), finished, done: j.done, useStock,
       location: j.location, builtAt: known(at), placeKnown: at !== NOWHERE, copyLocation: j.copy_location, copiesAt, copyAt: known(copyAt), copyPlaceKnown: copyAt !== NOWHERE_TO_COPY, apart, systemKnown: Boolean(system), copySystemKnown: Boolean(copySystem),
       facilities: { invention: calculator.facilities.invention, copying: copier.facilities.copying },
       sourceId, source: name(sourceId), relic, sources: options.map((o) => ({ typeId: o.sourceId, name: name(o.sourceId) })),

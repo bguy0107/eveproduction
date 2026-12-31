@@ -43,7 +43,7 @@ each item costs to build, and compares that with current Jita 4-4 prices.
   See [how to add it](#turn-on-the-shipping-calculator).
 - **Planetary Industry**: how many planets of each of your characters need attention, because an extractor stopped, and when the next one stops. Open a character to see its colonies and how
   long each extractor keeps running. The menu shows how many characters have a planet that needs attention.
-- **Settings**: each person picks their own price basis, default stations to sell at and buy materials at, build system, structure, rigs, taxes and the hangar to sell from.
+- **Settings**: each person picks their own price basis, default stations to sell at and buy materials at, [industry setups](#industry-setups) with stations, structures, rigs and taxes, and the hangar to sell from.
   Sales tax and broker fee come from the skills and standings of the character they trade with, unless they fill those in.
 - **Characters**: add alts, connect corporation assets, and choose which corpmates can see them.
 
@@ -354,7 +354,7 @@ Under Invention in the menu, for the blueprints you plan to invent. It works lik
 - **Adding a job:** press **Add to queue** on Recommended Jobs, **Invent** next to a blueprint on the Assets page under **Blueprints**, or **Add to invention queue** on
   the page of a Tech II or III item. A job from a copy starts with as many attempts as that copy has runs, and others with what one success takes on average without skills.
 - **Steps:** getting the Tech I blueprint if you have none, buying datacores, decryptors and relics, copying, moving the copies, and inventing. The last one has a Final Materials Check, which counts the copies in runs. What is missing but **available in other locations** opens the same popup as in the Build Queue.
-- **Invent at** and **Copy at** start with the two stations under Components and invention in Settings, and each job can change them. Without one in Settings, inventing starts where you build, and copying is
+- **Invent at** and **Copy at** start with the two stations under Invention and copying in the job's [industry setup](#industry-setups), and each job can change them. Without one there, inventing starts where you build, or at your only station in the setup's system for invention if it has one, and copying is
   done where you invent. Only datacores at Invent at count as yours, and only copies at one of the two places, along with those your running jobs there will make. Each place's system sets the cost index for its fees.
 - **The Tech I original** has a note next to each job's name: green when it is where the job copies, and a caution when you don't have it or it is at another station, with where. Copies at the job's two places are listed next to it in green, with their runs. Tech III has neither, because it is invented from relics.
 - **Decryptor:** starts on the one that makes each item cheapest, or none. **Compare decryptors** lists them all.
@@ -428,7 +428,7 @@ Everyone has a queue of their own. A blueprint you add is a job.
 - **Build at** is where a job is built. Type part of a station's or structure's name, or pick one from the list that appears. Only what is there counts as something you
   have, and the job says when its blueprint is somewhere else. What you have at other places is still on the list to buy, with how many under
   **Elsewhere**. Press the number for where. Leave the field empty to count everything you have.
-- **Both places start with those from Settings**, and can be changed for each job. Settings has a station or structure under Manufacturing and one under Reactions. While
+- **Both places start with those from Settings**, and can be changed for each job. Each [industry setup](#industry-setups) has a station or structure under Manufacturing and one under Reactions. While
   one is empty, a job gets the only place you have something in the system from Settings. If there is none or more than one, it is built where its blueprint is, and **React at** stays empty.
   Changing Settings later leaves the places of jobs alone, except where none was ever filled in. A field you emptied yourself stays empty.
 - **React at** is where the reactions for the parts are run. Leave it empty when that is where the job is built, which can't be in high
@@ -438,7 +438,7 @@ Everyone has a queue of their own. A blueprint you add is a job.
 - **Job fees** are for the system of that place, with its cost index: for the build, its components, and copying or inventing the blueprint. The app reads the
   system from the start of the place's name. Reactions that make parts use the system of **React at**, or else of the place it is built, or the reaction system from Settings when they can't be run there. A reaction you queued yourself uses its own place,
   unless that is in high security, where reactions can't be run. Without a place, or when the name doesn't start with a system, the systems from Settings count.
-  The structure, rigs and facility tax are always those from Settings, with the rigs as strong as they are at that place's security.
+  The structure, rigs and facility tax are always those of the job's industry setup, with the rigs as strong as they are at that place's security.
 - **What you have** at that place is used first, together with what your running jobs there will make. Jobs whose step to buy materials is ticked get it first, because it was bought
   for them, and then jobs higher in the queue. It still counts as a cost,
   at the cheaper of buying and making it. EVE updates assets about once an hour, so something you just bought or delivered can take that long to count.
@@ -449,6 +449,19 @@ Everyone has a queue of their own. A blueprint you add is a job.
 - **Volume to ship** is the m³ of what is still to buy, for each job and for the whole queue, with ships packaged.
 - **Times** are for the runs and the blueprint's TE. Skills, structures and rigs make jobs faster, and aren't counted.
 - **Not included:** the price of blueprint originals, and shipping you haven't filled in.
+
+## Industry setups
+
+A setup is a group of stations someone works from, such as one near Jita and one near Amarr. Each has its own stations, structures, rigs and taxes for manufacturing, for invention and copying, for
+reactions and for reprocessing. Settings can have up to 20 of them, each with its own name.
+
+- **The default setup** is what new jobs start with, and what every page other than the two queues counts with.
+- **Each job in the Build Queue and Invention Queue has a Setup** once there is more than one. Picking another moves the job to the stations of that setup, over any you typed yourself, and counts with its structures, rigs and taxes. If that
+  means there is more to buy, the step to buy materials is no longer ticked.
+- **Changing the default** leaves queued jobs with the setup they have. Jobs of a setup you remove go to the default, and keep their stations.
+- **Invention and copying** use the system, structure and tax of manufacturing until you pick another structure for them.
+- **Compressed ore** is reprocessed where each job's setup says. The shopping list for the whole queue adds up what that takes.
+- **Not part of a setup:** the hubs to sell at and buy materials from, and research jobs, which the app doesn't plan. The Build Ledger counts all finished builds with the default setup.
 
 ## Compressed ore
 
@@ -463,7 +476,7 @@ Everyone has a queue of their own. A blueprint you add is a job.
 - **The mix** is worked out over all the minerals together, because most ores hold several. Any compressed ore with minerals in it can be part of it, moon ore too. It is bought where materials come from, in whole
   batches, and only as much counts at each price as is for sale at it. Ore isn't taken from Jita when materials come from another hub, though minerals that run out there are. An ore that would save less than 0.1% is left out, so there is less to buy.
 - **Yield:** `(50% + rig) × security × structure × (1 + 3% × Reprocessing) × (1 + 2% × Reprocessing Efficiency) × (1 + 2% × the skill for that ore) × implant`. A rig adds 1% (Tech I) or 3% (Tech II),
-  and works 6% better in low security and 12% better in null security or a wormhole. An Athanor adds 2% and a Tatara 5.5%. Fill in yours under Reprocessing in Settings, which starts with an NPC station in high security.
+  and works 6% better in low security and 12% better in null security or a wormhole. An Athanor adds 2% and a Tatara 5.5%. Fill in yours under Reprocessing in each industry setup, which starts with an NPC station in high security.
 - **Skills** are those of whichever of your characters gets the most out of ore. Until they are known, or with "Use my best character's skills" turned off, the level in Settings counts.
 - **Reprocessing tax** is a share of what comes out, at CCP's adjusted prices, and is part of the cost.
 - **Left-over minerals** count as worth nothing, though you can use or sell them.
