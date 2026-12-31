@@ -11,6 +11,7 @@ const db = openDb(':memory:');
 seedSampleMarket(db);
 const data = loadStaticData(db);
 const market = loadMarket(db);
+const buyer = createCalculator(data, market, readSettings());
 const RIFTER = 587, RIFTER_BP = 691, WOLF_BP = 11372, PLATE = 11545, PLATE_BP = 17322, COMPOSITE = 16670, FORMULA = 46166, PYERITE = 35, MEXALLON = 36;
 const near = (a, b) => assert.ok(Math.abs(a - b) < Math.max(1e-6 * Math.abs(b), 1e-6), `${a} is not ${b}`);
 let item = 1;
@@ -73,14 +74,14 @@ test('jobs share what someone has, and finished ones take nothing', () => {
   const held = (jobs) => jobs.map((j) => j.buying.find((b) => b.typeId === PYERITE)).map((b) => [b.held, b.buy]);
   const two = plan([job(rifter), job(rifter)], [rifter], { stock: stock() });
   assert.deepEqual(held(two), [[6000, 0], [2000, 4000]]);
-  assert.equal(shoppingList(two).find((b) => b.typeId === PYERITE).buy, 4000);
+  assert.equal(shoppingList(two, buyer).find((b) => b.typeId === PYERITE).buy, 4000);
   // Only what is still to buy has to be shipped, at 0.01 m³ a unit
   assert.equal(two[0].buying.find((b) => b.typeId === PYERITE).volume, 0);
-  near(shoppingList(two).find((b) => b.typeId === PYERITE).volume, 40);
+  near(shoppingList(two, buyer).find((b) => b.typeId === PYERITE).volume, 40);
   near(two[0].total, two[1].total); // what they have still counts as a cost
   const later = plan([job(rifter, { done: ['build'] }), job(rifter)], [rifter], { stock: stock() });
   assert.deepEqual(held(later), [[0, 6000], [6000, 0]]);
-  assert.equal(shoppingList(later).find((b) => b.typeId === PYERITE), undefined);
+  assert.equal(shoppingList(later, buyer).find((b) => b.typeId === PYERITE), undefined);
 });
 
 test('parts someone has are not made or bought again', () => {
@@ -280,7 +281,7 @@ test('what was bought for one job isn’t used by another, so nothing is left of
   const rifter = print(RIFTER_BP);
   const short = (queue, units) => {
     const jobs = plan(queue, [rifter], { stock: new Map([[PYERITE, units]]) });
-    return [jobs.map((j) => j.buying.find((b) => b.typeId === PYERITE).held), shoppingList(jobs).find((b) => b.typeId === PYERITE)?.buy ?? 0];
+    return [jobs.map((j) => j.buying.find((b) => b.typeId === PYERITE).held), shoppingList(jobs, buyer).find((b) => b.typeId === PYERITE)?.buy ?? 0];
   };
   const bought = { done: ['buy'] };
   // Each takes 6,000. The order in the queue doesn't matter for what was bought.

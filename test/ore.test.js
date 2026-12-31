@@ -14,7 +14,13 @@ const near = (a, b, off = 1e-9) => assert.ok(Math.abs(a - b) <= off * Math.max(1
 const five = () => 5, perfect = readSettings({ characterOre: false, oreSkill: 5, oreStructure: 'tatara', oreRig: 't2', oreSecurity: 'null', oreImplant: '4', oreTax: 0 });
 const list = (needs) => Object.entries(needs).map(([id, buy]) => ({ typeId: Number(id), name: data.types.get(Number(id)).name, buy, volume: buy / 100 }));
 const forSale = (prices) => (id) => prices[id] === undefined ? [] : typeof prices[id] === 'number' ? [{ price: prices[id], units: Infinity }] : prices[id].map(([price, units]) => ({ price, units }));
-const mix = (needs, prices, settings = perfect, adjusted = new Map(), of = data) => oreInstead(of, settings, bestRefiner(of, settings, []), list(needs), forSale(prices), adjusted);
+/** As the calculator prices things in a place with nothing else nearby */
+const supplyOf = (steps) => (id, units = 1) => {
+  let left = units, total = 0;
+  for (const s of steps(id)) { const n = Math.min(left, s.units); total += n * s.price; left -= n; }
+  return { each: steps(id).length ? (total + left * steps(id).at(-1).price) / units : null, atJita: 0, short: left };
+};
+const mix = (needs, prices, settings = perfect, adjusted = new Map(), of = data) => oreInstead(of, settings, bestRefiner(of, settings, []), list(needs), { steps: forSale(prices), supply: supplyOf(forSale(prices)) }, adjusted);
 
 test('the yield follows structure, rig, security, skills and implant as in the game', () => {
   near(oreYield(readSettings(), five, SIMPLE), 0.5 * 1.15 * 1.1 * 1.1);
@@ -57,6 +63,16 @@ test('only as much ore counts at a price as there is for sale at it', () => {
   const upTheSteps = mix({ [TRITANIUM]: 1_000_000 }, { [TRITANIUM]: 5, [VELDSPAR]: [[10, 50_000], [15, 1e9]] });
   assert.ok(upTheSteps.ores[0].buy > 200_000);
   assert.ok(upTheSteps.ores[0].each > 10 && upTheSteps.ores[0].each < 15);
+});
+
+test('minerals that run out nearby are priced as on the shopping list', () => {
+  // 10,000 are for sale here at 2, and the rest comes from Jita at 6. Ore at 10 gives 1 for about 2.8.
+  const steps = forSale({ [TRITANIUM]: [[2, 10_000]], [VELDSPAR]: 10 });
+  const supply = (id, units = 1) => { const here = Math.min(units, 10_000); return { each: (here * 2 + (units - here) * 6) / units, atJita: units - here, short: 0 }; };
+  const r = oreInstead(data, perfect, bestRefiner(data, perfect, []), list({ [TRITANIUM]: 100_000 }), { steps, supply }, new Map());
+  near(r.before, 10_000 * 2 + 90_000 * 6);
+  assert.ok(Math.abs(r.minerals[0].buy - 10_000) < 400, String(r.minerals[0].buy));
+  assert.ok(r.minerals[0].atJita < 400 && r.ores[0].typeId === VELDSPAR);
 });
 
 test('the mix is as cheap as the best one found by trying them all', () => {

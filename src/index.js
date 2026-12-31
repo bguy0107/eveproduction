@@ -24,7 +24,7 @@ import { createArchiveReader, createHistory, importArchives, tradedTypes, typesT
 import { dropOldJitaDays, importJitaDays, JITA_DAYS } from './jita-history.js';
 import { importHubSales, updateHubPrices } from './hubs.js';
 import { createSalesTracker, loadReading, saveSales } from './jita-sales.js';
-import { seedDemoAccount, seedSampleMarket } from './demo.js';
+import { seedDemoAccount, seedSampleMarket, seedSampleOrders } from './demo.js';
 
 const demo = process.argv.includes('--demo');
 
@@ -104,6 +104,7 @@ if (demo) {
     if (!getMeta(db, 'prices_at')) {
       console.warn(`No live EVE data (${err.cause?.message ?? err.message}). Using made-up sample prices.`);
       seedSampleMarket(db);
+      seedSampleOrders(db);
     }
   }
   staticData = loadStaticData(db);

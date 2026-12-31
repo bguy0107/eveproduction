@@ -2,6 +2,7 @@ import { getMeta, setMeta, transaction } from './db.js';
 import { ARCHIVE_SETTLE_DAYS, createArchiveReader, lastPublishedDay, median, PERIODS, STRAY_ASK_FACTOR, toDate, toDay, USUAL_DAYS, USUAL_MIN_TRADES, writeSlowly } from './history.js';
 import { createOrderBook } from './market.js';
 import { HUBS } from './stations.js';
+import { saveSellOrders } from './supply.js';
 
 /*
  * Prices and sales at the trade hubs besides Jita, for the Margin Finder and What To Build. They have tables and jobs of their own, so nothing that
@@ -23,6 +24,7 @@ export function saveHubPrices(db, stationId, book, at = Date.now()) {
     db.prepare('DELETE FROM hub_prices WHERE station_id = ?').run(stationId);
     const add = db.prepare('INSERT INTO hub_prices VALUES (?, ?, ?, ?)');
     for (const [id, r] of book) add.run(stationId, id, r.sell, r.buy);
+    saveSellOrders(db, stationId, book);
     setMeta(db, pricesKey(stationId), at);
   });
 }
@@ -34,7 +36,7 @@ export async function updateHubPrices(db, esi, { freshMs = 0, now = Date.now } =
   for (const { id, short, regionId } of HUBS) {
     if (now() - (hubPricesAt(db, id) ?? 0) < freshMs) continue;
     try {
-      const { book, add } = createOrderBook(id);
+      const { book, add } = createOrderBook(id, { steps: true });
       await esi.eachPage(`/markets/${regionId}/orders?order_type=all`, { concurrency: PAGES_AT_ONCE }, add);
       if (!book.size) throw new Error('EVE returned no orders');
       saveHubPrices(db, id, book, now());
@@ -52,17 +54,20 @@ export const hubPrices = (db, stationId) =>
   new Map(db.prepare('SELECT type_id, sell, buy FROM hub_prices WHERE station_id = ?').all(stationId).map((p) => [p.type_id, p]));
 
 /**
- * What materials cost at a hub, for the build cost calculator: { prices, borrowed }. What nobody sells there, or nobody buys, counts at
+ * What materials cost at a hub, for the build cost calculator: { prices, borrowed, supply, elsewhere }. What nobody sells there, or nobody buys, counts at
  * Jita's price instead, because one missing material would leave the cost of everything made with it unknown. Those are in borrowed.
+ * What runs out at the hub comes from Jita too.
+ * @param supply what is for sale at the hub, from sellSupply()
+ * @param jita   from loadMarket()
  */
-export function materialPricesAt(hub, jita, side) {
+export function materialPricesAt(hub, supply, jita, side) {
   const prices = new Map(hub), borrowed = new Set();
-  for (const [id, p] of jita) {
+  for (const [id, p] of jita.prices) {
     if ((hub.get(id)?.[side] ?? null) !== null || p[side] === null) continue;
     prices.set(id, p);
     borrowed.add(id);
   }
-  return { prices, borrowed };
+  return { prices, borrowed, supply, elsewhere: { prices: jita.prices, supply: jita.supply } };
 }
 
 // ---- Sales ----

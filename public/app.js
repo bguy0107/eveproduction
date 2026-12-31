@@ -602,7 +602,7 @@ function pickedPlaces() {
   const station = stationNamed(pickedAt.station), from = stationNamed(pickedAt.materials);
   return { station, from, place: pickedAt.station === JITA_STATION ? 'Jita' : station.short, unread: [station, from].find((s) => !s.pricesAt) };
 }
-const materialsNote = ({ materialFee }, from) => `Materials count at the prices in ${from.short}${pickedAt.materials === JITA_STATION ? '' : ', or in Jita when nobody trades them there'}${
+const materialsNote = ({ materialFee }, from) => `Materials count at the prices in ${from.short}${pickedAt.materials === JITA_STATION ? '' : materialFee === null ? ', or in Jita for what isn’t for sale there or runs out' : ', or in Jita when nobody trades them there'}${materialFee === null ? ', for the full amount: the cheapest sell orders first, until there are enough' : ''}${
   materialFee === null ? '' : `, with a ${feeText(materialFee)} broker fee for your own buy orders`}.`;
 const pricesFrom = ({ station, from }) => [...new Set([station, from])].map((s) => `Prices in ${s.short} from ${time(s.pricesAt)}`).join('. ');
 /** For pages that have something to show before the prices of a station are in */
@@ -734,6 +734,17 @@ const costCell = (row) => {
       ? h('span', { title: 'Includes a blueprint copy, at the cheapest price in public contracts' }, isk(row.buildCost))
       : isk(row.buildCost);
 };
+/** The build cost, and below it how many materials aren't all for sale at the station they come from. */
+const costCellAt = (row, from) => {
+  const cost = costCell(row);
+  if (row.buildCost === null || !(row.borrowed.length || row.short.length)) return cost;
+  return h('div', {}, cost,
+    row.borrowed.length > 0 && h('small', { title: `Not enough for sale in ${from.short}, so what is missing there counts at Jita prices: ${row.borrowed.join(', ')}` }, `${row.borrowed.length} at Jita price`),
+    row.short.length > 0 && h('small', { class: 'caution-text', title: `Too few are for sale, so the rest counts at the highest price: ${row.short.join(', ')}` }, `${row.short.length} short on the market`));
+};
+/** What to know about the price of something to buy. units: how many of it are bought */
+const supplyNote = ({ atJita, short }, units) => [atJita > 0 && (atJita < Math.floor(units) ? `${whole.format(Math.ceil(atJita))} at Jita prices` : AT_JITA),
+  short > 0 && `Only ${whole.format(Math.max(0, units - short))} for sale, the rest counts at the highest price`].filter(Boolean).join(' · ');
 /** Only says Build when the blueprint can be had and is paid for in the build cost. */
 const verdict = (row) => {
   if (row.difference === null || row.difference === undefined) return null;
@@ -1034,8 +1045,7 @@ async function showBlueprints() {
     { key: 'ready', label: 'Can build now', help: 'Runs covered by the materials you hold', value: (r) => r.buildableRuns,
       cell: (r) => !r.owned ? noBlueprint(r) : r.buildableRuns ? `${whole.format(r.buildableRuns)} run${r.buildableRuns > 1 ? 's' : ''}` : h('span', { class: 'quiet' }, 'Short of materials') },
     { key: 'cost', label: 'Build cost', help: `For one unit, with materials from ${from.short}`, value: (r) => r.buildCost,
-      cell: (r) => !r.borrowed.length || r.buildCost === null ? costCell(r) : h('div', {}, costCell(r),
-        h('small', { title: `Not for sale in ${from.short}, so at the Jita price: ${r.borrowed.join(', ')}` }, `${r.borrowed.length} at Jita price`)) },
+      cell: (r) => costCellAt(r, from) },
     { key: 'jita', label: `${place} price`, help: 'What one unit sells for', value: (r) => r.jita,
       cell: (r) => r.usualPrice === null ? priceCell(r, place) : h('div', { title: usual }, isk(r.jita), h('small', {}, `usually ${isk(r.usualPrice)}`)) },
     { key: 'profit', label: 'Profit each', help: 'After sales tax and broker fee', value: (r) => needsCopy(r) ? null : r.profit,
@@ -1467,8 +1477,7 @@ async function showBpcStock() {
     { key: 'profit', label: 'Profit each', help: 'After sales tax and broker fee', value: (r) => r.profit, cell: (r) => colored(r.profit, signed(r.profit)) },
     { key: 'margin', label: 'Margin', help: 'Profit as a share of the cost', value: (r) => r.margin, cell: (r) => colored(r.margin, percent(r.margin)) },
     { key: 'cost', label: 'Cost each', help: `Materials from ${from.short} and the job fee, for one unit. The copy counts as free.`, value: (r) => r.buildCost,
-      cell: (r) => !r.borrowed.length || r.buildCost === null ? costCell(r) : h('div', {}, isk(r.buildCost),
-        h('small', { title: `Not for sale in ${from.short}, so at the Jita price: ${r.borrowed.join(', ')}` }, `${r.borrowed.length} at Jita price`)) },
+      cell: (r) => costCellAt(r, from) },
     { key: 'jita', label: `${place} price`, help: 'What one unit sells for', value: (r) => r.jita,
       cell: (r) => r.usualPrice === null ? priceCell(r, place) : h('div', { title: usual }, isk(r.jita), h('small', {}, `usually ${isk(r.usualPrice)}`)) },
     { key: 'sales', label: 'Sold per day', help: `${period === 1 ? 'On the latest day the app has' : `Average over ${periodName(period)}`}, across ${station.region}`, value: (r) => r.dailyVolume, cell: (r) => perDay(r.dailyVolume) },
@@ -1589,12 +1598,12 @@ function shippingField(cost, name, onchange) {
 const stockField = (checked, name, title, onchange) => h('label', { class: 'check', title },
   h('input', { type: 'checkbox', checked, 'aria-label': `Use items already in hangar for ${name}`, onchange: (e) => onchange(e.target.checked) }), 'Use Items Already In Hangar');
 /** The total of what a queue still has to buy, and the list of it */
-const shoppingPanel = (shopping, atJita, key) => shopping.length > 0 && h('div', { class: 'breakdown queue-list' },
+const shoppingPanel = (shopping, key) => shopping.length > 0 && h('div', { class: 'breakdown queue-list' },
   h('div', { class: 'step-line' }, h('p', { class: 'total' }, 'Still to buy for the whole queue: ', h('strong', {}, `${isk(shopping.reduce((sum, b) => sum + (b.total ?? 0), 0))} ISK`), ', ', volumeToBuy(shopping), ' to ship'), copyButton('shopping list for the whole queue', multibuy(shopping), 'Copy for Multibuy')),
   fold(key, h('span', {}, `Shopping list (${shopping.length})`), isk(shopping.reduce((sum, b) => sum + (b.total ?? 0), 0)), h('div', { class: 'scroll' }, h('table', {}, headRow('Material', 'To buy', 'Volume', 'Each', 'Total'),
-    h('tbody', {}, shopping.map((b) => h('tr', {}, h('td', {}, itemCell(b, atJita.has(b.typeId) && AT_JITA)), h('td', {}, whole.format(b.buy)), volumeCell(b), h('td', {}, isk(b.each)), h('td', {}, isk(b.total)))))))));
+    h('tbody', {}, shopping.map((b) => h('tr', {}, h('td', {}, itemCell(b, supplyNote(b, b.buy))), h('td', {}, whole.format(b.buy)), volumeCell(b), h('td', {}, isk(b.each)), h('td', {}, isk(b.total)))))))));
 /** What compressed ore to buy instead of the minerals on that list, when that costs less */
-function orePanel(ore, shopping, atJita) {
+function orePanel(ore, shopping) {
   if (!ore?.yields) return false;
   const percent = (n) => `${Number((n * 100).toFixed(1))}%`, [low, high] = ore.yields.map(percent);
   const whose = h('p', { class: 'quiet small' }, `Reprocessing gives ${low === high ? low : `${low} to ${high}, depending on the ore`}, with ${ore.refiner ? `the skills of ${ore.refiner}` : 'the skill level'} and the structure in your `, h('a', { href: '#settings' }, 'Settings'), '.');
@@ -1607,7 +1616,7 @@ function orePanel(ore, shopping, atJita) {
     fold('queue-ore', h('span', {}, `Ore to buy (${ore.ores.length})`), isk(ore.total), [
       h('div', { class: 'scroll' }, h('table', {}, headRow('Ore and minerals', 'To buy', 'Volume', 'Each', 'Total'), h('tbody', {},
         ore.ores.map((o) => h('tr', {}, h('td', {}, itemCell(o, `${percent(o.share)} gives ${units(o.gives)}`)), h('td', {}, whole.format(o.buy)), volumeCell(o), h('td', {}, isk(o.each)), h('td', {}, isk(o.total)))),
-        ore.minerals.map((b) => h('tr', {}, h('td', {}, itemCell(b, atJita.has(b.typeId) && AT_JITA)), h('td', {}, whole.format(b.buy)), volumeCell(b), h('td', {}, isk(b.each)), h('td', {}, isk(b.total))))))),
+        ore.minerals.map((b) => h('tr', {}, h('td', {}, itemCell(b, supplyNote(b, b.buy))), h('td', {}, whole.format(b.buy)), volumeCell(b), h('td', {}, isk(b.each)), h('td', {}, isk(b.total))))))),
       sumList([['Ore and the minerals still to buy', isk(ore.total - ore.tax)], ['Reprocessing tax', isk(ore.tax)], ['Minerals only', isk(ore.before)]]),
       ore.spare.length > 0 && h('p', { class: 'small' }, `Left over, and not counted as worth anything: ${units(ore.spare)}.`), whose]));
 }
@@ -1660,9 +1669,9 @@ const locationsOf = (m) => new Set(m.elsewhere.map((e) => e.location)).size;
 const elsewhereCell = ({ name, needed, held, elsewhere }, places) => h('td', {}, !elsewhere.length ? h('span', { class: 'quiet' }, '–')
   : elsewhereButton(whole.format(elsewhere.reduce((sum, e) => sum + e.units, 0)), [{ name, needed, there: held, elsewhere }], places, { 'aria-label': `${name} in other locations` }));
 
-/** at: the place that was checked, if it wasn't everywhere. reactAt: where the reactions are run, if that is another one. own: whether the job uses what they have. atJita: what counts at the Jita price */
-const buyTable = (items, at, reactAt, own, places, atJita) => h('div', { class: 'scroll' }, h('table', {}, headRow('Material', 'Needed', ...(!own ? [] : at ? ['There', 'Elsewhere'] : ['You have']), 'To buy', 'Volume to buy', 'Each', 'Total'),
-  h('tbody', {}, items.map((b) => h('tr', {}, h('td', {}, itemCell(b, [b.forInvention && 'For inventing', b.toReact > 0 && `${b.toReact < b.buy ? `${whole.format(b.toReact)} of what to buy` : 'What to buy'} goes to ${reactAt}`, atJita.has(b.typeId) && AT_JITA].filter(Boolean).join(' · '))), h('td', {}, whole.format(b.needed)),
+/** at: the place that was checked, if it wasn't everywhere. reactAt: where the reactions are run, if that is another one. own: whether the job uses what they have */
+const buyTable = (items, at, reactAt, own, places) => h('div', { class: 'scroll' }, h('table', {}, headRow('Material', 'Needed', ...(!own ? [] : at ? ['There', 'Elsewhere'] : ['You have']), 'To buy', 'Volume to buy', 'Each', 'Total'),
+  h('tbody', {}, items.map((b) => h('tr', {}, h('td', {}, itemCell(b, [b.forInvention && 'For inventing', b.toReact > 0 && `${b.toReact < b.buy ? `${whole.format(b.toReact)} of what to buy` : 'What to buy'} goes to ${reactAt}`, supplyNote(b, b.buy || b.needed)].filter(Boolean).join(' · '))), h('td', {}, whole.format(b.needed)),
     own && h('td', { class: !b.buy && 'good' }, whole.format(b.held)), own && at && elsewhereCell(b, places), h('td', {}, b.buy ? h('strong', {}, whole.format(b.buy)) : h('span', { class: 'good' }, 'Have it all')), volumeCell(b),
     h('td', {}, isk(b.each)), h('td', {}, isk(b.total)))))));
 
@@ -1767,8 +1776,8 @@ function transportList({ materials, check }, places) {
     : h('table', {}, headRow('Item', 'To move', 'Volume'), h('tbody', {}, materials.map((m) => h('tr', {}, h('td', {}, itemCell(m)), h('td', {}, whole.format(m.quantity)), volume(m))))));
 }
 
-/** place: what to call the station it is sold at. atJita: the materials that count at the Jita price */
-function queuePanel(job, change, places, place, atJita) {
+/** place: what to call the station it is sold at */
+function queuePanel(job, change, places, place) {
   const at = job.location;
   const has = (step) => job.done.includes(step);
   const tick = (step, label) => h('input', { type: 'checkbox', 'aria-label': `Done: ${label}`, checked: has(step), onchange: (e) => change(job.id, { step, isDone: e.target.checked }) });
@@ -1786,7 +1795,7 @@ function queuePanel(job, change, places, place, atJita) {
   step(toBuy.length ? 'Buy what you’re missing' : 'Gather the materials', ['buy'], tick('buy', 'Buy what you’re missing'),
     h('div', { class: 'step-line' }, h('p', { class: !toBuy.length && 'good' }, toBuy.length ? [`${plural(toBuy.length, 'material')} for ${isk(toBuy.reduce((sum, b) => sum + (b.total ?? 0), 0))} ISK, `, volumeToBuy(toBuy), ' to ship.'] : at ? `Everything this takes is at ${at}${job.apart ? ` and ${job.reactLocation}` : ''}.` : 'You have everything this takes.'),
       toBuy.length > 0 && copyButton('shopping list', multibuy(toBuy), 'Copy for Multibuy')),
-    fold(`queue-buy/${job.id}`, h('span', {}, `All materials (${job.buying.length})`), `${isk(job.buying.reduce((sum, b) => sum + b.heldCost + (b.total ?? 0), 0))}${job.useStock ? ' with what you have' : ''}`, buyTable(job.buying, at, job.apart && job.reactLocation, job.useStock, places, atJita)));
+    fold(`queue-buy/${job.id}`, h('span', {}, `All materials (${job.buying.length})`), `${isk(job.buying.reduce((sum, b) => sum + b.heldCost + (b.total ?? 0), 0))}${job.useStock ? ' with what you have' : ''}`, buyTable(job.buying, at, job.apart && job.reactLocation, job.useStock, places)));
   const away = job.finished ? [] : toBuy.filter((b) => b.elsewhere.length);
   /** The step to move things between where the reactions are run and where it is built */
   const transport = (to) => {
@@ -1819,7 +1828,7 @@ function queuePanel(job, change, places, place, atJita) {
     job.saved > 0.5 ? `Making parts saves ${isk(job.saved)}` : job.saved < -0.5 ? `Costs ${isk(-job.saved)} more than buying them all` : 'Buying them all is cheapest',
     h('div', { class: 'scroll' }, h('table', {}, headRow('Part', 'To get', 'Buying costs', 'Making costs', 'This job will'),
       h('tbody', {}, job.parts.map((p) => h('tr', {},
-        h('td', {}, itemCell(p, [p.kind === 'reaction' ? 'Reaction' : 'Component', !p.blueprint && h('div', { class: p.worthPrint && 'caution-text', title: p.worthPrint && 'Making this would cost less than buying it, but you don’t have the blueprint' }, noPrint(p.blueprintSource), p.worthPrint && '. Forced to buy item'), atJita.has(p.typeId) && h('div', {}, 'Buying at Jita price')], { print: !p.blueprint && p.blueprintId })),
+        h('td', {}, itemCell(p, [p.kind === 'reaction' ? 'Reaction' : 'Component', !p.blueprint && h('div', { class: p.worthPrint && 'caution-text', title: p.worthPrint && 'Making this would cost less than buying it, but you don’t have the blueprint' }, noPrint(p.blueprintSource), p.worthPrint && '. Forced to buy item'), p.atJita > 0 && h('div', {}, p.atJita < p.needed ? 'Buying partly at Jita prices' : 'Buying at Jita price')], { print: !p.blueprint && p.blueprintId })),
         h('td', {}, whole.format(p.needed)), partCost(p.buy, p.make), partCost(p.make, p.buy),
         h('td', {}, p.mustBuy ? h('span', { class: 'quiet', title: `Because “${QUEUE_SWITCHES.buyReactions.label}” is on` }, 'Buy') : select(`Make or buy ${p.name}`, [['', `Best: ${p.best === 'build' ? 'make' : 'buy'}`], ['build', 'Make it'], ['buy', 'Buy it']], p.chosen ?? '',
           (v) => change(job.id, { part: p.typeId, choice: v || null }))))))))); 
@@ -1872,7 +1881,7 @@ async function showQueue(place) {
   // The same for changes, so the server compares the plan someone is looking at
   const view = `owner=${owner}&${placesAsked()}${queueView.buyReactions ? '&reactions=buy' : ''}${queueView.optimal ? '&optimal=1' : ''}`;
   const data = await forThisPage(api(`/queue?${view}`));
-  const { jobs, shopping, facilities, places: built } = data, atJita = new Set(data.borrowed);
+  const { jobs, shopping, facilities, places: built } = data;
   const { station, from, place: market, unread } = pickedPlaces();
   /** Saves a change and draws the page again where it was. what: null removes the job */
   const change = async (id, what) => {
@@ -1897,10 +1906,10 @@ async function showQueue(place) {
         Object.keys(QUEUE_SWITCHES).map(queueSwitch),
         traderSelect()),
       unreadNote({ station, from, unread }),
-      shoppingPanel(shopping, atJita, 'queue-shopping'),
-      orePanel(data.ore, shopping, atJita),
+      shoppingPanel(shopping, 'queue-shopping'),
+      orePanel(data.ore, shopping),
       foldAll(buildFolds, jobs, () => showQueue(true)),
-      jobs.map((job) => queuePanel(job, change, built, market, atJita)),
+      jobs.map((job) => queuePanel(job, change, built, market)),
       placeList(built),
       h('p', { class: 'quiet small' }, 'The copied shopping lists can be pasted into Multibuy in the game. Making a part counts whole runs, so what is left over from the last one is part of its cost. “Making costs” is what making a part adds to this job, so it is less when something it takes is made anyway. With “Optimal Profit” on, parts are compared as if you had every blueprint and nothing in your hangars. Without it, parts whose blueprint you don’t have are bought, unless you choose to make them.'),
       h('p', { class: 'quiet small' }, 'Materials only count when they are at the place a job is built, or anywhere if you leave that empty, together with what your running jobs there will make. Job fees are for the system of that place. The structure, rigs and facility tax come from your settings, and so does the system for reactions that make parts, or for jobs without a place. Jobs whose materials you ticked as bought get them first, then the Invention Queue, and then jobs higher in the queue. A job with “Use Items Already In Hangar” off uses none of them, and what you bought or made for it is kept from the others. The volume to ship is only for what is still to buy, with ships packaged. The shipping cost you fill in is for the whole job, and is part of its cost, profit and margin. What you have still counts as a cost: what it costs to buy or, if that is less, to make, and never more than what it saves the job. Times leave out skills, structures and rigs, which make jobs faster.'),
@@ -1953,7 +1962,7 @@ function originalNote({ original, relic, source, finished, copiesAt, lacking }, 
     cautionSign(), original ? ` Tech I original is at ${where}` : ' No Tech I original');
 }
 
-function inventionPanel(job, change, places, place, atJita) {
+function inventionPanel(job, change, places, place) {
   const id = `invent-${job.id}`, at = job.location, { copies } = job;
   const has = (step) => job.done.includes(step);
   const steps = [];
@@ -1970,7 +1979,7 @@ function inventionPanel(job, change, places, place, atJita) {
   step('buy', toBuy.length ? 'Buy what you’re missing' : 'Gather the materials',
     h('div', { class: 'step-line' }, h('p', { class: !toBuy.length && 'good' }, toBuy.length ? [`${plural(toBuy.length, 'item')} for ${isk(toBuy.reduce((sum, b) => sum + (b.total ?? 0), 0))} ISK, `, volumeToBuy(toBuy), ' to ship.'] : at ? `Every item this takes is at ${at}.` : 'You have every item this takes.'),
       toBuy.length > 0 && copyButton('shopping list', multibuy(toBuy), 'Copy for Multibuy')),
-    fold(`invention-buy/${job.id}`, h('span', {}, `All materials (${job.buying.length})`), `${isk(job.costs.materials)}${job.useStock ? ' with what you have' : ''}`, buyTable(job.buying, at, null, job.useStock, places, atJita)),
+    fold(`invention-buy/${job.id}`, h('span', {}, `All materials (${job.buying.length})`), `${isk(job.costs.materials)}${job.useStock ? ' with what you have' : ''}`, buyTable(job.buying, at, null, job.useStock, places)),
     !job.finished && awayNote(toBuy.filter((b) => b.elsewhere.length), places));
   if (copies?.toCopy) {
     const count = copies.perCopy && Math.ceil(copies.toCopy / copies.perCopy);
@@ -2034,7 +2043,7 @@ function inventionPanel(job, change, places, place, atJita) {
 async function showInventionQueue(place) {
   const view = `owner=${owner}&${placesAsked()}${queueView.buyReactions ? '&reactions=buy' : ''}${queueView.optimal ? '&optimal=1' : ''}`;
   const data = await forThisPage(api(`/invention-queue?${view}`));
-  const { jobs, shopping, places } = data, atJita = new Set(data.borrowed);
+  const { jobs, shopping, places } = data;
   const { station, from, place: market, unread } = pickedPlaces();
   const change = async (id, what) => {
     let unticked = [];
@@ -2057,9 +2066,9 @@ async function showInventionQueue(place) {
         select('Whose materials and blueprints', ownerOptions(), owner, (v) => { owner = v; assetFilter.location = ''; show(); }),
         traderSelect()),
       unreadNote({ station, from, unread }),
-      shoppingPanel(shopping, atJita, 'invention-shopping'),
+      shoppingPanel(shopping, 'invention-shopping'),
       foldAll(inventionFolds, jobs, () => showInventionQueue(true)),
-      jobs.map((job) => inventionPanel(job, change, places, market, atJita)),
+      jobs.map((job) => inventionPanel(job, change, places, market)),
       placeList(places),
       h('p', { class: 'quiet small' }, `The chance counts with ${data.inventor ? `the skills of ${data.inventor}` : `every invention skill at level ${data.inventionSkill}, from your settings`}. Invention is luck: what comes out is an average, so a job can give more or fewer copies. The best decryptor is the one that makes each item cheapest.`),
       h('p', { class: 'quiet small' }, 'What you have only counts when it is at “Invent at”, or for copies at “Copy at” too, together with what your running jobs there will copy. This queue and the Build Queue never count the same item twice: jobs whose materials you ticked as bought get them first, then this queue, then the Build Queue. Structure and facility tax come from your settings. Times leave out skills, structures and rigs, which make jobs faster.'),
@@ -2164,9 +2173,9 @@ async function showWishlist() {
     { key: 'quantity', label: 'To buy', value: (r) => r.quantity, cell: (r) => h('input', { type: 'number', class: 'units', min: 1, max: 1e9, step: 1, value: r.quantity, 'data-saved': r.quantity,
       'aria-label': `How many ${r.name} to buy`, onchange: (e) => change(r.typeId, Number(e.target.value)) }) },
     { key: 'held', label: 'You have', help: 'Yours and your corporation’s, and where most of it is. Point at one to see every place.', text: true, value: (r) => r.held, cell: ownedCell },
-    { key: 'each', label: 'Jita price', help: 'For one unit, the way you buy materials in Settings', value: (r) => r.each,
+    { key: 'each', label: 'Jita price', help: 'For one unit, on average over everything you want to buy, the way you buy materials in Settings', value: (r) => r.each,
       cell: (r) => r.each === null ? h('span', { class: 'quiet', title: 'There is no price for this in Jita right now' }, 'No Jita price')
-        : r.estimate ? h('span', { title: 'There is no price for this in Jita right now. This is the average price across EVE.' }, `~${isk(r.each)}`) : isk(r.each) },
+        : r.estimate ? h('span', { title: 'There is no price for this in Jita right now. This is the average price across EVE.' }, `~${isk(r.each)}`) : r.short ? h('div', {}, isk(r.each), h('small', { class: 'caution-text', title: 'The rest counts at the highest price' }, `Only ${whole.format(r.quantity - r.short)} for sale`)) : isk(r.each) },
     { key: 'total', label: 'Total', value: (r) => r.total, cell: (r) => isk(r.total) },
     { key: 'volume', label: 'Volume', help: 'With ships packaged', value: (r) => r.volume, cell: (r) => r.volume === null ? '–' : cubic(r.volume) },
     { key: 'added', label: 'Added', help: 'EVE time', value: (r) => r.addedAt, cell: (r) => h('span', { title: time(r.addedAt) }, new Date(r.addedAt).toISOString().slice(0, 10)) },
@@ -2917,7 +2926,6 @@ const soldThere = ({ sales }, { region }) => sales ? [[`Sold per day in ${region
 
 /** What building it costs, line by line. The materials and blueprints are folded into their lines. */
 function buildBreakdown(d, whose, { station, from, place }) {
-  const atJita = new Set(d.borrowed.map((b) => b.typeId));
   const print = {
     owned: ['Blueprint', 'You own it'],
     market: ['Blueprint', 'Not included: you’d need to buy the original'],
@@ -2937,11 +2945,12 @@ function buildBreakdown(d, whose, { station, from, place }) {
     h('div', { class: 'scroll' }, h('table', {},
       h('thead', {}, h('tr', {}, ['Material', 'Needed', 'You have', 'Each', 'Total'].map((t) => h('th', { scope: 'col' }, t)))),
       h('tbody', {}, d.materials.map((m) => h('tr', {},
-        h('td', {}, itemCell(m, m.build ? 'Cheaper to build, priced that way' : atJita.has(m.typeId) && AT_JITA, { whose, newTab: false })),
+        h('td', {}, itemCell(m, m.build ? 'Cheaper to build, priced that way' : supplyNote(m, m.quantity), { whose, newTab: false })),
         h('td', {}, whole.format(m.quantity)),
         h('td', { class: m.held < m.quantity ? 'quiet' : '' }, whole.format(m.held)),
         h('td', {}, isk(m.each)), h('td', {}, isk(m.total)))))))),
-    d.borrowed.length > 0 && h('p', { class: 'quiet small' }, `At the Jita price, because nobody trades ${d.borrowed.length === 1 ? 'it' : 'them'} in ${from.short}: ${d.borrowed.map((b) => b.name).join(', ')}.`),
+    d.borrowed.length > 0 && h('p', { class: 'quiet small' }, `At Jita prices, all or in part, because ${from.short} doesn’t have enough for sale: ${d.borrowed.map((b) => b.name).join(', ')}.`),
+    d.short.length > 0 && h('p', { class: 'quiet small' }, `Too few for sale, so the rest counts at the highest price: ${d.short.map((b) => b.name).join(', ')}.`),
     d.inventionSkills && fold(`skills/${d.productId}`, h('span', {}, `Invention skills (${d.inventionSkills.skills.length})`), skillsSummary(d.inventionSkills), inventionSkillList(d.inventionSkills)),
     d.canInvent && h('p', { class: 'advice' }, inventButton({ blueprintId: d.blueprintId }, d.name), h('span', { class: 'quiet small' }, ' Plans copying and inventing its blueprint.')),
     sumList([
@@ -3144,7 +3153,7 @@ async function showSettings() {
   h('section', { class: 'panel' }, h('h2', {}, 'Prices'), h('div', { class: 'fields' },
     choice('sellStation', 'Default station to sell at', stations, 'What To Build, both queues and item pages start with these two stations. You can still pick others there.'),
     choice('materialsStation', 'Default station for materials', [['same', 'Same as where you sell'], ...stations]),
-    choice('materialPrice', 'Buy materials with', [['sell', 'Sell orders (buy now)'], ['buy', 'Your own buy orders (wait)']], 'Materials you already own count at this price too. With your own buy orders, the broker fee is added.'),
+    choice('materialPrice', 'Buy materials with', [['sell', 'Sell orders (buy now)'], ['buy', 'Your own buy orders (wait)']], 'Sell orders count from the cheapest up, until there are enough for the whole job. Materials you already own count at these prices too. With your own buy orders, the broker fee is added.'),
     choice('productPrice', 'Sell what you build with', [['sell', 'Your own sell orders (wait)'], ['buy', 'Buy orders (sell now)']]))),
   h('section', { class: 'panel' }, h('h2', {}, 'Trading fees'), me.characters.length > 1 && h('div', { class: 'fields' },
     h('label', { class: 'field' }, 'Default trade character', usualTrader, h('small', {}, '“Trading as” starts on this character. You can still pick another one on a page. That pick stays until you change this default.'))), feesOf, h('div', { class: 'fields' },

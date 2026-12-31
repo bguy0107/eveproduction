@@ -24,6 +24,9 @@ CREATE TABLE IF NOT EXISTS ores (id INTEGER PRIMARY KEY, portion INTEGER NOT NUL
 -- Market data
 CREATE TABLE IF NOT EXISTS prices (
   type_id INTEGER PRIMARY KEY, sell REAL, buy REAL, sell_volume INTEGER, buy_volume INTEGER);
+-- What is for sale at Jita 4-4 and the other trade hubs, as JSON: [price, units, price, units, ...], cheapest first
+CREATE TABLE IF NOT EXISTS sell_orders (
+  station_id INTEGER, type_id INTEGER, steps TEXT NOT NULL, PRIMARY KEY (station_id, type_id));
 CREATE TABLE IF NOT EXISTS adjusted_prices (
   type_id INTEGER PRIMARY KEY, adjusted REAL, average REAL);
 CREATE TABLE IF NOT EXISTS cost_indices (

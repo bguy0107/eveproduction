@@ -101,10 +101,11 @@ export function blueprintRows(data, calculator, owned, assets, blueprints, { tra
     else { count.copies += 1; count.copyRuns += b.runs; }
     counts.set(b.type_id, count);
   }
+  const names = (ids) => ids.map((id) => data.types.get(id)?.name ?? `Type ${id}`);
   const row = (recipe, more) => {
     const result = calculator.evaluate(recipe);
     return {
-      ...saleFigures(data, result, calculator, { traded, usualPrices }), me: result.me, blueprintId: recipe.blueprintId, borrowed: result.borrowed.map((id) => data.types.get(id)?.name ?? `Type ${id}`),
+      ...saleFigures(data, result, calculator, { traded, usualPrices }), me: result.me, blueprintId: recipe.blueprintId, borrowed: names(result.borrowed), short: names(result.short),
       blueprintSource: result.blueprint.source, blueprintUnknown: Boolean(result.blueprint.unknown),
       ...more,
     };

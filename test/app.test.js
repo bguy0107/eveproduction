@@ -12,7 +12,7 @@ import { ASSET_JOB, createServer, PRICE_JOB } from '../src/server.js';
 import { createSchedule } from '../src/schedule.js';
 import { createProgress } from '../src/progress.js';
 import { loadStaticData } from '../src/sde.js';
-import { seedSampleMarket } from '../src/demo.js';
+import { seedSampleMarket, seedSampleOrders } from '../src/demo.js';
 import { createJobSync } from '../src/jobs.js';
 import { createContractSync } from '../src/contracts.js';
 import { compareOrder, createOrderSync, leaveOutCovered, orderCounts, orderLimit, orderOpened, quietWait } from '../src/orders.js';
@@ -2237,6 +2237,7 @@ test('the wait for a character is until the first of its extractors stops, on an
 
 test('the Build Queue offers compressed ore for the minerals it still has to buy, at the yield from Settings', async (t) => {
   const { db, browser } = await startApp(t);
+  seedSampleOrders(db);
   const pilot = browser();
   await pilot.signIn('1-basic');
   db.prepare('UPDATE characters SET skill_levels = NULL').run();
@@ -2247,6 +2248,8 @@ test('the Build Queue offers compressed ore for the minerals it still has to buy
   const { shopping, ore } = await pilot.get('/queue');
   assert.ok(ore.saved > 0 && ore.ores.length > 0);
   assert.equal(ore.refiner, null);
+  const minerals = shopping.filter((b) => ore.replaces.includes(b.typeId)).reduce((sum, b) => sum + b.total, 0);
+  assert.ok(Math.abs(ore.before - minerals) < 0.01); // both count the full amount
   assert.ok(Math.abs(ore.yields[0] - 0.53 * 1.12 * 1.055 * 1.15 * 1.1 * 1.1) < 1e-9);
   for (const id of ore.replaces) {
     const got = ore.ores.reduce((sum, o) => sum + (o.gives.find((g) => g.typeId === id)?.units ?? 0), 0) + (ore.minerals.find((b) => b.typeId === id)?.buy ?? 0);

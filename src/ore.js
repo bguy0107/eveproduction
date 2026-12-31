@@ -103,17 +103,21 @@ function cheapest(columns, dear) {
 /**
  * The cheapest mix of compressed ore and minerals that covers the minerals on a shopping list.
  * @param shopping from shoppingList()
- * @param steps    gives what is for sale of a type, cheapest first: [{ price, units }], or [] when nothing is. Units can be Infinity.
+ * @param steps    gives what is for sale of a type where materials come from, cheapest first: [{ price, units }], or [] when nothing is. Units can be Infinity.
+ * @param supply   from the calculator. Minerals that run out there can come from Jita, so they are priced as on the shopping list.
  * @param adjusted Map(type -> CCP's adjusted price), for the tax
  * @returns null when there is no mineral with a price on the list, or no ore is known. Otherwise { ores, minerals, spare, tax, total, before, saved, ... }: what to
  *          buy instead of the minerals, and what those cost before. ores is empty when minerals are cheaper.
  */
-export function oreInstead(data, settings, refiner, shopping, steps, adjusted) {
-  const wanted = shopping.filter((b) => data.minerals.has(b.typeId) && b.buy > 0 && steps(b.typeId).length);
+export function oreInstead(data, settings, refiner, shopping, { steps, supply }, adjusted) {
+  const wanted = shopping.filter((b) => data.minerals.has(b.typeId) && b.buy > 0 && supply(b.typeId, b.buy).each !== null);
   if (!wanted.length || !data.ores.length) return null;
-  // Where not enough minerals are for sale, the rest counts at the last price, as if more will be.
-  const mineralSteps = wanted.map((b) => { const s = steps(b.typeId); return [...s, { price: s.at(-1).price, units: Infinity }]; });
-  const mineralCost = (i, units) => costOf(mineralSteps[i], units);
+  const mineralCost = (i, units) => units ? supply(wanted[i].typeId, units).each * units : 0;
+  // For the exact answer, whatever isn't for sale nearby counts at the average of what it takes to get all of it.
+  const mineralSteps = wanted.map((b, i) => {
+    const near = steps(b.typeId), there = near.reduce((sum, s) => sum + s.units, 0), rest = b.buy - there;
+    return [...near, { price: rest > 0 ? (mineralCost(i, b.buy) - costOf(near, there)) / rest : near.at(-1).price, units: Infinity }];
+  });
   const before = wanted.reduce((sum, b, i) => sum + mineralCost(i, b.buy), 0);
 
   const options = data.ores.map((ore) => {
@@ -153,12 +157,12 @@ export function oreInstead(data, settings, refiner, shopping, steps, adjusted) {
   }
 
   const name = (id) => data.types.get(id).name, sized = (id, units) => { const each = data.types.get(id).volume; return each === null ? null : each * units; };
-  const line = (typeId, units, cost) => ({ typeId, name: name(typeId), buy: units, volume: sized(typeId, units), each: cost / units, total: cost });
+  const line = (typeId, units, cost, more) => ({ ...more, typeId, name: name(typeId), buy: units, volume: sized(typeId, units), each: cost / units, total: cost });
   const ores = [...batches].filter(([, n]) => n > 0).map(([o, n]) => ({ ...line(o.ore.id, n * o.ore.portion, costOf(o.steps, n * o.ore.portion)), share: o.share,
     gives: [...o.ore.materials].map(([id, each]) => ({ typeId: id, name: name(id), units: Math.floor(n * each * o.share + 1e-6) })).filter((g) => g.units) })).sort((a, b) => b.total - a.total);
   const made = new Map();
   for (const o of ores) for (const g of o.gives) made.set(g.typeId, (made.get(g.typeId) ?? 0) + g.units);
-  const minerals = wanted.map((b, i) => { const units = Math.max(0, b.buy - (made.get(b.typeId) ?? 0)); return units && line(b.typeId, units, mineralCost(i, units)); }).filter(Boolean);
+  const minerals = wanted.map((b, i) => { const units = Math.max(0, b.buy - (made.get(b.typeId) ?? 0)); return units && line(b.typeId, units, mineralCost(i, units), supply(b.typeId, units)); }).filter(Boolean);
   const needed = new Map(wanted.map((b) => [b.typeId, b.buy]));
   const spare = [...made].map(([typeId, units]) => ({ typeId, name: name(typeId), units: units - (needed.get(typeId) ?? 0) })).filter((s) => s.units > 0);
   const shares = options.map((o) => o.share);
