@@ -2014,6 +2014,13 @@ test('blueprints go into the build queue of whoever adds them, and each copy onl
   assert.deepEqual((await placesOf())[1], ['Amarr Factory', `Unknown location ${STRUCTURE}`]);
   const next = (await director.get('/queue')).jobs[1];
   await send(director, 'PUT', `/queue/${next.id}`, { reactLocation: 'Amarr' });
+  // It is invented where it is built unless Settings has a place for that. Both that and where ore is reprocessed can be changed, or emptied.
+  const others = async () => (({ inventLocation, inventAt, refineLocation }) => [inventLocation, inventAt, refineLocation])((await director.get('/queue')).jobs[1]);
+  assert.deepEqual(await others(), ['Amarr Factory', null, null]);
+  assert.equal((await send(director, 'PUT', `/queue/${next.id}`, { inventLocation: 'Jita 4-4', refineLocation: 'Tama Refinery' }))[0], 200);
+  assert.deepEqual(await others(), ['Jita 4-4', job.builtAt, 'Tama Refinery']);
+  await send(director, 'PUT', `/queue/${next.id}`, { inventLocation: '' });
+  assert.equal((await others())[0], null);
   await send(director, 'PUT', '/settings', withSetup(settings, { buildPlace: '', reactPlace: '' }));
   assert.deepEqual((await placesOf())[1], ['Amarr Factory', 'Amarr']);
   await send(director, 'DELETE', `/queue/${next.id}`);
@@ -2377,7 +2384,7 @@ test('each queued job counts with its own industry setup, and moves to the stati
   await send('POST', '/queue', { blueprintId: 11372 });
   const jobs = async (queue = 'queue') => (await pilot.get(`/${queue}`)).jobs;
   let [one, two] = await jobs();
-  assert.deepEqual([one.setup, two.setup, two.location, two.reactLocation, two.orePlace], [1, 2, 'Tama - Factory', 'Tama - Refinery', 'Tama - Refinery']);
+  assert.deepEqual([one.setup, two.setup, two.location, two.reactLocation, two.refineLocation], [1, 2, 'Tama - Factory', 'Tama - Refinery', 'Tama - Refinery']);
   assert.ok(two.build.fee > one.build.fee); // 5% tax
   assert.ok(two.build.materials.reduce((sum, m) => sum + m.quantity, 0) < one.build.materials.reduce((sum, m) => sum + m.quantity, 0)); // the rig
 

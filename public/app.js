@@ -1679,7 +1679,7 @@ const elsewhereCell = ({ name, needed, held, elsewhere }, places) => h('td', {},
 
 /** at: the place that was checked, if it wasn't everywhere. reactAt: where the reactions are run, if that is another one. own: whether the job uses what they have */
 const buyTable = (items, at, reactAt, own, places) => h('div', { class: 'scroll' }, h('table', {}, headRow('Material', 'Needed', ...(!own ? [] : at ? ['There', 'Elsewhere'] : ['You have']), 'To buy', 'Volume to buy', 'Each', 'Total'),
-  h('tbody', {}, items.map((b) => h('tr', {}, h('td', {}, itemCell(b, [b.forInvention && 'For inventing', b.toReact > 0 && `${b.toReact < b.buy ? `${whole.format(b.toReact)} of what to buy` : 'What to buy'} goes to ${reactAt}`, supplyNote(b, b.buy || b.needed)].filter(Boolean).join(' · '))), h('td', {}, whole.format(b.needed)),
+  h('tbody', {}, items.map((b) => h('tr', {}, h('td', {}, itemCell(b, [b.forInvention && `For inventing${b.inventPlace && b.inventPlace !== at ? ` at ${b.inventPlace}` : ''}`, b.toReact > 0 && `${b.toReact < b.buy ? `${whole.format(b.toReact)} of what to buy` : 'What to buy'} goes to ${reactAt}`, supplyNote(b, b.buy || b.needed)].filter(Boolean).join(' · '))), h('td', {}, whole.format(b.needed)),
     own && h('td', { class: !b.buy && 'good' }, whole.format(b.held)), own && at && elsewhereCell(b, places), h('td', {}, b.buy ? h('strong', {}, whole.format(b.buy)) : h('span', { class: 'good' }, 'Have it all')), volumeCell(b),
     h('td', {}, isk(b.each)), h('td', {}, isk(b.total)))))));
 
@@ -1728,7 +1728,14 @@ function feesFor(job) {
   const reactions = job.build.kind === 'reaction';
   const why = job.noReactions ? ` That is the reaction system from your settings, because reactions can’t be run in ${manufacturing.system}.`
     : job.systemKnown ? '' : job.location ? ` That is from your settings, because the app can’t tell which system “${job.location}” is in. Start the name with the system.` : ' That is from your settings, until you fill in where to build.';
-  return `Job fees are for ${index(reactions ? reaction : manufacturing)}.${why}${!reactions && job.makes.some((m) => m.kind === 'reaction') ? ` Its reactions are for ${index(reaction)}${job.reactSystemKnown ? '' : ', from your settings'}.` : ''}`;
+  return `Job fees are for ${index(reactions ? reaction : manufacturing)}.${why}`;
+}
+/** The cost indexes of what else a job can take, at the places it is done */
+function otherFees(job) {
+  const { reaction, invention, copying, materialResearch, timeResearch } = job.facilities, percentOf = (f) => `${(f.index * 100).toFixed(2)}%`;
+  const unsure = (known, location) => known ? '' : location ? ` (from your settings, because the app can’t tell which system “${location}” is in)` : ' (from your settings)';
+  return job.build.kind === 'reaction' ? null : [`Reactions in ${reaction.system}: cost index ${percentOf(reaction)}${unsure(job.reactSystemKnown, null)}.`, h('br'),
+    `Cost indexes in ${invention.system}: invention ${percentOf(invention)}, copying ${percentOf(copying)}, ME research ${percentOf(materialResearch)}, TE research ${percentOf(timeResearch)}${unsure(job.inventSystemKnown || (job.inventLocation === null && job.systemKnown), job.inventLocation)}.`];
 }
 
 const NOT_TOGETHER = 'Everything is there, but not in one hangar or container. A job in EVE takes all its materials from one, so move them together first.';
@@ -1836,13 +1843,13 @@ function queuePanel(job, change, places, place, setups) {
   const oreMix = job.withOre, usesOre = Boolean(oreMix?.ore?.ores.length);
   const toBuy = job.buying.filter((b) => b.buy > 0), list = usesOre ? oreMix.shopping : toBuy;
   step(toBuy.length ? 'Buy what you’re missing' : 'Gather the materials', ['buy'], tick('buy', 'Buy what you’re missing'),
-    h('div', { class: 'step-line' }, h('p', { class: !toBuy.length && 'good' }, toBuy.length ? [`${plural(list.length, usesOre ? 'ore or other material' : 'material', usesOre ? 'ores and other materials' : undefined)} for ${isk(list.reduce((sum, b) => sum + (b.total ?? 0), 0))} ISK, `, volumeToBuy(list), ' to ship.'] : at ? `Everything this takes is at ${at}${job.apart ? ` and ${job.reactLocation}` : ''}.` : 'You have everything this takes.'),
+    h('div', { class: 'step-line' }, h('p', { class: !toBuy.length && 'good' }, toBuy.length ? [`${plural(list.length, usesOre ? 'ore or other material' : 'material', usesOre ? 'ores and other materials' : undefined)} for ${isk(list.reduce((sum, b) => sum + (b.total ?? 0), 0))} ISK, `, volumeToBuy(list), ' to ship.'] : at ? `Everything this takes is at ${[...new Set([at, job.apart && job.reactLocation, job.blueprint?.source === 'invention' && job.inventLocation].filter(Boolean))].join(' and ')}.` : 'You have everything this takes.'),
       toBuy.length > 0 && copyButton('shopping list', multibuy(list), 'Copy for Multibuy')),
     usesOre && fold(`queue-with-ore/${job.id}`, h('span', {}, `What to buy with ore (${list.length})`), isk(list.reduce((sum, b) => sum + (b.total ?? 0), 0)), buyList(list)),
     oreMix && oreNote(oreMix.ore, true, `queue-ore/${job.id}`),
     fold(`queue-buy/${job.id}`, h('span', {}, `All materials${usesOre ? ' without ore' : ''} (${job.buying.length})`), `${isk(job.buying.reduce((sum, b) => sum + b.heldCost + (b.total ?? 0), 0))}${job.useStock ? ' with what you have' : ''}`, buyTable(job.buying, at, job.apart && job.reactLocation, job.useStock, places)));
   if (usesOre || job.oreSaved > 0) step('Reprocess the ore', ['reprocess'], tick('reprocess', 'Reprocess the ore'),
-    h('p', {}, `${job.orePlace ? `Reprocess it at ${job.orePlace}. ` : ''}Bring the minerals it gives to ${at ?? 'where you build'}${job.apart && job.makes.some((m) => m.kind === 'reaction') ? ` and ${job.reactLocation}` : ''}.`));
+    h('p', {}, `${job.refineLocation ? `Reprocess it at ${job.refineLocation}. ` : ''}Bring the minerals it gives to ${at ?? 'where you build'}${job.apart && job.makes.some((m) => m.kind === 'reaction') ? ` and ${job.reactLocation}` : ''}.`));
   const away = job.finished ? [] : toBuy.filter((b) => b.elsewhere.length);
   /** The step to move things between where the reactions are run and where it is built */
   const transport = (to) => {
@@ -1902,15 +1909,18 @@ function queuePanel(job, change, places, place, setups) {
         h('button', { type: 'button', 'aria-label': `Remove ${job.name} from the build queue`, onclick: () => change(job.id, null) }, 'Remove'))), job, !job.print && { typeId: job.blueprintId, name: 'its blueprint' }),
     h('div', { class: 'job-body', id: `job-${job.id}` }, h('div', { class: 'job-fields' }, setupField(setups, job, (what) => change(job.id, what)), placeField('Build at', at, `Where to build ${job.name}`, 'Anywhere', (location) => change(job.id, { location })),
       b.kind !== 'reaction' && (job.reactLocation !== null || job.parts.some((p) => p.kind === 'reaction')) && placeField('React at', job.reactLocation, `Where to run the reactions for ${job.name}`, 'Where it is built', (reactLocation) => change(job.id, { reactLocation })),
+      placeField('Refine at', job.refineLocation, `Where to reprocess ore for ${job.name}`, 'Not filled in', (refineLocation) => change(job.id, { refineLocation })),
+      b.kind !== 'reaction' && placeField('Invent at', job.inventLocation, `Where to copy, invent and research the blueprint of ${job.name}`, 'Where it is built', (inventLocation) => change(job.id, { inventLocation })),
       shippingField(job.costs.shipping, job.name, (shipping) => change(job.id, { shipping })),
       stockField(job.useStock, job.name, 'Uses what you have toward this build, so it isn’t on the list to buy. It still counts as a cost, at what it costs to buy or, if that is less, to make. Without it, everything is bought, and what you bought or made for this build is kept from the others.', (useStock) => change(job.id, { useStock })),
       h('label', { class: 'check', title: has('buy') || job.finished ? 'The materials for this job are ticked as bought. Untick that step to change this.' : 'Buys compressed ore to reprocess when that costs less than the minerals. The box at the top of the page sets this for every job.' },
         h('input', { type: 'checkbox', checked: job.useOre, disabled: has('buy') || job.finished, 'aria-label': `Use compressed ores for ${job.name}`, onchange: (e) => change(job.id, { useOre: e.target.checked }) }), 'Use Compressed Ores')),
-    h('p', { class: 'quiet small' }, feesFor(job)),
+    h('p', { class: 'quiet small' }, feesFor(job), b.kind !== 'reaction' && h('br'), otherFees(job)),
     lackingPrints(job),
     !job.placeKnown && !job.finished && h('p', { class: 'caution' }, `You have nothing at “${at}” right now, so everything is on the list to buy. If you do, check the name.`),
     !job.finished && job.reactLocation !== null && (!job.canReact ? h('p', { class: 'caution' }, `Reactions can’t be run at “${job.reactLocation}”, because it is in high security.`)
       : job.reactAt === null && h('p', { class: 'caution' }, `You have nothing at “${job.reactLocation}” right now. If you do, check the name.`)),
+    !job.finished && !has('blueprint') && job.blueprint?.source === 'invention' && job.inventLocation !== null && job.inventAt === null && h('p', { class: 'caution' }, `You have nothing at “${job.inventLocation}” right now, so what it takes to invent the blueprint is on the list to buy. If you do, check the name.`),
     job.printAt && !job.finished && h('p', { class: 'caution' }, `The blueprint is at ${places[job.printAt] ?? 'another place'}, so it has to be moved to ${at}.`),
     awayNote(away, places),
     job.gone && !job.finished && h('p', { class: 'caution' }, 'This blueprint is no longer among the ones you can see. A copy is gone once its job is delivered.'),

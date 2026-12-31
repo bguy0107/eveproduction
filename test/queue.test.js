@@ -22,7 +22,7 @@ const HERE = 60000001, THERE = 60000002;
 /** Puts units at HERE, or at the places given as { place: units } */
 const stocked = (stock) => { const s = createStock(); for (const [id, n] of stock) for (const [place, units] of typeof n === 'number' ? [[HERE, n]] : Object.entries(n)) s.add(id, Number(place), units); return s; };
 const plan = (queue, blueprints, { stock = new Map(), prices = market.prices, indices = market.indices, reactionSystemId = 30002813, buyReactions, optimal } = {}) => planQueue(data,
-  (systems) => createCalculator(data, { ...market, prices, indices }, readSettings({ buildComponents: false, reactionSystemId, ...systems }), new Map()), queue, { stock: stocked(stock), places: new Map([[HERE, 'Here Station'], [THERE, 'There Station']]), everything: blueprints, usable: blueprints, buyReactions, optimal });
+  ({ scienceAt, ...systems }) => createCalculator(data, { ...market, prices, indices }, { ...readSettings({ buildComponents: false, reactionSystemId, ...systems }), scienceAt }, new Map()), queue, { stock: stocked(stock), places: new Map([[HERE, 'Here Station'], [THERE, 'There Station']]), everything: blueprints, usable: blueprints, buyReactions, optimal });
 const names = (list) => list.map((x) => x.typeId);
 
 test('parts are made when that is cheaper and the blueprint is there', () => {
@@ -205,6 +205,22 @@ test('job fees are for the system a job is built in', () => {
   const queued = plan([job(formula, { location: 'Tama - Refinery' })], [formula], { indices, reactionSystemId: named('Jita') })[0];
   assert.deepEqual([queued.facilities.reaction.system, queued.noReactions], ['Tama', false]);
   assert.equal(plan([job(formula)], [formula], { indices, reactionSystemId: named('Jita') })[0].facilities.reaction.system, 'Jita');
+});
+
+test('a blueprint is copied and invented at a place of its own', () => {
+  const named = (name) => [...data.systems.values()].find((s) => s.name === name).id, rifter = print(RIFTER_BP);
+  const indices = new Map([['Jita', 0.1], ['Perimeter', 0.02], ['Tama', 0.03]].flatMap(([name, index]) => ['manufacturing', 'reaction', 'invention', 'copying', 'researching_material_efficiency', 'researching_time_efficiency'].map((a) => [`${named(name)}:${a}`, index])));
+  const at = (more, stock = new Map()) => plan([job(WOLF_BP, { location: 'Here Station', ...more })], [rifter], { indices, stock })[0];
+  const [near1, far] = [at({ invent_location: 'Perimeter - Lab' }), at({ invent_location: 'Jita - Lab' })];
+  assert.deepEqual([near1, far].map((p) => [p.facilities.invention.system, p.facilities.copying.index, p.facilities.materialResearch.index, p.facilities.timeResearch.index, p.inventSystemKnown]), [['Perimeter', 0.02, 0.02, 0.02, true], ['Jita', 0.1, 0.1, 0.1, true]]);
+  assert.ok(far.costs.copying > near1.costs.copying && far.costs.invention > near1.costs.invention);
+  near(far.costs.fees, near1.costs.fees); // the build itself stays where it is
+  // Without one, it is done where the job is built
+  assert.deepEqual([at({}).facilities.invention.system, at({ location: 'Jita - Factory' }).facilities.invention.system], ['Perimeter', 'Jita']);
+  // Datacores have to be there, and nothing else
+  const core = far.buying.find((b) => b.forInvention), stock = new Map([[core.typeId, { [HERE]: 1, [THERE]: 1000 }]]);
+  const held = (more) => at(more, stock).buying.find((b) => b.typeId === core.typeId && b.forInvention).held;
+  assert.deepEqual([held({}), held({ invent_location: 'There Station' }) > 1, held({ invent_location: 'Nowhere' })], [1, true, 0]);
 });
 
 test('a job lists the blueprints it needs that are not there', () => {

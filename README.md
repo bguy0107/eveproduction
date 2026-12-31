@@ -438,14 +438,19 @@ Everyone has a queue of their own. A blueprint you add is a job.
 - **Build at** is where a job is built. Type part of a station's or structure's name, or pick one from the list that appears. Only what is there counts as something you
   have, and the job says when its blueprint is somewhere else. What you have at other places is still on the list to buy, with how many under
   **Elsewhere**. Press the number for where. Leave the field empty to count everything you have.
-- **Both places start with those from Settings**, and can be changed for each job. Each [industry setup](#industry-setups) has a station or structure under Manufacturing and one under Reactions. While
-  one is empty, a job gets the only place you have something in the system from Settings. If there is none or more than one, it is built where its blueprint is, and **React at** stays empty.
+- **Invent at** is where the job's blueprint is copied and invented. Those fees count with the cost index there, and the datacores and decryptors for it have to be there. The structure and tax are those of the
+  job's industry setup. Left empty, it is where the job is built. A queued reaction doesn't have one.
+- **Refine at** is where compressed ore is reprocessed. The app takes the structure, rig, security and tax of the industry setup that has this place under Reprocessing, and when none does, those of the job's own setup.
+- **Cost indexes** of all these places are under the fields: for building, reactions, invention, copying, and ME and TE research. Research is only there to compare, because no job in the queue includes it.
+- **All four places start with those from Settings**, and can be changed for each job. Each [industry setup](#industry-setups) has a station or structure under Manufacturing, under Reactions, under Invention and copying, and under Reprocessing. While
+  one of the first two is empty, a job gets the only place you have something in the system from Settings. If there is none or more than one, it is built where its blueprint is, and **React at** stays empty.
+  Without one for inventing, it is where jobs are built, or the only place you have something in the system for it. **Refine at** stays empty without one.
   Changing Settings later leaves the places of jobs alone, except where none was ever filled in. A field you emptied yourself stays empty.
 - **React at** is where the reactions for the parts are run. Leave it empty when that is where the job is built, which can't be in high
   security. What reactions take then has to be there, and the list of materials says what to bring there. A **Transport** step after the reactions lists what to
   move to **Build at**, with amounts, m³ and how much is ready. If you build something reactions take, such as fuel blocks, another one before them brings that over.
   Everything in the reaction station is done in one go, so all reactions come before the components.
-- **Job fees** are for the system of that place, with its cost index: for the build, its components, and copying or inventing the blueprint. The app reads the
+- **Job fees** are for the system of that place, with its cost index: for the build and its components. The app reads the
   system from the start of the place's name. Reactions that make parts use the system of **React at**, or else of the place it is built, or the reaction system from Settings when they can't be run there. A reaction you queued yourself uses its own place,
   unless that is in high security, where reactions can't be run. Without a place, or when the name doesn't start with a system, the systems from Settings count.
   The structure, rigs and facility tax are always those of the job's industry setup, with the rigs as strong as they are at that place's security.
@@ -470,7 +475,7 @@ reactions and for reprocessing. Settings can have up to 20 of them, each with it
   means there is more to buy, the step to buy materials is no longer ticked.
 - **Changing the default** leaves queued jobs with the setup they have. Jobs of a setup you remove go to the default, and keep their stations.
 - **Invention and copying** use the system, structure and tax of manufacturing until you pick another structure for them.
-- **Compressed ore** is reprocessed where each job's setup says. The shopping list for the whole queue adds up what that takes.
+- **Compressed ore** is reprocessed where each job says, at **Refine at**, which starts with the place in its setup. The shopping list for the whole queue adds up what that takes.
 - **Not part of a setup:** the hubs to sell at and buy materials from, and research jobs, which the app doesn't plan. The Build Ledger counts all finished builds with the default setup.
 
 ## Compressed ore

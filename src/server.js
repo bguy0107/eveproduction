@@ -26,7 +26,7 @@ import { ownedUnits, searchItems, SHORTEST_SEARCH } from './search.js';
 import { copyStock, inventionJobs, techTwoCopies } from './invention.js';
 import { addInvention, changeInvention, changeInventionSetup, copiesThere, inventedFrom, inventionPlacesToFill, planInventions, queuedInventions, readyToMove, removeInvention, unfinishedInventions, withCopies } from './invention-queue.js';
 import { bestRefiner, onTopOf, oreInstead, withOreAt } from './ore.js';
-import { addToQueue, changeJob, changeJobSetup, createStock, defaultPlaces, materialsOf, needMore, placeNamed, placesToFill, planQueue, QueueError, queuedJobs, removeJob, shoppingList, stepChecks, unfinishedJobs, useOreInAll } from './queue.js';
+import { addToQueue, changeJob, changeJobSetup, createStock, defaultPlaces, materialsOf, needMore, placeNamed, placesToFill, plain, planQueue, QueueError, queuedJobs, removeJob, shoppingList, stepChecks, unfinishedJobs, useOreInAll } from './queue.js';
 import { addWish, changeWish, clearWishes, removeWish, WishError, wishes, wishRows } from './wishlist.js';
 import { JOBS, jobRows, jobWaits } from './jobs.js';
 import { buildAsks, deliveredJobs, findStepJobs, inventionAsks } from './step-jobs.js';
@@ -698,7 +698,13 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     return [...builds, ...inventions].map((j) => asked.data.types.get(j.build.typeId).name);
   }
 
-  /** Gives what puts compressed ore on a shopping list: (the jobs that may use it, the list of all jobs) -> { shopping, ore }. Each job's ore is reprocessed where its industry setup says. */
+  /** The industry setup with the structure, rig and tax of the place a job's ore is reprocessed at: one that has this place, or else the job's own */
+  function refinedIn(settings, job) {
+    const own = setupOf(settings, job.setup), at = job.refineLocation;
+    return at === null ? own : [own, ...settings.setups].find((s) => s.orePlace && plain(s.orePlace) === plain(at)) ?? own;
+  }
+
+  /** Gives what puts compressed ore on a shopping list: (the jobs that may use it, the list of all jobs) -> { shopping, ore }. Each job's ore is reprocessed at its own place. */
   function oreFor(req, { data, prices: jita, settings }, { supply: forSale }, calculator) {
     const { supply } = calculator;
     const characters = accounts.userCharacters(req.user.id);
@@ -708,7 +714,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
       if (each === null || atJita) return [];
       return settings.materialPrice === 'sell' ? forSale.steps(typeId) ?? [] : [{ price: each, units: Infinity }];
     };
-    return (jobs, shopping) => withOreAt([...Map.groupBy(jobs, (j) => setupOf(settings, j.setup).id)].map(([setup, theirs]) => {
+    return (jobs, shopping) => withOreAt([...Map.groupBy(jobs, (j) => refinedIn(settings, j).id)].map(([setup, theirs]) => {
       const there = { ...settings, ...setupValues(settings, setup) }, refiner = bestRefiner(data, there, characters);
       return { forOre: shoppingList(theirs, calculator), instead: (list, others) => oreInstead(data, there, refiner, list, onTopOf(others, { steps, supply }), jita.adjusted) };
     }), shopping, supply);
@@ -762,7 +768,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
       const buildCost = job.total === null ? null : job.total / result.units;
       const { name, jita, estimate, usualPrice, profit, margin, dailyVolume } = saleFigures(data,
         { ...result, buildCost, ...calculator.profitAt(result.jita, buildCost) }, calculator, sales);
-      return { ...job, finishes: finishes(plan), setup: setup.id, orePlace: setup.orePlace || null, withOre: own, final: checks.get(job.build) ?? null, makes: withChecks(job.makes), moves: withChecks(job.moves), typeId: result.productId, name, units: result.units, buildCost, jita, estimate, usualPrice, profit, margin, dailyVolume };
+      return { ...job, finishes: finishes(plan), setup: setup.id, withOre: own, final: checks.get(job.build) ?? null, makes: withChecks(job.makes), moves: withChecks(job.moves), typeId: result.productId, name, units: result.units, buildCost, jita, estimate, usualPrice, profit, margin, dailyVolume };
     });
     const shopping = shoppingList(jobs, calculator);
     // Without any job that uses ore, this only tells what it would save.
@@ -802,7 +808,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     }
     if (what.step === 'buy' && what.isDone) what.oreSaved = oreSavedOn(req, id);
     const change = () => changeQueue(() => changeJob(db, req.user.id, id, places, what));
-    const matters = ['runs', 'part', 'location', 'reactLocation', 'useStock'].some((key) => what[key] !== undefined);
+    const matters = ['runs', 'part', 'location', 'reactLocation', 'inventLocation', 'useStock'].some((key) => what[key] !== undefined);
     res.json({ ok: true, unticked: matters ? untickBought(req, change) : (change(), []) });
   });
 

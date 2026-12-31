@@ -9,7 +9,7 @@ export const MAX_RUNS = 10_000;
 /** A change to the queue that can't be made, with a reason for the person who asked. */
 export class QueueError extends Error {}
 
-const parsed = ({ choices, done, ticked, ...job }) => ({ ...job, ticked: JSON.parse(ticked), location: job.location || null, react_location: job.react_location || null, choices: JSON.parse(choices), done: JSON.parse(done) });
+const parsed = ({ choices, done, ticked, ...job }) => ({ ...job, ticked: JSON.parse(ticked), location: job.location || null, react_location: job.react_location || null, invent_location: job.invent_location || null, refine_location: job.refine_location || null, choices: JSON.parse(choices), done: JSON.parse(done) });
 export const queuedJobs = (db, userId) => db.prepare('SELECT * FROM build_queue WHERE user_id = ? ORDER BY id').all(userId).map(parsed);
 
 /** Someone ticked the last step, so the job needs nothing any more. */
@@ -45,13 +45,13 @@ export function addToQueue(db, data, userId, blueprints, { itemId, blueprintId }
   // It goes along when the rest of the queue uses ore, so the box for the whole queue stays ticked.
   const others = queuedJobs(db, userId).filter((j) => !isFinished(j));
   // A new job leaves what is in the hangars alone until they tick the box. The column's own default is only for jobs from before there was one.
-  db.prepare('INSERT INTO build_queue (user_id, blueprint_id, item_id, me, te, copy_runs, runs, location, react_location, added_at, use_stock, use_ore, setup) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)')
-    .run(userId, id, print?.item_id ?? null, print?.me ?? null, print?.te ?? null, copyRuns, runs, (recipe.kind === 'reaction' ? defaults.react : defaults.build) ?? places.get(print?.location) ?? null, defaults.react, now, others.length && others.every((j) => j.use_ore) ? 1 : 0, settings.defaultSetup);
+  db.prepare('INSERT INTO build_queue (user_id, blueprint_id, item_id, me, te, copy_runs, runs, location, react_location, added_at, use_stock, use_ore, setup, invent_location, refine_location) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)')
+    .run(userId, id, print?.item_id ?? null, print?.me ?? null, print?.te ?? null, copyRuns, runs, (recipe.kind === 'reaction' ? defaults.react : defaults.build) ?? places.get(print?.location) ?? null, defaults.react, now, others.length && others.every((j) => j.use_ore) ? 1 : 0, settings.defaultSetup, recipe.kind === 'reaction' ? null : defaults.invent, defaults.refine);
   return { name: data.types.get(recipe.productId).name, runs };
 }
 
 const MAX_PLACE = 200;
-export const NOWHERE = -1, NOWHERE_TO_REACT = -2; // stand for places where someone has nothing
+export const NOWHERE = -1, NOWHERE_TO_REACT = -2, NOWHERE_TO_INVENT = -3; // stand for places where someone has nothing
 export const plain = (name) => name.trim().toLowerCase();
 
 /**
@@ -82,8 +82,8 @@ export function iskTyped(typed) {
   return amount;
 }
 
-/** shipping: what shipping for the whole job costs, as typed. location: the place to build at, as typed, or empty for anywhere. reactLocation: the same for its reactions, or empty for where it is built. useStock: whether it uses what is in the hangars. runs: how many to build. part and choice: whether to 'build' or 'buy' a part, or null for what is best. step and isDone: ticks a step. useOre: whether it buys compressed ore when that is cheaper than minerals. oreSaved: what that saves, for when its materials are ticked as bought. */
-export function changeJob(db, userId, id, places, { shipping, location, reactLocation, useStock, useOre, oreSaved = null, runs, part, choice, step, isDone }) {
+/** shipping: what shipping for the whole job costs, as typed. location: the place to build at, as typed, or empty for anywhere. reactLocation: the same for its reactions, or empty for where it is built. inventLocation: for inventing and copying its blueprint. refineLocation: where its ore is reprocessed. useStock: whether it uses what is in the hangars. runs: how many to build. part and choice: whether to 'build' or 'buy' a part, or null for what is best. step and isDone: ticks a step. useOre: whether it buys compressed ore when that is cheaper than minerals. oreSaved: what that saves, for when its materials are ticked as bought. */
+export function changeJob(db, userId, id, places, { shipping, location, reactLocation, inventLocation, refineLocation, useStock, useOre, oreSaved = null, runs, part, choice, step, isDone }) {
   const job = queuedJobs(db, userId).find((j) => j.id === id);
   if (!job) throw new QueueError('This job is no longer in the queue.');
   if (runs !== undefined) {
@@ -94,6 +94,8 @@ export function changeJob(db, userId, id, places, { shipping, location, reactLoc
   if (shipping !== undefined) job.shipping = iskTyped(shipping);
   if (location !== undefined) job.location = placeNamed(location, places);
   if (reactLocation !== undefined) job.react_location = placeNamed(reactLocation, places);
+  if (inventLocation !== undefined) job.invent_location = placeNamed(inventLocation, places);
+  if (refineLocation !== undefined) job.refine_location = placeNamed(refineLocation, places);
   if (useStock !== undefined) job.use_stock = useStock ? 1 : 0;
   if (useOre !== undefined) {
     if (hasBought(job)) throw new QueueError('The materials for this job are ticked as bought. Untick that step first.');
@@ -116,6 +118,8 @@ export function changeJob(db, userId, id, places, { shipping, location, reactLoc
   // Emptied by hand, so Settings doesn't fill it in again
   if (location !== undefined) db.prepare('UPDATE build_queue SET location = ? WHERE id = ?').run(job.location ?? '', id);
   if (reactLocation !== undefined) db.prepare('UPDATE build_queue SET react_location = ? WHERE id = ?').run(job.react_location ?? '', id);
+  if (inventLocation !== undefined) db.prepare('UPDATE build_queue SET invent_location = ? WHERE id = ?').run(job.invent_location ?? '', id);
+  if (refineLocation !== undefined) db.prepare('UPDATE build_queue SET refine_location = ? WHERE id = ?').run(job.refine_location ?? '', id);
   db.prepare('UPDATE build_queue SET shipping = ?, use_stock = ?, use_ore = ?, ore_saved = ?, runs = ?, choices = ?, done = ?, ticked = ? WHERE id = ?').run(job.shipping, job.use_stock, job.use_ore, job.ore_saved, job.runs, JSON.stringify(job.choices), JSON.stringify(job.done), JSON.stringify(job.ticked), id);
 }
 
@@ -130,8 +134,8 @@ export function changeJobSetup(db, data, userId, id, setup, defaults, printAt) {
   const job = queuedJobs(db, userId).find((j) => j.id === id);
   if (!job) throw new QueueError('This job is no longer in the queue.');
   const isReaction = data.recipes.get(job.blueprint_id)?.kind === 'reaction';
-  db.prepare('UPDATE build_queue SET setup = ?, location = ?, react_location = ? WHERE id = ?')
-    .run(setup, (isReaction ? defaults.react : defaults.build) ?? printAt(job.item_id) ?? null, defaults.react, id);
+  db.prepare('UPDATE build_queue SET setup = ?, location = ?, react_location = ?, invent_location = ?, refine_location = ? WHERE id = ?')
+    .run(setup, (isReaction ? defaults.react : defaults.build) ?? printAt(job.item_id) ?? null, defaults.react, isReaction ? null : defaults.invent, defaults.refine, id);
 }
 
 export const removeJob = (db, userId, id) => db.prepare('DELETE FROM build_queue WHERE user_id = ? AND id = ?').run(userId, id);
@@ -549,8 +553,8 @@ function planJob(data, calculator, job, stock, prints, { buyReactions, optimal }
       const extra = [...option.materials.map((m) => [m.typeID, m.quantity]), ...(decryptor ? [[decryptor.id, 1]] : []), ...(fromCopy ? [] : [[option.sourceId, 1]])];
       // Their cost is part of the average cost of a copy, so they don't count as materials.
       for (const [typeId, quantity] of extra) {
-        const needed = quantity * attempts, { held, elsewhere } = stock.take(typeId, needed, at), { each, ...supply } = calculator.supply(typeId, needed - held || needed);
-        buying.push({ typeId, name: name(typeId), needed, held, heldCost: priceFor(typeId, needed) - priceFor(typeId, needed - held), elsewhere, buy: needed - held, volume: volume(typeId, needed - held), ...supply, each, total: each === null ? null : each * (needed - held), toReact: 0, forInvention: true });
+        const needed = quantity * attempts, { held, elsewhere } = stock.take(typeId, needed, job.inventAt ?? at), { each, ...supply } = calculator.supply(typeId, needed - held || needed);
+        buying.push({ typeId, name: name(typeId), needed, held, heldCost: priceFor(typeId, needed) - priceFor(typeId, needed - held), elsewhere, buy: needed - held, volume: volume(typeId, needed - held), ...supply, each, total: each === null ? null : each * (needed - held), toReact: 0, forInvention: true, inventPlace: job.inventPlace ?? null });
       }
     }
     if (result.blueprint.unknown) missing.push('the blueprint copy');
@@ -640,17 +644,18 @@ export function defaultPlaces(data, settings, places) {
   const build = settings.buildPlace || onlyIn(settings.buildSystemId);
   return { build,
     // Without a place or system of their own, inventions go where things are built, and copying where they are invented.
-    invent: settings.inventPlace || (settings.scienceStructure === 'same' ? build : onlyIn(settings.scienceSystemId)), copy: settings.copyPlace || null,
+    invent: settings.inventPlace || (settings.scienceStructure === 'same' ? build : onlyIn(settings.scienceSystemId)), copy: settings.copyPlace || null, refine: settings.orePlace || null,
     react: settings.reactPlace || (data.systems.get(settings.reactionSystemId)?.security < HIGH_SECURITY ? onlyIn(settings.reactionSystemId) : null) };
 }
 
 /** Fills in the places from Settings for jobs that never got any. defaultsFor: gives those of a job's setup, from defaultPlaces(). Returns what does that, or null when there is nothing to fill in. */
 export function placesToFill(db, data, userId, defaultsFor) {
   const rows = db.prepare('SELECT * FROM build_queue WHERE user_id = ?').all(userId).filter((j) => !JSON.parse(j.done).includes('build')).map((j) => {
-    const isReaction = data.recipes.get(j.blueprint_id)?.kind === 'reaction', { build, react } = defaultsFor(j.setup);
-    return { id: j.id, location: j.location ?? (isReaction ? react : build), reactLocation: j.react_location ?? (isReaction ? null : react), was: j };
-  }).filter((j) => j.location !== j.was.location || j.reactLocation !== j.was.react_location);
-  return rows.length === 0 ? null : () => { for (const j of rows) db.prepare('UPDATE build_queue SET location = ?, react_location = ? WHERE id = ?').run(j.location, j.reactLocation, j.id); };
+    const isReaction = data.recipes.get(j.blueprint_id)?.kind === 'reaction', { build, react, invent, refine } = defaultsFor(j.setup);
+    return { id: j.id, location: j.location ?? (isReaction ? react : build), reactLocation: j.react_location ?? (isReaction ? null : react),
+      inventLocation: j.invent_location ?? (isReaction ? null : invent), refineLocation: j.refine_location ?? refine, was: j };
+  }).filter((j) => j.location !== j.was.location || j.reactLocation !== j.was.react_location || j.inventLocation !== j.was.invent_location || j.refineLocation !== j.was.refine_location);
+  return rows.length === 0 ? null : () => { for (const j of rows) db.prepare('UPDATE build_queue SET location = ?, react_location = ?, invent_location = ?, refine_location = ? WHERE id = ?').run(j.location, j.reactLocation, j.inventLocation, j.refineLocation, j.id); };
 }
 
 /** The steps of a planned job that aren't ticked yet, with the place each is done and where what comes out of it ends up. */
@@ -704,7 +709,7 @@ export function keepApart(job, stock, only = () => true) {
  * Job fees are those of the system a job is built in, and for the reactions that make its parts, of the system those are run in.
  * Without a place for reactions they are run where the job is built, or if they can't be, in the reaction system of the settings.
  * @param calculatorIn gives a calculator with these settings changed: buildSystemId and reactionSystemId. It has buildComponents
- *                   off, because the plan decides that itself, and includeInvention on
+ *                   off, because the plan decides that itself, and includeInvention on. scienceAt: the system to copy and invent in
  * @param stock      from createStock(), what they have or are making, which is used up here
  * @param places     Map(location -> name) of the places they have something
  * @param everything all blueprints they can see, to find the queued ones in
@@ -718,9 +723,9 @@ export function keepApart(job, stock, only = () => true) {
 export function planQueue(data, calculatorIn, queue, { stock, places, everything, usable, buyReactions = false, optimal = false, setupValues = () => ({}), reserve = () => {} }) {
   const named = new Map([...places].map(([id, name]) => [plain(name), id]));
   const systemOf = systemFinder(data), calculators = new Map();
-  const calculatorFor = (setup, system, reactSystem) => {
-    const key = `${setup}/${system?.id}/${reactSystem?.id}`;
-    if (!calculators.has(key)) calculators.set(key, calculatorIn({ ...setupValues(setup), ...(system && { buildSystemId: system.id }), ...(reactSystem && { reactionSystemId: reactSystem.id }) }));
+  const calculatorFor = (setup, system, reactSystem, inventSystem) => {
+    const key = `${setup}/${system?.id}/${reactSystem?.id}/${inventSystem?.id}`;
+    if (!calculators.has(key)) calculators.set(key, calculatorIn({ ...setupValues(setup), ...(system && { buildSystemId: system.id }), ...(reactSystem && { reactionSystemId: reactSystem.id }), ...(inventSystem && { scienceAt: inventSystem.id }) }));
     return calculators.get(key);
   };
   const items = new Map(everything.map((b) => [b.item_id, b]));
@@ -742,7 +747,10 @@ export function planQueue(data, calculatorIn, queue, { stock, places, everything
     const system = j.location === null ? undefined : systemOf(j.location);
     const reactsAt = reactLocation ?? j.location, reactSystem = reactsAt === null ? undefined : systemOf(reactsAt);
     const canReact = !(reactSystem?.security >= HIGH_SECURITY);
-    const calculator = calculatorFor(j.setup, system, canReact ? reactSystem : undefined);
+    // Its blueprint is copied and invented there. Without a place for that, it is done where the job is built.
+    const inventLocation = isReaction ? null : j.invent_location ?? null, inventSystem = inventLocation === null ? undefined : systemOf(inventLocation);
+    if (inventLocation !== null) Object.assign(job, { inventAt: placeId(inventLocation, NOWHERE_TO_INVENT), inventPlace: inventLocation });
+    const calculator = calculatorFor(j.setup, system, canReact ? reactSystem : undefined, inventSystem);
     const known = (id) => id > 0 ? id : null;
     // Without a place for them, reactions are run where the job is built, if they can be.
     const reactsKnown = reactsAt !== null && (canReact || reactLocation !== null);
@@ -752,6 +760,7 @@ export function planQueue(data, calculatorIn, queue, { stock, places, everything
     const planned = { id: j.id, setup: j.setup ?? null, useStock: Boolean(j.use_stock), useOre: Boolean(j.use_ore), oreSaved: j.ore_saved ?? 0, printThere: Boolean(live) && (job.at === undefined || live.location === job.at), printPlace: live?.location ?? null, blueprintId: j.blueprint_id, finished, done: j.done, ticked: j.ticked ?? {}, copyRuns: j.copy_runs, mostRuns: j.copy_runs ?? MAX_RUNS, print, location: j.location, builtAt: known(job.at),
       // Where the reactions for its parts are run. reactsAt is null while that isn't known.
       reactLocation, reactsAt: reactsKnown ? reactsAt : null, reactAt: reactsAt === null ? null : known(placeId(reactsAt, NOWHERE)), canReact, reactSystemKnown: Boolean(reactSystem) && canReact, apart, placeKnown: job.at !== NOWHERE,
+      inventLocation, inventAt: known(job.inventAt ?? job.at), inventSystemKnown: Boolean(inventSystem), refineLocation: j.refine_location ?? null,
       facilities: calculator.facilities, systemKnown: Boolean(system), noReactions: isReaction && Boolean(system) && !canReact,
       printAt: live && job.at !== undefined && live.location !== job.at ? live.location : null, gone: j.item_id !== null && !live, ...plan };
     if (!planned.useStock && !bare) keepApart(planned, stock);

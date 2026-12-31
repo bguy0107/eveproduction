@@ -162,7 +162,8 @@ export function createCalculator(data, market, settings, owned = new Map(), sale
   const reactionSystem = data.systems.get(settings.reactionSystemId);
   const structure = STRUCTURES[settings.structure];
   const apart = settings.scienceStructure !== 'same';
-  const scienceSystem = apart ? data.systems.get(settings.scienceSystemId) : buildSystem;
+  // scienceAt: the system of the place a queued job is invented at
+  const scienceSystem = data.systems.get(settings.scienceAt) ?? (apart ? data.systems.get(settings.scienceSystemId) : buildSystem);
 
   const facilities = {
     manufacturing: {
@@ -501,6 +502,8 @@ export function createCalculator(data, market, settings, owned = new Map(), sale
       reaction: { system: reactionSystem?.name ?? 'Unknown', index: index(facilities.reaction, 'reaction') },
       invention: { system: scienceSystem?.name ?? 'Unknown', index: index(facilities.science, 'invention') },
       copying: { system: scienceSystem?.name ?? 'Unknown', index: index(facilities.science, 'copying') },
+      materialResearch: { system: scienceSystem?.name ?? 'Unknown', index: index(facilities.science, 'researching_material_efficiency') },
+      timeResearch: { system: scienceSystem?.name ?? 'Unknown', index: index(facilities.science, 'researching_time_efficiency') },
     },
   };
 }

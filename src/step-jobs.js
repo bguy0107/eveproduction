@@ -19,7 +19,7 @@ export function buildAsks(data, job) {
   const asks = [], ask = (step, what) => job.done.includes(step) && asks.push({ step, tickedAt: job.ticked[step] ?? null, seconds: null, runs: null, ...what });
   // null for anywhere, and undefined for a place where they have nothing, so no jobs either
   const buildsAt = job.location === null ? null : job.builtAt ?? undefined, reactsAt = job.reactsAt === null ? null : job.reactAt ?? undefined;
-  if (job.blueprint?.source === 'invention') ask('blueprint', { activity: 'invention', typeId: job.blueprintId, name: job.blueprint.name, place: null });
+  if (job.blueprint?.source === 'invention') ask('blueprint', { activity: 'invention', typeId: job.blueprintId, name: job.blueprint.name, place: job.inventLocation === null ? null : job.inventAt ?? undefined });
   for (const step of job.done.filter((s) => s.startsWith('make/'))) {
     const typeId = Number(step.slice(5)), line = job.makes.find((m) => m.step === step), activity = data.recipeByProduct.get(typeId)?.kind;
     // What is being made already counts as something they have, for a job that uses that. Then the plan has less left to make, or nothing.
