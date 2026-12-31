@@ -689,23 +689,28 @@ document.body.append(salesPopup);
 window.addEventListener('hashchange', () => salesPopup.hidePopover());
 
 /**
- * Shows how many of an item are sold a day, and how big the best buy orders are, in the middle of the window. It stays until
- * it is closed, because people switch to the game meanwhile. station: where to look at the buy orders. Returns a way to add how opening the market went.
+ * Shows how many of an item are sold a day, its lowest sell price right now and how big the best buy orders are, in the middle of the window. It stays until
+ * it is closed, because people switch to the game meanwhile. station: where to look at the orders. listed: the lowest sell price on the page, which can be older. Returns a way to add how opening the market went.
  */
-function showSales(typeId, name, sold, span, station) {
+function showSales(typeId, name, sold, span, station, listed) {
+  const listedAt = station.pricesAt;
   const outcome = h('p', { class: 'small quiet', role: 'status' }, 'Asking EVE to open the market window…');
-  const orders = h('div', { role: 'status' }, h('p', { class: 'quiet' }, 'Reading the top buy orders…'));
+  const orders = h('div', { role: 'status' }, h('p', { class: 'quiet' }, 'Reading the orders in the market…'));
   fill(salesPopup, h('h2', { id: 'popup-title' }, name), h('p', { class: 'figure' }, sold, h('small', {}, ' sold per day')), h('p', { class: 'quiet' }, span), orders, outcome,
     h('button', { type: 'button', autofocus: true, onclick: () => salesPopup.hidePopover() }, 'Close'));
   salesPopup.showPopover();
-  api(`/items/${typeId}/top-buy-orders?station=${station.id}`).then(({ average, orders: top }) => {
-    if (!top.length) return fill(orders, h('p', { class: 'quiet' }, `No buy orders in ${station.short} right now.`));
+  api(`/items/${typeId}/top-buy-orders?station=${station.id}`).then(({ average, orders: top, lowestSell }) => {
+    const selling = !lowestSell ? h('p', { class: 'quiet' }, `Nobody sells this in ${station.short} right now.`) : [
+      h('p', { class: 'figure' }, isk(lowestSell.price), h('small', {}, ' lowest sell price')),
+      h('p', { class: 'quiet' }, `${whole.format(lowestSell.units)} for sale at that price in ${station.short}, just read from EVE`,
+        lowestSell.price !== listed && h('small', {}, `The list shows ${isk(listed)}, from ${eveClock(listedAt)} EVE time`))];
+    if (!top.length) return fill(orders, selling, h('p', { class: 'quiet' }, `No buy orders in ${station.short} right now.`));
     const largest = top.filter((o) => !o.counted).length;
-    fill(orders, h('p', { class: 'figure' }, perDay(average), h('small', {}, ' units per buy order')),
+    fill(orders, selling, h('p', { class: 'figure' }, perDay(average), h('small', {}, ' units per buy order')),
       h('p', { class: 'quiet' }, top.length === 1 ? `The only buy order in ${station.short}` : [`Average of the top ${top.length} buy orders in ${station.short}`,
         largest > 0 && `, without the ${largest === 1 ? 'largest' : `${largest} largest`}`,
         h('small', {}, 'Best price first: ', top.map((o, i) => [i > 0 && ' · ', o.counted ? whole.format(o.units) : h('s', {}, whole.format(o.units))]))]));
-  }).catch((err) => { if (me) fill(orders, h('p', { class: 'quiet' }, `Couldn’t read the buy orders. ${err.message}`)); });
+  }).catch((err) => { if (me) fill(orders, h('p', { class: 'quiet' }, `Couldn’t read the orders. ${err.message}`)); });
   return (...content) => fill(outcome, content);
 }
 
@@ -1269,7 +1274,7 @@ async function showMargins() {
     { key: 'name', label: 'Item', value: (r) => r.name, cell: (r) => itemCell(r, r.group) },
     { key: 'game', label: 'In game', text: true, cell: (r) => h('div', { class: 'with-sign' }, h('span', { class: 'sign-place' }, r.build && buildSign(r)),
       marketButton(r.typeId, r.name, 'Open', { class: 'small', 'aria-label': `Open ${r.name} in the in-game market`,
-        onclick: (e) => openMarket(e.currentTarget, r.typeId, r.name, showSales(r.typeId, r.name, perDay(r.dailyVolume), salesSpan, station)) })) },
+        onclick: (e) => openMarket(e.currentTarget, r.typeId, r.name, showSales(r.typeId, r.name, perDay(r.dailyVolume), salesSpan, station, r.sell)) })) },
     { key: 'price', label: 'Unit price', help: `What you pay for one: the highest buy order in ${station.short}, before the broker fee. Point at a price to see what it sells for.`, value: (r) => r.buy,
       cell: (r) => h('span', { title: `Lowest sell order: ${isk(r.sell)}` }, isk(r.buy)) },
     { key: 'sales', label: 'Sold per day', help: salesSpan, value: (r) => r.dailyVolume,
@@ -1337,11 +1342,11 @@ async function showSignals() {
   const columns = [
     { key: 'name', label: 'Item', value: (r) => r.name, cell: (r) => itemCell(r, r.group) },
     { key: 'game', label: 'In game', text: true, cell: (r) => marketButton(r.typeId, r.name, 'Open', { class: 'small', 'aria-label': `Open ${r.name} in the in-game market`,
-      onclick: (e) => openMarket(e.currentTarget, r.typeId, r.name, showSales(r.typeId, r.name, perDay(r.dailyVolume), salesSpan, station)) }) },
+      onclick: (e) => openMarket(e.currentTarget, r.typeId, r.name, showSales(r.typeId, r.name, perDay(r.dailyVolume), salesSpan, station, r.sell)) }) },
     { key: 'status', label: 'Status', text: true, value: (r) => SIGNALS[r.status], cell: (r) => h('span', { class: `signal ${r.status}` }, SIGNALS[r.status]) },
     { key: 'off', label: 'Distance', rising: true, help: 'How far the Jita price is from the yearly low or high in the Status column', value: (r) => Math.abs(r.offPct),
       cell: (r) => Math.abs(r.offPct) < 0.05 ? `At its ${r.status}` : `${Math.abs(r.offPct).toFixed(1)}% ${r.offPct > 0 ? 'above' : 'below'}` },
-    { key: 'sell', label: 'Jita price now', help: 'The lowest sell order in Jita 4-4', value: (r) => r.sell, cell: (r) => isk(r.sell) },
+    { key: 'sell', label: ['Jita price', station.pricesAt && h('small', {}, `at ${eveClock(station.pricesAt)}`)], help: `The lowest sell order in Jita 4-4 when the app last read it, ${time(station.pricesAt)}. Press Open for the price right now.`, value: (r) => r.sell, cell: (r) => isk(r.sell) },
     { key: 'price', label: 'Sold for', help: `What it sold for lately across ${station.region}: the middle one of the last three daily averages`, value: (r) => r.price, cell: (r) => isk(r.price) },
     { key: 'low', label: 'Yearly low', help: 'The least it sold for in the past year, as the middle one of three daily averages in a row, so one stray cheap sale isn’t a low', value: (r) => r.low, cell: (r) => isk(r.low) },
     { key: 'high', label: 'Yearly high', help: 'The most it sold for in the past year, counted the same way. Days with odd prices, far from what it usually sold for around then, aren’t counted', value: (r) => r.high, cell: (r) => isk(r.high) },

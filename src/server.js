@@ -1031,7 +1031,7 @@ export function createServer({ db, config, gaps = null, esi, sso, accounts, sync
     try {
       res.json(await topBuyOrders(esi, typeId, station));
     } catch (err) {
-      console.error(`Buy orders failed for type ${typeId}: ${err.message}`);
+      console.error(`Orders failed for type ${typeId}: ${err.message}`);
       throw new HttpError(503, 'EVE’s market isn’t available right now. Try again in a few minutes.');
     }
   });

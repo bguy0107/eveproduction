@@ -98,6 +98,7 @@ table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nu
 th, td { padding: .5rem .8rem; text-align: right; white-space: nowrap; }
 th:first-child, td:first-child, .text { text-align: left; }
 td small { display: block; color: var(--quiet); }
+th small { display: block; font-weight: 400; }
 .place, .place small { max-width: 11rem; overflow: hidden; text-overflow: ellipsis; }
 .more-places { cursor: help; }
 td .lacking { color: var(--warn); }

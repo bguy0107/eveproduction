@@ -361,7 +361,7 @@ test('the Margin Finder shows another trade hub with its own prices, sales and b
   const asked = [];
   const { db, browser } = await startApp(t, {}, (path, init) => {
     const { pathname, search } = new URL(path);
-    if (/orders$/.test(pathname) && search.includes('order_type=buy')) {
+    if (pathname.endsWith(`/${DOMAIN}/orders`) && search.includes('type_id=587')) {
       asked.push(pathname);
       return new Response(JSON.stringify([[1, AMARR, 7], [2, STATION, 90]].map(([order_id, location_id, volume_remain]) => ({ order_id, location_id, volume_remain, price: 5, is_buy_order: true, min_volume: 1 }))));
     }
@@ -663,7 +663,7 @@ test('the size of the ten highest buy orders in Jita 4-4 leaves out the largest'
   let down = false, listed;
   const order = (order_id, price, volume_remain, more = {}) => ({ order_id, price, volume_remain, location_id: STATION, is_buy_order: true, min_volume: 1, ...more });
   const { browser } = await startApp(t, {}, (path, init) => {
-    if (!path.includes('order_type=buy')) return fakeEve(path, init);
+    if (!path.includes('type_id=587')) return fakeEve(path, init);
     return down ? new Response('{}', { status: 403 }) : new Response(JSON.stringify([...listed,
       order(50, 99, 1, { min_volume: 100 }), order(51, 99, 1, { location_id: STATION + 1 })]));
   });
@@ -682,6 +682,10 @@ test('the size of the ten highest buy orders in Jita 4-4 leaves out the largest'
   assert.deepEqual(await read([1, 60, 2, 50, 3, 40]), [2, [1, -60, 2, -50, 3, -40]]);
   assert.deepEqual(await read([10, 90]), [50, [10, 90]]);
   assert.deepEqual(await read([]), [null, []]);
+  // The lowest sell price at that station, with everything for sale at it
+  assert.equal((await pilot.get('/items/587/top-buy-orders')).lowestSell, null);
+  listed = [[60003760, 12, 5], [60003760, 11, 2], [60003760, 11, 3], [60008494, 9, 1]].map(([location_id, price, n], i) => ({ ...order(i + 1, price, n), is_buy_order: false, location_id }));
+  assert.deepEqual(await pilot.get('/items/587/top-buy-orders'), { average: null, orders: [], lowestSell: { price: 11, units: 5 } });
   assert.equal((await pilot.send('/api/items/11372/top-buy-orders')).status, 404); // not on the market
   down = true;
   assert.equal((await pilot.send('/api/items/587/top-buy-orders')).status, 503);

@@ -382,7 +382,7 @@ The margin is what is left when you buy with a buy order at the highest buy pric
   last of those orders is filled, cancelled or expired. EVE updates the list of your orders every 20 minutes, so both can take that long.
 - **The yellow caution sign** next to Open means that building the item costs less than its highest buy order at the station, with materials at Jita prices. Point at it for the numbers. It uses the
   [build cost](#how-costs-are-worked-out) with your settings, so the price of a blueprint original you don't own isn't included. Items that need a copy nobody sells never show it.
-- **Open** opens the item's market window in the game. Until you close it, the middle of the page shows how many are sold per day, and the average number of units
+- **Open** opens the item's market window in the game. Until you close it, the middle of the page shows how many are sold per day, the lowest sell price at the station, and the average number of units
   left in the ten highest buy orders at the station, without the three largest, read from EVE at that moment. With fewer than six orders, it leaves out only the largest, and with one or two, none. Orders that only take a larger minimum amount are left out.
 - **Blueprints** aren't listed, because the app keeps no sales history for them.
 - **Sales outside The Forge** go back 90 days and are 2 to 3 days older, because they only come from EVE Ref. The first load is 90 small files and took about 3 minutes in a test.
@@ -393,7 +393,9 @@ The margin is what is left when you buy with a buy order at the highest buy pric
 Lists every item on the market whose price in Jita is within 10% of its lowest or highest of the past year right now, with the status **Yearly Low** or **Yearly High**. The count in the menu covers
 both, whatever you filter on the page.
 
-- **Jita price now** is the lowest sell order in Jita 4-4, read with the other Jita prices.
+- **Jita price** is the lowest sell order in Jita 4-4, read with the other Jita prices. The time below it, in EVE time, says when. With a refresh every 30 minutes and lists from EVE that can be
+  5 minutes old, it can be about 35 minutes behind the game, and a cheap order that sold since still counts.
+- **Open** opens the item's market window in the game and reads its lowest sell price from EVE at that moment. When that differs from the list, it shows both.
 - **Yearly low** and **yearly high** are the least and most an item sold for across The Forge over the past 365 days, each the middle one of three daily averages in a row, so one item sold to a 0.01 ISK
   buy order is not a low. Days with odd prices are left out first: more than twice or less than half of what the item usually sold for around then, which is the middle price of the nine days with sales that start or
   end with that day. A drop or rise that lasts more than half of those nine days is real and counts. A newer one counts too, once the last three days with sales are all like that and today's Jita price is close to them. EVE has no older sales for Jita 4-4 alone. **Sold for** is the same for the last three days with sales.
