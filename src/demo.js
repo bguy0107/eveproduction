@@ -116,6 +116,25 @@ function seedHubs(db) {
   });
 }
 
+/** Past prices at a trade hub's own station, and estimated sales there: most of what its region sold */
+function seedStation(db, { id, regionId }, n) {
+  const today = Math.floor(Date.now() / 86_400_000);
+  const addPrice = db.prepare('INSERT OR REPLACE INTO station_days VALUES (?, ?, ?, ?, ?)');
+  const addSales = db.prepare(`INSERT OR REPLACE INTO station_sales SELECT ?, type_id, day, volume * 0.6, volume * 0.9, volume * 0.15, volume * 0.25
+    FROM ${n ? `hub_sales WHERE region_id = ${regionId} AND` : 'history_days WHERE'} type_id = ? AND day = ?`);
+  transaction(db, () => {
+    for (let day = today - 90; day < today; day++) {
+      db.prepare('INSERT OR REPLACE INTO station_files VALUES (?, ?)').run(id, day);
+      if (day >= today - 20) db.prepare('INSERT OR REPLACE INTO station_sales_days (station_id, day, minutes) VALUES (?, ?, 1440)').run(id, day);
+      SAMPLE.prices.forEach(([type, sell, buy], i) => {
+        const wave = 0.97 + 0.06 * Math.sin(day / 9 + i);
+        addPrice.run(id, type, day, sell * wave * (1 + 0.03 * n), buy * wave * (1 - 0.03 * n));
+        if (day >= today - 20) addSales.run(id, type, day);
+      });
+    }
+  });
+}
+
 export function seedSampleMarket(db) {
   storeStaticData(db, SAMPLE);
   savePrices(db, new Map(SAMPLE.prices.map(([id, sell, buy]) =>
@@ -135,22 +154,8 @@ export function seedSampleMarket(db) {
     });
     saveHistory(db, id, days, now, Number.MAX_SAFE_INTEGER);
   });
-  const today = Math.floor(now / 86_400_000);
-  const addPrice = db.prepare('INSERT OR REPLACE INTO jita_days VALUES (?, ?, ?, ?)');
-  const addSales = db.prepare(`INSERT OR REPLACE INTO jita_sales SELECT type_id, day, volume * 0.6, volume * 0.9
-    FROM history_days WHERE type_id = ? AND day = ?`);
-  transaction(db, () => {
-    for (let day = today - 90; day < today; day++) {
-      db.prepare('INSERT OR REPLACE INTO jita_files VALUES (?)').run(day);
-      if (day >= today - 20) db.prepare('INSERT OR REPLACE INTO jita_sales_days (day, minutes) VALUES (?, 1440)').run(day);
-      SAMPLE.prices.forEach(([id, sell, buy], n) => {
-        const wave = 0.97 + 0.06 * Math.sin(day / 9 + n);
-        addPrice.run(id, day, sell * wave, buy * wave);
-        if (day >= today - 20) addSales.run(id, day);
-      });
-    }
-  });
   seedHubs(db);
+  STATIONS.forEach((station, n) => seedStation(db, station, n));
   setMeta(db, 'sample_market', 1);
 }
 

@@ -2,36 +2,45 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { openDb } from '../src/db.js';
 import { toDay } from '../src/history.js';
-import { createGapFiller, createReplay, daysToFill, orderIntegrity, saveReplay } from '../src/jita-gaps.js';
-import { jitaItem } from '../src/jita-history.js';
-import { saveSales } from '../src/jita-sales.js';
+import { createGapFiller, createReplay, daysToFill, orderIntegrity, saveReplay } from '../src/sales-gaps.js';
+import { stationItem } from '../src/station-history.js';
+import { JITA, STATIONS } from '../src/stations.js';
+import { saveSales } from '../src/station-sales.js';
 
 const HOUR = 3600_000;
 const DAY = toDay('2026-12-26');
 const at = (day, hours) => (day * 24 + hours) * HOUR;
-const order = (order_id, volume_remain, extra) => ({ order_id, volume_remain, volume_total: 100, type_id: 1, location_id: 60003760,
+const order = (order_id, volume_remain, extra) => ({ order_id, volume_remain, volume_total: 100, type_id: 1, location_id: 60003760, price: 10, is_buy_order: false, min_volume: 1,
   issued: '2026-12-01T00:00:00Z', duration: 90, ...extra });
 const others = Array.from({ length: 50 }, (_, i) => order(1000 + i, 5, { type_id: 2 }));
 
-/** Marks hours of a day as watched. */
-const watch = (db, day, from, to, sold = new Map(), last) => {
-  for (let hour = from; hour < to; hour++) saveSales(db, { from: at(day, hour), to: at(day, hour + 1), sold: hour === from ? sold : new Map() }, last);
+const everywhere = (orders) => STATIONS.flatMap(({ id }, n) => orders.map((o) => ({ ...o, order_id: o.order_id + n * 1e6, location_id: id })));
+/** Marks hours of a day as watched at every hub. */
+const watch = (db, day, from, to, sold = new Map(), last, stations = STATIONS) => {
+  for (const { id } of stations) for (let hour = from; hour < to; hour++) saveSales(db, id, { from: at(day, hour), to: at(day, hour + 1), sold: hour === from ? sold : new Map() }, last);
 };
-const lastRead = (time) => ({ at: time, orders: new Map([[1, { typeId: 1, left: 1, endsAt: 0, missing: false }]]) });
-const minutesOf = (db, day) => db.prepare('SELECT minutes, filled FROM jita_sales_days WHERE day = ?').get(day);
+const lastRead = (time) => ({ at: time, orders: new Map([[1, { typeId: 1, left: 1, endsAt: 0, price: 1, buy: false, bulk: false, missing: false, near: false }]]) });
+const minutesOf = (db, day) => db.prepare('SELECT minutes, filled FROM station_sales_days WHERE station_id = ? AND day = ?').get(JITA.id, day);
+/** A day worked out the same at every hub */
+const replayed = (day, sold = new Map(), minutes = 1440) => ({ day, hubs: STATIONS.map(({ id }) => ({ stationId: id, sold, minutes, prices: null })) });
 
 test('a day is worked out from the copies of the orders, without what sold the day before', async () => {
   const replay = createReplay(DAY);
   const units = [[-0.75, [order(1, 100), order(2, 7), order(3, 9)]], [-0.25, [order(1, 90), order(3, 9)]]]; // order 2 is first missed the day before
   for (let n = 0; n < 48; n++) units.push([0.25 + n / 2, n < 10 ? [order(1, 80), order(3, 9)] : [order(1, 80)]]);
-  for (const [hours, orders] of units) await replay.add(at(DAY, hours), [...orders, ...others]);
-  const { sold, minutes } = replay.result();
-  assert.equal(minutes, 24 * 60);
-  assert.deepEqual(sold.get(1), { low: 10, high: 10 + 7 + 9 });
-  assert.equal(sold.has(2), false);
+  for (const [hours, orders] of units) await replay.add(at(DAY, hours), [everywhere([...orders, ...others])]);
+  const { hubs } = replay.result();
+  assert.deepEqual(hubs.map((s) => s.stationId), STATIONS.map((s) => s.id));
+  for (const { sold, minutes, prices } of hubs) {
+    assert.equal(minutes, 24 * 60);
+    assert.deepEqual(sold.get(1), { low: 10, high: 10 + 7 + 9, buyLow: 0, buyHigh: 0 });
+    assert.equal(sold.has(2), false);
+    assert.deepEqual(prices.get(1), { sell: 10, buy: null });
+  }
+  await assert.rejects(replay.add(at(DAY, 24), [others]), /without some of the trade hubs/); // only Jita's
 });
 
-test('days with a gap are filled in, but not those before the app first ran unless asked', () => {
+test('days with a gap are filled in, but not those before the app first ran unless asked', async () => {
   const db = openDb(':memory:');
   const now = at(DAY + 1, 12);
   assert.deepEqual(daysToFill(db, null, now), []);
@@ -41,24 +50,29 @@ test('days with a gap are filled in, but not those before the app first ran unle
   watch(db, DAY, 0, 20); // the app was off on the day before
   assert.deepEqual(daysToFill(db, null, now), [DAY, DAY - 1, DAY - 3]);
   assert.deepEqual(daysToFill(db, null, at(DAY + 1, 0.2)), [DAY - 1, DAY - 3]); // the last copies aren't out yet
-  saveReplay(db, { day: DAY, sold: new Map(), minutes: 1000 });
+  await saveReplay(db, replayed(DAY, new Map(), 1000), 0);
   assert.deepEqual(daysToFill(db, null, now), [DAY - 1, DAY - 3]); // not again
   assert.equal(daysToFill(db, null, at(DAY + 500, 12)).length, 365);
   const year = daysToFill(db, 365, now); // goes on with what is left after a restart
   assert.deepEqual([year.length, year[0], year.at(-1)], [363, DAY - 1, DAY - 364]);
 });
 
-test('filling in replaces what was counted, unless that covers more', () => {
+test('filling in replaces what was counted, unless that covers more', async () => {
   const db = openDb(':memory:');
   watch(db, DAY, 0, 12, new Map([[1, { low: 5, high: 6 }], [2, { low: 1, high: 1 }]]));
   watch(db, DAY - 1, 0, 1, new Map([[1, { low: 3, high: 3 }]]));
-  saveReplay(db, { day: DAY, minutes: 1440, sold: new Map([[1, { low: 20, high: 30 }]]) });
-  const rows = (day) => db.prepare('SELECT type_id, low, high FROM jita_sales WHERE day = ? ORDER BY type_id').all(day).map((r) => [r.type_id, r.low, r.high]);
+  await saveReplay(db, replayed(DAY, new Map([[1, { low: 20, high: 30 }]])), 0);
+  const rows = (day) => db.prepare('SELECT type_id, low, high FROM station_sales WHERE station_id = ? AND day = ? ORDER BY type_id').all(JITA.id, day).map((r) => [r.type_id, r.low, r.high]);
   assert.deepEqual(rows(DAY), [[1, 20, 30]]);
   assert.deepEqual(rows(DAY - 1), [[1, 3, 3]]);
   assert.deepEqual({ ...minutesOf(db, DAY) }, { minutes: 1440, filled: 1 });
-  saveReplay(db, { day: DAY, minutes: 600, sold: new Map([[1, { low: 1, high: 1 }]]) });
+  await saveReplay(db, replayed(DAY, new Map([[1, { low: 1, high: 1 }]]), 600), 0);
   assert.deepEqual(rows(DAY), [[1, 20, 30]]);
+  // Days from before this counted by today's rules are always replaced
+  db.prepare('UPDATE station_sales_days SET outdated = 1').run();
+  await saveReplay(db, replayed(DAY, new Map([[1, { low: 1, high: 1 }]]), 1400), 0);
+  assert.deepEqual(rows(DAY), [[1, 1, 1]]);
+  assert.equal(minutesOf(db, DAY).minutes, 1400);
 });
 
 test('a copy that cannot be read is skipped, several in a row stop it, and unfinished days wait', async () => {
@@ -68,9 +82,9 @@ test('a copy that cannot be read is skipped, several in a row stop it, and unfin
   let hours = 24;
   const run = () => {
     let replay;
-    const reader = { close: async () => {}, saveReplay: async () => saveReplay(db, replay.result()),
+    const reader = { close: async () => {}, saveReplay: () => saveReplay(db, replay.result(), 0),
       listReplay: async (day) => { replay = createReplay(day); return Array.from({ length: hours * 2 + 2 }, (_, i) => ({ n: i, at: at(day, i / 2 - 0.75) })); },
-      readReplay: async ({ n, at: time }) => { if (broken.has(n)) throw new Error('down'); await replay.add(time, others); } };
+      readReplay: async ({ n, at: time }) => { if (broken.has(n)) throw new Error('down'); await replay.add(time, [everywhere(others)]); } };
     return createGapFiller({ db, wanted: null, now: () => at(DAY + 1, 1), log: () => {}, gapMs: 0, openReader: () => reader });
   };
   hours = 20;
@@ -96,7 +110,7 @@ test('each day takes its own turn, new gaps go first, and a day that fails does 
   const order = [];
   const opened = [];
   const reader = { day: null, listReplay: async (day) => { order.push(day); if (day === broken) throw new Error('down'); reader.day = day; return [{ at: at(day, 23.75) }]; },
-    readReplay: async () => {}, close: async () => opened.push('closed'), saveReplay: async () => saveReplay(db, { day: reader.day, sold: new Map(), minutes: 1440 }) };
+    readReplay: async () => {}, close: async () => opened.push('closed'), saveReplay: () => saveReplay(db, replayed(reader.day), 0) };
   const filler = createGapFiller({ db, wanted: null, now: () => time, log: () => {}, gapMs: 0, openReader: () => reader });
   await assert.rejects(filler.run(), /down/);
   let turns = 0;
@@ -109,7 +123,7 @@ test('each day takes its own turn, new gaps go first, and a day that fails does 
   assert.deepEqual(filler.pending(), []);
 });
 
-test('the integrity covers yesterday and today, and says what happens to each gap', () => {
+test('the integrity covers yesterday and today, and says what happens to each gap', async () => {
   const db = openDb(':memory:');
   const now = at(DAY + 1, 12);
   assert.equal(orderIntegrity(db, now), null);
@@ -128,13 +142,14 @@ test('the integrity covers yesterday and today, and says what happens to each ga
   assert.deepEqual(states({ pending: [DAY] }), ['today', 'waiting', 'live']);
   assert.deepEqual(states({ pending: [DAY], filling: DAY }), ['today', 'filling', 'live']);
   assert.deepEqual(states({ fills: false }), ['today', 'incomplete', 'live']);
-  saveReplay(db, { day: DAY, sold: new Map(), minutes: 1440 });
+  await saveReplay(db, replayed(DAY), 0);
   assert.deepEqual(states(), ['today', 'filled', 'live']);
   assert.equal(orderIntegrity(db, now).rebuilding, 0);
-  for (let day = DAY - 364; day < DAY; day++) saveReplay(db, { day, sold: new Map(), minutes: 1440 });
+  for (let day = DAY - 364; day < DAY; day++) await saveReplay(db, replayed(day), 0);
   assert.equal(orderIntegrity(db, now).complete, 365);
-  db.prepare('DELETE FROM jita_sales_days WHERE day = ?').run(DAY - 100);
-  assert.equal(orderIntegrity(db, now).complete, 364)
+  db.prepare('DELETE FROM station_sales_days WHERE station_id = ? AND day = ?').run(STATIONS[3].id, DAY - 100); // one hub is enough
+  assert.equal(orderIntegrity(db, now).complete, 364);
+  assert.deepEqual(orderIntegrity(db, now).hubs.map((s) => s.complete), [365, 365, 365, 364, 365]);
   // Nothing was read for hours, so today is falling behind
   const late = orderIntegrity(db, at(DAY + 1, 20));
   assert.deepEqual([late.days[0].of, late.days[0].state], [1200, 'later']);
@@ -144,7 +159,7 @@ test('a day that was only watched in part says so and has no estimate', () => {
   const db = openDb(':memory:');
   watch(db, DAY, 0, 12, new Map([[1, { low: 5, high: 5 }]]));
   watch(db, DAY - 1, 0, 22, new Map([[1, { low: 5, high: 5 }]]));
-  const { days, periods } = jitaItem(db, 1, at(DAY + 1, 12));
+  const { days, periods } = stationItem(db, JITA, 1, at(DAY + 1, 12));
   assert.deepEqual(days.map((d) => [d.low, d.share]), [[5, 22 / 24], [undefined, 0.5]]);
   assert.deepEqual([periods[1].salesDays, periods[1].share], [1, 22 / 24]);
 });

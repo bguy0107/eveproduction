@@ -1,7 +1,6 @@
 import { parentPort, workerData } from 'node:worker_threads';
 import { PassThrough, Readable } from 'node:stream';
 import { createInterface } from 'node:readline';
-import unbzip2 from 'unbzip2-stream';
 import { userAgent } from './esi.js';
 import { THE_FORGE } from './market.js';
 import { parseArchive, parseSales } from './archive.js';
@@ -9,8 +8,10 @@ import { parseContracts, saveCopies } from './blueprint-copies.js';
 import { connect } from './db.js';
 import { saveArchives } from './history.js';
 import { saveHubSales } from './hubs.js';
-import { jitaOrders, parseOrders, saveJitaDays } from './jita-history.js';
-import { createReplay, saveReplay } from './jita-gaps.js';
+import { parseOrders, savePriceDays, stationOrders } from './station-history.js';
+import { createReplay, saveReplay } from './sales-gaps.js';
+import { STATIONS } from './stations.js';
+import { unbunzip } from './unpack.js';
 import { toDate } from './history.js';
 
 const HISTORY = 'https://data.everef.net/market-history';
@@ -41,20 +42,14 @@ async function get(url, use) {
 }
 
 /** Unpacks a file while it downloads, and gives it to `parse`. */
-const unpack = (url, parse) => get(url, async (res) => {
-  const packed = Readable.fromWeb(res.body);
-  const text = unbzip2();
-  const problem = new Promise((_, reject) => { for (const s of [packed, text]) s.on('error', reject); });
-  problem.catch(() => {}); // stopping early makes the download fail, which is fine by then
-  return Promise.race([parse(packed.pipe(text)), problem]);
-});
+const unpack = (url, parse) => get(url, (res) => unbunzip(Readable.fromWeb(res.body), parse));
 const getLines = (url, parse) => unpack(url, (input) => parse(createInterface({ input })));
 const getHistory = (date, parse) => getLines(`${HISTORY}/${date.slice(0, 4)}/market-history-${date}.csv.bz2`, parse);
 
 let db;
 const connection = () => (db ??= connect(workerData.dbFile));
 let unsaved = []; // files read since the last save
-let replay = null; // the day whose Jita sales are being worked out
+let replay = null; // the day whose sales at the trade hubs are being worked out
 
 const DAY_MS = 24 * 3600_000;
 
@@ -82,15 +77,16 @@ const jobs = {
     await saveArchives(connection(), unsaved);
     unsaved = [];
   },
-  /** Reads the last orders of a day. Answers false when EVE Ref has none. */
-  readJita: async ({ file: { date, day }, typeIds }) => {
+  /** Reads the last orders of a day at the hubs that lack it. Answers false when EVE Ref has none. */
+  readPrices: async ({ file: { date, day, stationIds }, typeIds }) => {
     const last = (await orderFiles(date)).at(-1);
     if (!last) return false;
-    unsaved.push({ day, rows: await getLines(last.url, (lines) => parseOrders(lines, new Set(typeIds))) });
+    const stations = STATIONS.filter((s) => stationIds.includes(s.id));
+    unsaved.push({ day, stationIds, rows: await unpack(last.url, (texts) => parseOrders(texts, stations, new Set(typeIds))) });
     return true;
   },
-  saveJita: async () => {
-    await saveJitaDays(connection(), unsaved);
+  savePrices: async () => {
+    await savePriceDays(connection(), unsaved);
     unsaved = [];
   },
   /** Begins working out a day's sales, and answers the files to read for it, in that order. */
@@ -99,9 +95,9 @@ const jobs = {
     const [before, files] = [await orderFiles(toDate(day - 1)), await orderFiles(toDate(day))];
     return files.length ? [...before.slice(-2), ...files] : [];
   },
-  readReplay: async ({ file: { url, at } }) => getLines(url, (lines) => replay.add(at, jitaOrders(lines))),
+  readReplay: async ({ file: { url, at } }) => unpack(url, (texts) => replay.add(at, stationOrders(texts, STATIONS))),
   saveReplay: async () => {
-    saveReplay(connection(), replay.result());
+    await saveReplay(connection(), replay.result());
     replay = null;
   },
   readHubs: async ({ file: { date, day, total }, typeIds, regionIds }) => {

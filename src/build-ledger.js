@@ -1,4 +1,5 @@
 import { DAY } from './totals.js';
+import { JITA } from './stations.js';
 
 /**
  * What finished builds really cost and earned. EVE doesn't say which materials went into which job, so units are taken in
@@ -98,7 +99,7 @@ export function matchBuilds(events) {
 
 /** The Jita prices of past days: (type, moment) -> what one cost to buy then, or null when that isn't on record. */
 function pastPrices(db, side) {
-  const find = db.prepare(`SELECT ${side === 'buy' ? 'buy' : 'sell'} AS price FROM jita_days WHERE type_id = ? AND day BETWEEN ? AND ? ORDER BY day DESC LIMIT 1`);
+  const find = db.prepare(`SELECT ${side === 'buy' ? 'buy' : 'sell'} AS price FROM station_days WHERE station_id = ${JITA.id} AND type_id = ? AND day BETWEEN ? AND ? ORDER BY day DESC LIMIT 1`);
   const known = new Map();
   return (typeId, at) => {
     const day = Math.floor(at / DAY), key = `${typeId}/${day}`;

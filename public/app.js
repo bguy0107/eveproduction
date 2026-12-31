@@ -368,7 +368,7 @@ function setClock(m) {
   clock.beaten = m.beatenMargins;
   clock.signals = m.signals ?? 0;
   clock.toShip = m.structuresToShip;
-  clock.integrity = m.jitaOrders;
+  clock.integrity = m.hubOrders;
   clock.latest = dataVersion(m, clock.page);
   clock.askedAt = Date.now();
 }
@@ -405,9 +405,9 @@ assetTimer.el.setAttribute('aria-describedby', 'hover-card');
 const readTimers = { jobs: timer('Jobs refresh'), contracts: timer('Contracts refresh'), dashboard: timer('Wallets refresh'), planets: timer('Planets refresh') };
 const eveTimer = timer('EVE time');
 
-// ---- How complete the readings of the Jita orders are ----
+// ---- How complete the readings of the orders at the trade hubs are ----
 
-const integrity = timer('Jita History:');
+const integrity = timer('All Hub History:');
 integrity.el.tabIndex = 0;
 integrity.el.setAttribute('aria-describedby', 'hover-card');
 const LOW_INTEGRITY = 95;
@@ -435,7 +435,8 @@ function drawIntegrity() {
 }
 
 const integrityDetails = () => [
-  h('p', {}, `The app has the Jita orders of ${clock.integrity.complete} of the past ${clock.integrity.of} days. It works out what sells in Jita from how they change.`),
+  h('p', {}, `The app has the orders at all five trade hubs for ${clock.integrity.complete} of the past ${clock.integrity.of} days. It works out what sells there from how they change.`),
+  h('p', {}, clock.integrity.hubs.map((s) => `${s.name} ${s.complete}`).join(' · ')),
   clock.integrity.rebuilding > 0 && h('p', { class: 'caution-text' }, `Rebuilding: ${plural(clock.integrity.rebuilding, 'day')} left to fill in.`),
   h('p', { class: clock.integrity.recent < LOW_INTEGRITY && 'caution-text' }, `Yesterday and today: ${clock.integrity.recent}% complete.`),
   h('table', {}, h('tbody', {}, clock.integrity.days.map((d) => h('tr', {}, h('td', {}, d.date),
@@ -445,11 +446,11 @@ const integrityDetails = () => [
 
 const LOADS = {
   history: 'Loading older market history',
-  jita: 'Loading Jita price history',
+  jita: 'Loading price history of the trade hubs',
   assets: 'Refreshing assets',
   hubs: 'Loading sales history for the other trade hubs',
   prices: 'Refreshing Jita prices',
-  sales: 'Filling in missed Jita sales',
+  sales: 'Filling in past sales at the trade hubs',
 };
 /** Shown in a tab that was open while the server was updated. Its old code may not understand the new server's answers. */
 const updateNotice = h('div', { class: 'warning update', hidden: true, role: 'status' }, h('strong', {}, 'The app was updated'), 'This tab still runs the old version, so some things may not work.',
@@ -483,7 +484,7 @@ function drawWarning() {
     ? 'The app may be slow while data loads' : clock.loads.some((l) => l.kind === 'history')
       ? 'Longer time frames may be missing for now' : clock.loads.some((l) => l.kind === 'hubs')
         ? 'The Margin Finder may lack items outside Jita for now' : clock.loads.some((l) => l.kind === 'jita')
-          ? 'Jita price history may be missing for now' : 'Jita sales estimates may be incomplete for now';
+          ? 'Past prices at the trade hubs may be missing for now' : 'Sales estimates at the trade hubs may be incomplete for now';
   if (loadWarning.firstChild.textContent !== title) loadWarning.firstChild.textContent = title;
   fill(loadTimes, lines.map((line) => h('li', {}, line)));
 }
@@ -3189,8 +3190,10 @@ const chartPeriod = new Map(); // item -> the period someone picked for its char
 /**
  * Price and sales history for the open item. Loads on its own, so the costs show at once.
  * units: what one job makes, for items that can be built
+ * The last one is the station to show, next to its region.
  */
-function historySection(typeId, units) {
+function historySection(typeId, units, { id, short: place, region }) {
+  const inJita = String(id) === JITA_STATION, there = inJita ? 'Jita IV-4' : place, name = inJita ? 'Jita' : place;
   const title = () => h('h2', {}, 'Market history');
   const section = h('section', { class: 'history' }, title(), h('p', { class: 'quiet small' }, 'Loading…'));
   const count = (n) => (n >= 1e6 ? short : whole).format(n);
@@ -3199,17 +3202,17 @@ function historySection(typeId, units) {
     h('thead', {}, cells('th', heads)), h('tbody', {}, rows.map((r) => cells('td', r)))));
   const onRecord = (p) => p.days < p.period * 0.95 && h('div', { class: 'quiet small' }, `Only ${p.days} days on record`);
 
-  latePart(`/history/${typeId}`, ({ days, periods, lastDay, jita }) => {
-    if (!days.length && !jita.days.length) {
-      return fill(section, title(), h('p', { class: 'quiet small' }, jita.loading
-        ? 'No trades on record in The Forge. Jita prices are still loading.' : 'No trades on record in The Forge, and no orders in Jita IV-4.'));
+  latePart(`/history/${typeId}?station=${id}`, ({ days, periods, lastDay, station }) => {
+    if (!days.length && !station.days.length) {
+      return fill(section, title(), h('p', { class: 'quiet small' }, station.loading
+        ? `No trades on record in ${region}. Prices in ${there} are still loading.` : `No trades on record in ${region}, and no orders in ${there}.`));
     }
     const chart = h('div');
-    const full = PERIODS.filter(([d]) => [...periods, ...jita.periods].some((p) => p.period === Number(d) && p.days >= d * 0.95));
+    const full = PERIODS.filter(([d]) => [...periods, ...station.periods].some((p) => p.period === Number(d) && p.days >= d * 0.95));
     const charted = full.length ? full : PERIODS.slice(0, 1);
     const [usual] = charted.findLast(([d]) => d <= 7) ?? charted[0];
     const first = charted.some(([d]) => d === chartPeriod.get(typeId)) ? chartPeriod.get(typeId) : usual;
-    const drawChart = (range) => fill(chart, historyChart(days, jita.days, lastDay, Number(range), isk, count));
+    const drawChart = (range) => fill(chart, historyChart(days, station.days, lastDay, Number(range), isk, count, { station: name, region }));
     const month = periods.find((p) => p.period === 30);
     const week = periods.find((p) => p.period === 7);
     // How long one job's output would last if you were the only seller
@@ -3217,50 +3220,52 @@ function historySection(typeId, units) {
 
     // Both places side by side, day by day
     const byDate = new Map(days.map((d) => [d.date, d]));
-    const jitaByDate = new Map(jita.days.map((d) => [d.date, d]));
-    const dates = [...new Set([...byDate.keys(), ...jitaByDate.keys()])].sort().reverse();
+    const stationByDate = new Map(station.days.map((d) => [d.date, d]));
+    const dates = [...new Set([...byDate.keys(), ...stationByDate.keys()])].sort().reverse();
     const estimate = (low, high, format = whole.format) => low === null || low === undefined ? '–'
       : format(low) === format(high) ? format(low) : `${format(low)} to ${format(high)}`;
 
-    // Jita's history is shorter, so periods it doesn't reach are left out instead of repeating the same figures.
-    const reached = jita.periods.filter((p) => p.days >= p.period * 0.95);
-    const jitaPeriods = reached.length ? reached : jita.periods.slice(0, 1);
+    // The station's history can be shorter, so periods it doesn't reach are left out instead of repeating the same figures.
+    const reached = station.periods.filter((p) => Math.max(p.days, p.salesDays) >= p.period * 0.95);
+    const stationPeriods = reached.length ? reached : station.periods.slice(0, 1);
+    const ranged = periods.some((p) => p.highest !== null); // the app doesn't keep the lowest and highest price of other regions
+    const parts = (d) => d?.bySell && d.high > 0 && h('div', { class: 'quiet small' }, `Sell orders ${estimate(d.bySell.low, d.bySell.high, perDay)}`, h('br'), `Buy orders ${estimate(d.byBuy.low, d.byBuy.high, perDay)}`);
 
     fill(section,
       h('div', { class: 'top' }, h('h2', {}, 'Price and sales over time'), select('Period to chart', charted, first, (v) => { chartPeriod.set(typeId, v); drawChart(v); })),
-      h('p', { class: 'quiet small' }, 'Jita lines are what orders asked and offered in Jita IV-4 at the end of each day. The Forge figures are real sales across the whole region.'),
+      h('p', { class: 'quiet small' }, `${name} lines are what orders asked and offered in ${there} at the end of each day. The ${region.replace(/^The /, '')} figures are real sales across the whole region.`),
       chart,
       fold(`days/${typeId}`, 'Show every day as a table', null, grid(
-        ['Day', 'Jita sell price', 'Jita buy price', 'Jita sold (estimate)', 'Forge average', 'Forge lowest', 'Forge highest', 'Forge sold'],
+        ['Day', `${name} sell price`, `${name} buy price`, `${name} sold (estimate)`, `${region.replace(/^The /, '')} average`, ...(ranged ? ['Forge lowest', 'Forge highest'] : []), `${region.replace(/^The /, '')} sold`],
         dates.map((date) => {
-          const f = byDate.get(date), j = jitaByDate.get(date);
-          return [date, isk(j?.sell), isk(j?.buy), [estimate(j?.low, j?.high), j?.share < 0.98 && h('div', { class: 'quiet small' }, `${hoursOf(j.share * 1440)} of 24 hours`)], isk(f?.average), isk(f?.lowest), isk(f?.highest), f ? whole.format(f.volume) : '–'];
+          const f = byDate.get(date), j = stationByDate.get(date);
+          return [date, isk(j?.sell), isk(j?.buy), [estimate(j?.low, j?.high), j?.share < 0.98 && h('div', { class: 'quiet small' }, `${hoursOf(j.share * 1440)} of 24 hours`)], isk(f?.average), ...(ranged ? [isk(f?.lowest), isk(f?.highest)] : []), f ? whole.format(f.volume) : '–'];
         }), true)),
 
-      h('h2', {}, 'Jita IV-4'),
-      jita.loading && h('p', { class: 'small' }, 'Jita prices are still loading, newest days first.'),
-      grid(['Period', 'Sell price', 'Buy price', 'Sold per day (estimate)'], jitaPeriods.map((p) => [
+      h('h2', {}, there),
+      station.loading && h('p', { class: 'small' }, `Prices in ${there} are still loading, newest days first.`),
+      grid(['Period', 'Sell price', 'Buy price', 'Sold per day (estimate)'], stationPeriods.map((p) => [
         [lastPeriod(p.period), onRecord(p)], isk(p.sell), isk(p.buy),
-        [p.salesDays || !jita.nextSalesAt ? estimate(p.low, p.high, perDay) : h('span', { class: 'quiet' }, jita.fillingSales ? 'Being filled in' : `Expected ${time(jita.nextSalesAt).slice(0, 10)}`), p.salesDays > 0 && (p.salesDays < p.period * 0.95 || p.share < 0.98) && h('div', { class: 'quiet small' }, `From ${p.salesDays} day${p.salesDays > 1 ? 's' : ''}${p.share < 0.98 ? `, ${Math.floor(p.share * 100)}% complete` : ''}`)],
+        [p.salesDays || !station.nextSalesAt ? estimate(p.low, p.high, perDay) : h('span', { class: 'quiet' }, station.fillingSales ? 'Being filled in' : `Expected ${time(station.nextSalesAt).slice(0, 10)}`), p.salesDays > 0 && (p.salesDays < p.period * 0.95 || p.share < 0.98) && h('div', { class: 'quiet small' }, `From ${p.salesDays} day${p.salesDays > 1 ? 's' : ''}${p.share < 0.98 ? `, ${Math.floor(p.share * 100)}% complete` : ''}`), parts(p)],
       ])),
       h('p', { class: 'quiet small' }, 'Prices are the best orders at the end of each day, and the middle one of those over a period. They aren’t sales.'),
-      h('p', { class: 'quiet small' }, 'EVE doesn’t publish sales for Jita alone, so the app estimates them from how orders change. The low figure is units that certainly sold. The high one adds orders that disappeared, which either sold out or were cancelled. ',
-        jita.nextSalesAt && jitaPeriods.some((p) => !p.salesDays) &&
-          `The next estimate is expected ${time(jita.nextSalesAt)}, if the app keeps running. ${jita.fillingSales ? 'Days it didn’t watch all the way are being filled in from EVE Ref.' : 'A day needs at least 20 hours of readings.'}`),
+      h('p', { class: 'quiet small' }, `EVE doesn’t publish sales for ${inJita ? 'Jita' : place} alone, so the app estimates them from how orders change. The low figure is units that certainly sold. The high one adds orders that disappeared while they were within 0.5% of the best price, which either sold out or were cancelled. “Sell orders” is what people bought from sell orders, and “Buy orders” what they sold to buy orders. `,
+        station.nextSalesAt && stationPeriods.some((p) => !p.salesDays) &&
+          `The next estimate is expected ${time(station.nextSalesAt)}, if the app keeps running. ${station.fillingSales ? 'Days it didn’t watch all the way are being filled in from EVE Ref.' : 'A day needs at least 20 hours of readings.'}`),
 
-      h('h2', {}, 'The Forge'),
+      h('h2', {}, region),
       days.length ? [
         h('p', { class: 'small' }, wait
           ? `One job makes ${whole.format(units)}. Everyone together sells that many in ${wait === 1 ? 'a day or less' : `about ${whole.format(wait)} days`}. `
           : !month.dailyVolume && 'No sales in the last 30 days. ',
         week.average !== null && `Average price over the last 7 days: ${isk(week.average)}. `,
-        `EVE’s latest day is ${lastDay}.`),
-        grid(['Period', 'Average price', 'Price change', 'Lowest', 'Highest', 'Sold per day'], periods.map((p) => [
+        `${inJita ? 'EVE’s latest day' : 'The latest day on record'} is ${lastDay}.`),
+        grid(['Period', 'Average price', 'Price change', ...(ranged ? ['Lowest', 'Highest'] : []), 'Sold per day'], periods.map((p) => [
           [lastPeriod(p.period), onRecord(p)], isk(p.average),
           [percent(p.changePct), p.changePct !== null && h('div', { class: 'quiet small' }, `vs ${comparedWith(p.period)}`)],
-          isk(p.lowest), isk(p.highest), perDay(p.dailyVolume)])),
+          ...(ranged ? [isk(p.lowest), isk(p.highest)] : []), perDay(p.dailyVolume)])),
         h('p', { class: 'quiet small' }, 'From 30 days up, the price change compares the last 7 days with the average for that period.'),
-      ] : h('p', { class: 'quiet small' }, 'No trades on record in The Forge.'));
+      ] : h('p', { class: 'quiet small' }, `No trades on record in ${region}.`));
     drawChart(first);
   }).catch((err) => { if (me) fill(section, title(), h('p', { class: 'bad small' }, err.message)); })
     .finally(() => { if (section.isConnected) returnToPlace(); });
@@ -3468,7 +3473,7 @@ async function showItem(typeId, asked) {
       ['You have', whole.format(d.held)],
     ]),
     !d.kind && d.onMarket && feesNote(d, station.short, d.standingsKnown),
-    historySection(typeId, d.units));
+    historySection(typeId, d.units, station));
 }
 
 // ---- Settings ----

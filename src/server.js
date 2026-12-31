@@ -13,13 +13,13 @@ import { bestBlueprints, blueprintPlaces, blueprintRows, buildableTypes, isListe
 import {
   archiveProgress, availablePeriods, closestPeriod, compare, createSharedTrades, historyPending, overpriced, PERIODS, priceChanges, toDate, tradeReader, typesToFollow,
 } from './history.js';
-import { jitaChanges, JITA_DAYS, jitaItem } from './jita-history.js';
-import { orderIntegrity } from './jita-gaps.js';
-import { nextEstimateAt } from './jita-sales.js';
+import { jitaChanges, PRICE_DAYS, stationItem } from './station-history.js';
+import { orderIntegrity } from './sales-gaps.js';
+import { nextEstimateAt } from './station-sales.js';
 import { NotAllowedError } from './accounts.js';
 import { LoginExpiredError, loginScopes } from './sso.js';
 import { characterFees } from './fees.js';
-import { createHubTrades, hubPrices, hubPricesAt, materialPricesAt } from './hubs.js';
+import { createHubTrades, hubPrices, hubPricesAt, materialPricesAt, regionItem } from './hubs.js';
 import { ELSEWHERE, JITA, STATIONS } from './stations.js';
 import { sellSupply } from './supply.js';
 import { marginRows, tradeMargin } from './margins.js';
@@ -361,7 +361,7 @@ export function createServer({ db, config, gaps = null, esi, sso, accounts, sync
         versionOf(compared), readsVersion(db, WALLETS, visible), readsVersion(db, JOBS, visible), db.prepare('SELECT max(rowid) AS n FROM wallet_transactions').get().n, Math.floor(Date.now() / HOUR)].join('/'),
       structuresToShip: hangarCounts(db, corporationOwners(req.user.id)).get(settingsOf(req.user, null).shipHangar) ?? 0,
       loads: progress.current(),
-      jitaOrders: config.demo ? null : orderIntegrity(db, Date.now(), { pending: gaps?.pending(), filling: gaps?.filling(), fills: Boolean(gaps) }),
+      hubOrders: config.demo ? null : orderIntegrity(db, Date.now(), { pending: gaps?.pending(), filling: gaps?.filling(), fills: Boolean(gaps) }),
       ready: Boolean(getStaticData()?.types.size && getMeta(db, 'prices_at') && getMeta(db, 'industry_at')),
       characters: accounts.userCharacters(req.user.id).map((c) => ({
         id: c.id, name: c.name, corporationId: c.corporation_id,
@@ -1066,11 +1066,12 @@ export function createServer({ db, config, gaps = null, esi, sso, accounts, sync
     const { types, recipeByProduct } = staticData();
     if (!recipeByProduct.has(typeId) && !isListed(types.get(typeId))) throw new HttpError(404, 'There is no page for this item.');
     try {
-      const item = await history.item(typeId);
-      const filling = config.historyDays ? Math.min(JITA_DAYS, config.jitaKeepDays) : 0;
+      const station = stationOf(req);
+      const region = station === JITA ? await history.item(typeId) : regionItem(db, station, typeId, Date.now());
+      const filling = config.historyDays ? Math.min(PRICE_DAYS, config.jitaKeepDays) : 0;
       // The demo reads the orders only once, so it never gets to an estimate.
-      const nextSalesAt = config.demo ? null : nextEstimateAt(db, Date.now(), Boolean(gaps));
-      res.json({ ...item, jita: { ...jitaItem(db, typeId, Date.now(), filling), nextSalesAt, fillingSales: Boolean(gaps?.pending().length) } });
+      const nextSalesAt = config.demo ? null : nextEstimateAt(db, station, Date.now(), Boolean(gaps));
+      res.json({ ...region, station: { ...stationItem(db, station, typeId, Date.now(), filling), nextSalesAt, fillingSales: Boolean(gaps?.pending().length) } });
     } catch (err) {
       console.error(`Market history failed for type ${typeId}: ${err.message}`);
       throw new HttpError(503, 'EVE’s market history isn’t available right now. Try again in a few minutes.');

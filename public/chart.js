@@ -108,10 +108,11 @@ export function valueChart(points, { start, now, format, label }) {
   return box;
 }
 
-/** Puts The Forge's sales and Jita's order prices of each day together. */
-function joinDays(forge, jita) {
-  const days = new Map(forge.filter((d) => d.volume).map((d) => [d.date, { ...d, sell: null, buy: null }]));
-  for (const { date, sell, buy } of jita) {
+/** Puts a region's sales and a station's order prices of each day together. */
+function joinDays(region, station) {
+  const days = new Map(region.filter((d) => d.volume)
+    .map((d) => [d.date, { ...d, lowest: d.lowest ?? d.average, highest: d.highest ?? d.average, sell: null, buy: null }]));
+  for (const { date, sell, buy } of station) {
     if (sell === null && buy === null) continue;
     days.set(date, { average: null, volume: 0, ...days.get(date), date, sell, buy });
   }
@@ -136,11 +137,12 @@ function byWeek(days, start) {
 }
 
 /**
- * The Forge's average price as a line with its low-to-high range, Jita's sell and buy prices as two more lines, and units
- * sold in The Forge as bars below, on one shared time axis.
+ * A region's average price as a line with its low-to-high range, a station's sell and buy prices as two more lines, and units
+ * sold in the region as bars below, on one shared time axis. The range is left out for regions without one.
+ * names: { station, region }
  * Days nobody traded have no price point and no bar. Longer periods are shown by the week.
  */
-export function historyChart(forge, jita, lastDay, range, format, count) {
+export function historyChart(region, station, lastDay, range, format, count, names) {
   const box = document.createElement('div');
   box.className = 'chart';
   const tip = document.createElement('div');
@@ -150,16 +152,17 @@ export function historyChart(forge, jita, lastDay, range, format, count) {
   const end = Date.parse(lastDay);
   const start = end - (range - 1) * DAY;
   const weekly = range > 200;
-  const daily = joinDays(forge, jita).filter((d) => d.at >= start && d.at <= end);
+  const daily = joinDays(region, station).filter((d) => d.at >= start && d.at <= end);
   const days = weekly ? byWeek(daily, start) : daily;
   const span = weekly ? 7 : 1;
   if (!days.length) {
-    box.textContent = 'No sales or Jita prices in this period.';
+    box.textContent = `No sales or ${names.station} prices in this period.`;
     return box;
   }
   const traded = days.filter((d) => d.volume);
+  const ranged = region.some((d) => d.highest !== null);
   const LINES = [
-    { key: 'sell', name: 'Jita sell price' }, { key: 'buy', name: 'Jita buy price' }, { key: 'average', name: 'The Forge average' },
+    { key: 'sell', name: `${names.station} sell price` }, { key: 'buy', name: `${names.station} buy price` }, { key: 'average', name: `${names.region} average` },
   ].filter((l) => days.some((d) => d[l.key] !== null));
   const legend = document.createElement('div');
   legend.className = 'legend';
@@ -192,13 +195,13 @@ export function historyChart(forge, jita, lastDay, range, format, count) {
     const base = VOLUME.top + VOLUME.height;
 
     const svg = s('svg', { width, height: HEIGHT, role: 'img',
-      'aria-label': `Jita order prices, and average price and units sold in The Forge ${weekly ? 'per week' : 'per day'}, ${date(start, { dateStyle: 'medium' })} to ${date(end, { dateStyle: 'medium' })}. The same numbers are in the table below.` });
+      'aria-label': `${names.station} order prices, and average price and units sold in ${names.region} ${weekly ? 'per week' : 'per day'}, ${date(start, { dateStyle: 'medium' })} to ${date(end, { dateStyle: 'medium' })}. The same numbers are in the table below.` });
 
     for (const v of ticks(low, high, 4)) {
       svg.append(s('line', { class: 'grid', x1: PAD.left, x2: width - PAD.right, y1: y(v), y2: y(v) }),
         s('text', { x: PAD.left - 8, y: y(v) + 4, 'text-anchor': 'end' }, format(v)));
     }
-    svg.append(s('text', { x: PAD.left, y: VOLUME.top - 8 }, `Units sold in The Forge per ${weekly ? 'week' : 'day'}`),
+    svg.append(s('text', { x: PAD.left, y: VOLUME.top - 8 }, `Units sold in ${names.region} per ${weekly ? 'week' : 'day'}`),
       s('text', { x: PAD.left - 8, y: VOLUME.top + 4, 'text-anchor': 'end' }, count(most)),
       s('line', { class: 'base', x1: PAD.left, x2: width - PAD.right, y1: base, y2: base }));
     const labels = Math.min(range, Math.max(2, Math.min(range <= 7 ? 7 : 6, Math.floor(inner / (range <= 7 ? 60 : 110)))));
@@ -209,10 +212,10 @@ export function historyChart(forge, jita, lastDay, range, format, count) {
     }
 
     const path = (list, v) => list.map((d, i) => `${i ? 'L' : 'M'}${x(d.at).toFixed(1)} ${y(v(d)).toFixed(1)}`).join('');
-    if (traded.length) svg.append(s('path', { class: 'band', d: `${path(traded, (d) => d.highest)}${path([...traded].reverse(), (d) => d.lowest).replace('M', 'L')}Z` }));
+    if (traded.length && ranged) svg.append(s('path', { class: 'band', d: `${path(traded, (d) => d.highest)}${path([...traded].reverse(), (d) => d.lowest).replace('M', 'L')}Z` }));
     const inView = (v) => v !== null && v >= low && v <= high;
     for (const { key } of LINES) {
-      // Jita's line stops where nobody had an order or where one is off the chart. A day without sales is only skipped.
+      // The station's line stops where nobody had an order or where one is off the chart. A day without sales is only skipped.
       const runs = [[]];
       for (const d of key === 'average' ? traded : days) {
         if (key === 'average' || inView(d[key])) runs.at(-1).push(d); else runs.push([]);
@@ -247,8 +250,8 @@ export function historyChart(forge, jita, lastDay, range, format, count) {
       const line = (text, strong) => { const el = document.createElement(strong ? 'strong' : 'div'); el.textContent = text; return el; };
       tip.replaceChildren(line(`${weekly ? 'Week from ' : ''}${date(d.at, { dateStyle: 'medium' })}`, true), 
         ...LINES.filter(({ key }) => key !== 'average').map(({ key, name }) => line(`${name} ${d[key] === null ? '–' : format(d[key])}`)),
-        ...(d.volume ? [line(`The Forge average ${format(d.average)}`), line(`Range ${format(d.lowest)} to ${format(d.highest)}`), line(`${count(d.volume)} sold`)]
-          : [line('No sales in The Forge')]));
+        ...(d.volume ? [line(`${names.region} average ${format(d.average)}`), ...(ranged ? [line(`Range ${format(d.lowest)} to ${format(d.highest)}`)] : []), line(`${count(d.volume)} sold`)]
+          : [line(`No sales in ${names.region}`)]));
       tip.hidden = false;
       tip.style.left = `${Math.max(0, Math.min(at + 12 + tip.offsetWidth > width ? at - 12 - tip.offsetWidth : at + 12, width - tip.offsetWidth))}px`;
     };

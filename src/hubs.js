@@ -2,6 +2,7 @@ import { getMeta, setMeta, transaction } from './db.js';
 import { ARCHIVE_SETTLE_DAYS, createArchiveReader, inPortions, lastPublishedDay, median, PERIODS, STRAY_ASK_FACTOR, toDate, toDay, USUAL_DAYS, USUAL_MIN_TRADES, writeSlowly } from './history.js';
 import { createOrderBook } from './market.js';
 import { HUBS } from './stations.js';
+import { saveSales } from './station-sales.js';
 import { saveSellOrders } from './supply.js';
 
 /*
@@ -29,17 +30,19 @@ export function saveHubPrices(db, stationId, book, at = Date.now()) {
   });
 }
 
-/** Reads the hubs one after another. One that fails keeps its old prices and doesn't stop the others. freshMs: skips those read less than this long ago */
-export async function updateHubPrices(db, esi, { freshMs = 0, now = Date.now } = {}) {
+/** Reads the hubs one after another. One that fails keeps its old prices and doesn't stop the others. freshMs: skips those read less than this long ago. trackers: station id -> what estimates its sales, from createTrackers() */
+export async function updateHubPrices(db, esi, { freshMs = 0, now = Date.now, trackers = new Map() } = {}) {
   const failed = [];
   let read = 0;
   for (const { id, short, regionId } of HUBS) {
     if (now() - (hubPricesAt(db, id) ?? 0) < freshMs) continue;
     try {
       const { book, add } = createOrderBook(id, { steps: true });
-      await esi.eachPage(`/markets/${regionId}/orders?order_type=all`, { concurrency: PAGES_AT_ONCE }, add);
+      const tracker = trackers.get(id), reading = tracker?.start(now());
+      await esi.eachPage(`/markets/${regionId}/orders?order_type=all`, { concurrency: PAGES_AT_ONCE }, (orders) => { add(orders); reading?.add(orders); });
       if (!book.size) throw new Error('EVE returned no orders');
       saveHubPrices(db, id, book, now());
+      if (reading) saveSales(db, id, reading.finish(), tracker.last());
       read++;
     } catch (err) {
       failed.push(`${short}: ${err.message}`);
@@ -126,6 +129,30 @@ export function regionDailySales(db, regionId, typeIds, period) {
   const sold = days ? new Map(db.prepare(`SELECT type_id, SUM(volume) AS volume FROM hub_sales WHERE region_id = ? AND type_id IN (SELECT value FROM json_each(?))
     AND day > ? GROUP BY type_id`).all(regionId, JSON.stringify(typeIds), newest - period).map((r) => [r.type_id, r.volume / days])) : null;
   return new Map(typeIds.map((id) => [id, sold && (sold.get(id) ?? 0)]));
+}
+
+/** How one item sold in the region of a trade hub besides Jita, in the form of what createHistory() answers for The Forge. EVE Ref's lowest and highest prices aren't kept. */
+export function regionItem(db, { regionId }, typeId, now) {
+  const end = db.prepare('SELECT MAX(day) AS day FROM hub_files WHERE region_id = ?').get(regionId).day ?? lastPublishedDay(now) - ARCHIVE_SETTLE_DAYS;
+  const oldest = end - PERIODS.at(-1);
+  const read = db.prepare('SELECT day FROM hub_files WHERE region_id = ? AND day > ?').all(regionId, oldest).map((r) => r.day);
+  const rows = db.prepare('SELECT day, average, volume FROM hub_sales WHERE region_id = ? AND type_id = ? AND day > ? AND volume > 0 ORDER BY day').all(regionId, typeId, oldest);
+  /** The average price over the days from one to another, weighted by what sold */
+  const average = (from, to) => {
+    const some = rows.filter((r) => r.day >= from && r.day <= to), units = some.reduce((sum, r) => sum + r.volume, 0);
+    return units ? some.reduce((sum, r) => sum + r.average * r.volume, 0) / units : null;
+  };
+  return {
+    lastDay: toDate(end),
+    days: rows.map(({ day, ...r }) => ({ date: toDate(day), ...r, highest: null, lowest: null })),
+    periods: PERIODS.map((period) => {
+      const start = end - period + 1, days = read.filter((day) => day >= start).length, short = period <= 7;
+      // As for The Forge: short periods are compared with the days before them, and from longer ones the last week with all of it.
+      const recent = short ? average(start, end) : average(end - 6, end), base = short ? average(start - period, start - 1) : average(start, end);
+      return { period, days, dailyVolume: days ? rows.filter((r) => r.day >= start).reduce((sum, r) => sum + r.volume, 0) / days : null,
+        average: average(start, end), lowest: null, highest: null, changePct: recent && base ? (recent / base - 1) * 100 : null };
+    }),
+  };
 }
 
 /** Reads how much each item sells in a hub's region. The archives change about once a day, so each answer is kept until they do. */

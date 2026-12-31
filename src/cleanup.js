@@ -1,5 +1,5 @@
 import { transaction } from './db.js';
-import { HUBS } from './stations.js';
+import { HUBS, STATIONS } from './stations.js';
 
 const DAY_MS = 24 * 3600_000;
 const TYPES_PER_DELETE = 500;
@@ -17,11 +17,11 @@ async function dropRows(db, table, before, gapMs, where = '') {
 
 const firstKept = (keepDays, now) => Math.floor(now / DAY_MS) - keepDays;
 
-/** Deletes Jita prices and sales from more than `keepDays` days ago. */
-export async function dropOldJitaDays(db, keepDays, now = Date.now(), gapMs = 20) {
+/** Deletes prices and estimated sales at the trade hubs from more than `keepDays` days ago. */
+export async function dropOldStationDays(db, keepDays, now = Date.now(), gapMs = 20) {
   const before = firstKept(keepDays, now);
-  for (const table of ['jita_days', 'jita_sales']) await dropRows(db, table, before, gapMs);
-  for (const table of ['jita_files', 'jita_sales_days']) db.prepare(`DELETE FROM ${table} WHERE day < ?`).run(before);
+  for (const table of ['station_days', 'station_sales']) for (const { id } of STATIONS) await dropRows(db, table, before, gapMs, `station_id = ${id} AND`);
+  for (const table of ['station_files', 'station_sales_days']) db.prepare(`DELETE FROM ${table} WHERE day < ?`).run(before);
 }
 
 /** Deletes The Forge's sales history from more than `keepDays` days ago. */

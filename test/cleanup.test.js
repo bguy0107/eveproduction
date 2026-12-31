@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { dropOldHistory, dropOldJitaDays } from '../src/cleanup.js';
+import { dropOldHistory, dropOldStationDays } from '../src/cleanup.js';
 import { KEEP_DAYS, loadConfig } from '../src/config.js';
 import { openDb } from '../src/db.js';
+import { STATIONS } from '../src/stations.js';
 
 const DAY_MS = 24 * 3600_000;
 const TODAY = 20_818;
@@ -16,17 +17,21 @@ test('market data older than the limit is deleted, and nothing else', async () =
   const days = [FIRST - 400, FIRST - 1, FIRST, TODAY - 1];
   for (const day of days) {
     for (const type of [34, 70_000]) {
-      db.prepare('INSERT INTO jita_days VALUES (?, ?, 1, 1)').run(type, day);
-      db.prepare('INSERT INTO jita_sales VALUES (?, ?, 1, 1)').run(type, day);
+      for (const { id } of STATIONS) {
+        db.prepare('INSERT INTO station_days VALUES (?, ?, ?, 1, 1)').run(id, type, day);
+        db.prepare('INSERT INTO station_sales VALUES (?, ?, ?, 1, 1, 0, 0)').run(id, type, day);
+      }
       db.prepare('INSERT INTO history_days VALUES (?, ?, 1, 1, 1, 1)').run(type, day);
     }
-    db.prepare('INSERT INTO jita_files VALUES (?)').run(day);
-    db.prepare('INSERT INTO jita_sales_days VALUES (?, 1440, 0)').run(day);
+    for (const { id } of STATIONS) {
+      db.prepare('INSERT INTO station_files VALUES (?, ?)').run(id, day);
+      db.prepare('INSERT INTO station_sales_days VALUES (?, ?, 1440, 0, 0)').run(id, day);
+    }
     db.prepare('INSERT INTO history_files VALUES (?, 1, 1)').run(day);
   }
   db.prepare('INSERT INTO history_types VALUES (34, 0, ?, ?), (35, 0, ?, ?)').run(FIRST - 400, TODAY - 1, FIRST - 400, FIRST - 300);
-  await dropOldJitaDays(db, KEEP_DAYS, NOW, 0);
-  for (const table of ['jita_days', 'jita_sales', 'jita_files', 'jita_sales_days']) assert.deepEqual(daysIn(db, table), days.slice(2), table);
+  await dropOldStationDays(db, KEEP_DAYS, NOW, 0);
+  for (const table of ['station_days', 'station_sales', 'station_files', 'station_sales_days']) assert.deepEqual(daysIn(db, table), days.slice(2), table);
   assert.equal(daysIn(db, 'history_days').length, 4);
   await dropOldHistory(db, KEEP_DAYS, NOW, 0);
   for (const table of ['history_days', 'history_files']) assert.deepEqual(daysIn(db, table), days.slice(2), table);

@@ -15,17 +15,18 @@ import { createNames } from './names.js';
 import { ASSET_JOB, CONTRACT_JOB, createServer, INDUSTRY_JOB, ORDER_JOB, PLANET_JOB, PRICE_JOB, WALLET_JOB } from './server.js';
 import { createCourier } from './courier.js';
 import { createSchedule } from './schedule.js';
+import { JITA } from './stations.js';
 import { createProgress } from './progress.js';
 import { loadStaticData, updateStaticData } from './sde.js';
 import { loadMarket, updateIndustryData, updateJitaPrices } from './market.js';
 import { createBlueprintOffers, updateBlueprintSales } from './blueprint-sales.js';
 import { namePlaces } from './blueprint-copies.js';
 import { createArchiveReader, createHistory, importArchives, tradedTypes, typesToFollow } from './history.js';
-import { createGapFiller } from './jita-gaps.js';
-import { importJitaDays, JITA_DAYS } from './jita-history.js';
-import { dropOldHistory, dropOldHubSales, dropOldJitaDays } from './cleanup.js';
+import { createGapFiller } from './sales-gaps.js';
+import { importPriceDays, PRICE_DAYS } from './station-history.js';
+import { dropOldHistory, dropOldHubSales, dropOldStationDays } from './cleanup.js';
 import { importHubSales, updateHubPrices } from './hubs.js';
-import { createSalesTracker, loadReading, saveSales } from './jita-sales.js';
+import { createTrackers, saveSales } from './station-sales.js';
 import { seedDemoAccount, seedSampleMarket, seedSampleOrders } from './demo.js';
 
 const demo = process.argv.includes('--demo');
@@ -74,7 +75,8 @@ const refreshHistory = async () => {
   if (count) console.log(`Market history updated for ${count} items.`);
 };
 // Orders are compared with the reading before, also when that was before a restart. It may be a little over two refreshes old.
-const sales = createSalesTracker({ maxGapMs: Math.max(2 * 3600_000, 2.5 * config.marketRefreshMs), last: loadReading(db) });
+const trackers = createTrackers(db, Math.max(2 * 3600_000, 2.5 * config.marketRefreshMs));
+const sales = trackers.get(JITA.id);
 // The demo reads the orders only once, so there is nothing to keep complete.
 const gaps = demo || config.jitaFillDays === 0 ? null : createGapFiller({ db, contact: config.contact, dbFile: config.dbFile,
   wanted: config.jitaFillDays === null ? null : Math.min(config.jitaFillDays, config.jitaKeepDays) });
@@ -85,7 +87,7 @@ const readJita = async () => {
   let read = 0;
   try {
     const count = await updateJitaPrices(db, esi, (pages) => load.step(pages - ++read), reading.add);
-    saveSales(db, reading.finish(), sales.last());
+    saveSales(db, JITA.id, reading.finish(), sales.last());
     progress.took('prices', Date.now() - startedAt);
     console.log(`Jita prices updated for ${count} items.`);
   } finally {
@@ -97,7 +99,7 @@ const refreshPrices = () => (jitaRead = readJita());
 /** Starts after Jita, which never waits for this. */
 const refreshHubPrices = async () => {
   await jitaRead.catch(() => {});
-  const count = await updateHubPrices(db, esi, { freshMs: config.marketRefreshMs / 2 }); // after a failure, only the ones that failed
+  const count = await updateHubPrices(db, esi, { freshMs: config.marketRefreshMs / 2, trackers }); // after a failure, only the ones that failed
   if (count) console.log(`Prices updated for ${count} trade hubs besides Jita.`);
 };
 
@@ -188,14 +190,14 @@ if (config.hubDays > 0 && !getMeta(db, 'sample_market')) {
 }
 if (demo && !getMeta(db, 'sample_market')) repeat('Trade hub price update', config.marketRefreshMs, refreshHubPrices);
 if (config.historyDays) {
-  repeat('Jita price history', 6 * 3600_000, async () => {
+  repeat('Trade hub price history', 6 * 3600_000, async () => {
     await whenStaticDataReady;
     await takeTurns(async () => {
       const load = progress.start('jita');
       try {
-        const count = await importJitaDays(db, { typeIds: tradedTypes(staticData), wanted: Math.min(JITA_DAYS, config.jitaKeepDays),
+        const count = await importPriceDays(db, { typeIds: tradedTypes(staticData), wanted: Math.min(PRICE_DAYS, config.jitaKeepDays),
           contact: config.contact, dbFile: config.dbFile, onDay: load.step });
-        if (count) console.log(`Jita price history is up to date, ${count} days read.`);
+        if (count) console.log(`Price history of the trade hubs is up to date, ${count} days read.`);
       } finally {
         load.end();
       }
@@ -216,12 +218,12 @@ if (config.historyDays) {
   });
 }
 if (gaps) {
-  repeat('Jita sales check', 3600_000, async () => {
+  repeat('Trade hub sales check', 3600_000, async () => {
     if (!gaps.pending().length) return;
     const load = progress.start('sales');
     try {
       const count = await gaps.run(load.step, takeTurns);
-      if (count) console.log(`Filled in Jita sales for ${count} day${count > 1 ? 's' : ''}.`);
+      if (count) console.log(`Filled in sales at the trade hubs for ${count} day${count > 1 ? 's' : ''}.`);
     } finally {
       load.end();
     }
@@ -229,7 +231,7 @@ if (gaps) {
 }
 if (!demo) {
   repeat('Old market data cleanup', 24 * 3600_000, async () => {
-    await dropOldJitaDays(db, config.jitaKeepDays);
+    await dropOldStationDays(db, config.jitaKeepDays);
     await dropOldHistory(db, config.historyKeepDays);
     await dropOldHubSales(db, config.historyKeepDays);
   });

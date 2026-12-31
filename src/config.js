@@ -39,9 +39,9 @@ export function loadConfig({ demo = false } = {}) {
     historyKeepDays: Math.max(KEEP_DAYS, (Number(env.HISTORY_DAYS) || 0) + 60),
     // How far back to fill in the sales in the regions of the other trade hubs. The same as for The Forge.
     hubDays: demo ? 14 : Math.min(Math.max(Number(env.HISTORY_DAYS ?? 1095) || 0, 0), 3650),
-    // How many days of Jita prices and sales to keep.
+    // How many days of prices and estimated sales at the trade hubs to keep. The setting's name is from when that was Jita alone.
     jitaKeepDays: Math.max(Math.floor(Number(env.JITA_HISTORY_DAYS)) || 0, 0) || KEEP_DAYS,
-    // How many past days of Jita sales to have. Null, for those who don't load history, only fills in what was missed
+    // How many past days of estimated sales at the trade hubs to have. Null, for those who don't load history, only fills in what was missed
     // since the app first ran.
     jitaFillDays: /^\d+$/.test(env.JITA_FILL_DAYS?.trim() ?? '') ? Number(env.JITA_FILL_DAYS)
       : Number(env.HISTORY_DAYS ?? 1095) > 0 ? 365 : null,

@@ -70,7 +70,7 @@ test('a build costs what was paid, for the ME of its blueprint, also after a cop
   const one = rows.find((r) => r.id === 1), two = rows.find((r) => r.id === 2);
   assert.deepEqual(one.uses.filter((u) => !u.copy).map((u) => u.quantity), [30400, 5700, 2375, 475]);
   assert.equal(two.uses[0].quantity, Math.ceil(32000 * 0.9 * 0.99)); // the structure from Settings only counts in structures
-  const [isogen] = db.prepare('SELECT sell FROM jita_days WHERE type_id = 37 AND day = ?').all(Math.floor((NOW - 5 * DAY) / DAY));
+  const [isogen] = db.prepare('SELECT sell FROM station_days WHERE station_id = 60003760 AND type_id = 37 AND day = ?').all(Math.floor((NOW - 5 * DAY) / DAY));
   assert.equal(one.uses[3].found + two.uses[3].found, 100); // of the last mineral only 100 were bought
   const paid = 30400 * 2 + 5700 * 3 + 2375 * 5, isogenCost = one.uses[3].found * 7 + (475 - one.uses[3].found) * isogen.sell;
   near(one.cost, 1000 + paid + isogenCost);

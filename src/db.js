@@ -53,17 +53,22 @@ CREATE TABLE IF NOT EXISTS history_types (
 CREATE TABLE IF NOT EXISTS history_files (
   day INTEGER PRIMARY KEY, total INTEGER NOT NULL, all_items INTEGER NOT NULL DEFAULT 0);
 
--- The best Jita 4-4 prices at the end of each day, and the days read
-CREATE TABLE IF NOT EXISTS jita_days (
-  type_id INTEGER, day INTEGER, sell REAL, buy REAL, PRIMARY KEY (type_id, day)) WITHOUT ROWID;
-CREATE TABLE IF NOT EXISTS jita_files (day INTEGER PRIMARY KEY);
--- Estimated sales in Jita 4-4, and for how many minutes of each day its orders were watched
-CREATE TABLE IF NOT EXISTS jita_sales (
-  type_id INTEGER, day INTEGER, low INTEGER NOT NULL, high INTEGER NOT NULL, PRIMARY KEY (type_id, day)) WITHOUT ROWID;
--- filled is 1 for days worked out again from EVE Ref's copies of the orders.
-CREATE TABLE IF NOT EXISTS jita_sales_days (day INTEGER PRIMARY KEY, minutes REAL NOT NULL, filled INTEGER NOT NULL DEFAULT 0);
--- The Jita orders as last read, packed, so the estimate goes on where it was after a restart. Only ever one row.
-CREATE TABLE IF NOT EXISTS jita_reading (id INTEGER PRIMARY KEY CHECK (id = 1), at INTEGER NOT NULL, orders BLOB NOT NULL);
+-- The best prices at each trade hub's own station at the end of each day, and the days read
+CREATE TABLE IF NOT EXISTS station_days (
+  station_id INTEGER, type_id INTEGER, day INTEGER, sell REAL, buy REAL, PRIMARY KEY (station_id, type_id, day)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS station_files (station_id INTEGER, day INTEGER, PRIMARY KEY (station_id, day)) WITHOUT ROWID;
+-- Estimated sales at each of those stations. low and high are all of them, buy_low and buy_high the part that was sold to buy orders. That part is
+-- empty for days from before the app told them apart.
+CREATE TABLE IF NOT EXISTS station_sales (
+  station_id INTEGER, type_id INTEGER, day INTEGER, low INTEGER NOT NULL, high INTEGER NOT NULL, buy_low INTEGER, buy_high INTEGER,
+  PRIMARY KEY (station_id, type_id, day)) WITHOUT ROWID;
+-- For how many minutes of each day the orders there were watched. filled is 1 for days worked out again from EVE Ref's copies of the orders, and
+-- outdated is 1 for days counted the way the app first did, which are worked out again.
+CREATE TABLE IF NOT EXISTS station_sales_days (
+  station_id INTEGER, day INTEGER, minutes REAL NOT NULL, filled INTEGER NOT NULL DEFAULT 0, outdated INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (station_id, day)) WITHOUT ROWID;
+-- The orders there as last read, packed, so the estimate goes on where it was after a restart
+CREATE TABLE IF NOT EXISTS station_readings (station_id INTEGER PRIMARY KEY, at INTEGER NOT NULL, orders BLOB NOT NULL);
 
 -- The best prices at the trade hubs besides Jita, and how many of each item sold there per day and at what average price, for the whole region. Then the archive files read for that.
 CREATE TABLE IF NOT EXISTS hub_prices (
@@ -238,12 +243,26 @@ export function connect(file) {
   return db;
 }
 
+/** Before it followed every trade hub, the app had tables for Jita alone. Its sales from then stay until they are worked out again. */
+function moveJitaTables(db) {
+  const has = (table) => db.prepare('SELECT 1 FROM pragma_table_info(?)').get(table);
+  const move = (table, sql) => {
+    if (has(table)) transaction(db, () => db.exec(`${sql}; DROP TABLE ${table}`));
+  };
+  const jita = 60003760;
+  move('jita_days', `INSERT OR IGNORE INTO station_days SELECT ${jita}, type_id, day, sell, buy FROM jita_days`);
+  move('jita_files', `INSERT OR IGNORE INTO station_files SELECT ${jita}, day FROM jita_files`);
+  move('jita_sales', `INSERT OR IGNORE INTO station_sales SELECT ${jita}, type_id, day, low, high, NULL, NULL FROM jita_sales`);
+  move('jita_sales_days', `INSERT OR IGNORE INTO station_sales_days SELECT ${jita}, day, minutes, 0, 1 FROM jita_sales_days`);
+  move('jita_reading', 'SELECT 1');
+}
+
 export function openDb(file) {
   if (file !== ':memory:') mkdirSync(path.dirname(file), { recursive: true });
   const db = connect(file);
   db.exec(SCHEMA);
   // Added after the first release, so databases from then don't have it yet.
-  const added = [['characters', 'roles_checked_at', 'INTEGER'], ['corporations', 'hangar_names', 'TEXT'], ['corporations', 'hangars_at', 'INTEGER'], ['history_files', 'all_items', 'INTEGER NOT NULL DEFAULT 0'], ['jita_sales_days', 'filled', 'INTEGER NOT NULL DEFAULT 0'],
+  const added = [['characters', 'roles_checked_at', 'INTEGER'], ['corporations', 'hangar_names', 'TEXT'], ['corporations', 'hangars_at', 'INTEGER'], ['history_files', 'all_items', 'INTEGER NOT NULL DEFAULT 0'],
     ['types', 'volume', 'REAL'], ['types', 'published', 'INTEGER'], ['types', 'base_price', 'REAL'], ['blueprints', 'root_location_id', 'INTEGER'],
     ['blueprints', 'container_id', 'INTEGER'], ['blueprints', 'container_type_id', 'INTEGER'], ['blueprints', 'container_name', 'TEXT'],
     ['assets', 'hangar', 'INTEGER'], ['assets', 'assembled', 'INTEGER'],
@@ -272,6 +291,7 @@ export function openDb(file) {
       db.exec('INSERT INTO hub_sales (region_id, type_id, day, volume, average) SELECT region_id, type_id, day, volume, average FROM hub_sales_by_day ORDER BY 1, 2, 3; DROP TABLE hub_sales_by_day');
     });
   }
+  moveJitaTables(db);
   // Copies may be used up before the first reading after an update.
   db.exec('INSERT OR IGNORE INTO known_blueprints SELECT item_id, me, runs = -1 FROM blueprints');
   db.exec('CREATE INDEX IF NOT EXISTS assets_hangar ON assets (hangar, owner)');
