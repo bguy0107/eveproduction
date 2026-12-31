@@ -49,7 +49,9 @@ export function saveAssets(db, owner, assets, blueprints, containerNames = new M
         container?.item_id ?? null, container?.type_id ?? null, containerNames.get(container?.item_id) ?? null);
     }
     const addBlueprint = db.prepare('INSERT OR REPLACE INTO blueprints VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+    const remember = db.prepare('INSERT INTO known_blueprints VALUES (?, ?, ?) ON CONFLICT (item_id) DO UPDATE SET me = excluded.me, original = excluded.original');
     for (const b of blueprints) {
+      remember.run(b.item_id, b.material_efficiency, b.runs === -1 ? 1 : 0);
       const container = containerOf(b, byItemId);
       addBlueprint.run(owner, b.item_id, b.type_id, b.quantity, b.runs,
         b.material_efficiency, b.time_efficiency, rootLocation(b, byItemId) ?? null,

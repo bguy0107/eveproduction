@@ -14,10 +14,13 @@ const OPEN = ['active', 'paused', 'ready'];
 
 /** Adds the delivered jobs in a list to those kept. */
 export function saveFinishedJobs(db, owner, jobs) {
-  const add = db.prepare(`INSERT INTO finished_jobs VALUES (${Array(13).fill('?').join()}) ON CONFLICT DO NOTHING`);
+  const add = db.prepare(`INSERT INTO finished_jobs (owner, job_id, activity_id, blueprint_id, blueprint_type_id, product_type_id, runs, successful_runs,
+    cost, installer_id, location_id, started_at, finished_at, licensed_runs, me)
+    VALUES (${Array(14).fill('?').join()}, (SELECT me FROM known_blueprints WHERE item_id = ?)) ON CONFLICT DO NOTHING`);
   for (const j of jobs.filter((job) => job.status === 'delivered')) {
     add.run(owner, j.job_id, j.activity_id, j.blueprint_id ?? null, j.blueprint_type_id, j.product_type_id ?? null, j.runs, j.successful_runs ?? null,
-      j.cost ?? null, j.installer_id ?? null, j.facility_id ?? null, Date.parse(j.start_date), Date.parse(j.completed_date ?? j.end_date));
+      j.cost ?? null, j.installer_id ?? null, j.facility_id ?? null, Date.parse(j.start_date), Date.parse(j.completed_date ?? j.end_date),
+      j.licensed_runs ?? null, j.blueprint_id ?? null);
   }
 }
 

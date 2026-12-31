@@ -45,9 +45,10 @@ export function tradingProfits(events, { since, salesTax, brokerFee }) {
 
 /**
  * The items of these owners together that earned the most, bought and built ones apart.
+ * buildCosts: Map(job -> what one unit it made really cost, or null), see realBuilds()
  * since: from when sales are on record, null when there are no transactions at all
  */
-export function topSold(db, { recipes }, owners, now, calculator, fees, count = 10) {
+export function topSold(db, { recipes }, owners, now, buildCosts, fees, count = 10) {
   const marks = owners.map(() => '?').join();
   const from = now - TRADING_DAYS * DAY, stockFrom = now - STOCK_DAYS * DAY;
   // What a character traded for its corporation is in the corporation's own list.
@@ -58,13 +59,13 @@ export function topSold(db, { recipes }, owners, now, calculator, fees, count = 
     ORDER BY id`).all(...owners, stockFrom, ...owners, from);
   const wanted = new Set(trades.map((t) => t.typeId));
   // Should EVE list a job under both its character and corporation, it is the corporation's.
-  const jobs = db.prepare(`SELECT blueprint_type_id AS blueprintId, product_type_id AS typeId, runs, finished_at AS at FROM finished_jobs
+  const jobs = db.prepare(`SELECT job_id AS id, blueprint_type_id AS blueprintId, product_type_id AS typeId, runs, finished_at AS at FROM finished_jobs
     WHERE owner IN (${marks}) AND finished_at > ? AND (owner LIKE 'corp:%' OR job_id NOT IN (SELECT job_id FROM finished_jobs WHERE owner LIKE 'corp:%'))`)
     .all(...owners, stockFrom);
   // Copying, research and invention don't make what the recipe of their blueprint does.
-  const builds = jobs.filter((j) => wanted.has(j.typeId) && recipes.get(j.blueprintId)?.productId === j.typeId).map(({ blueprintId, typeId, runs, at }) => {
+  const builds = jobs.filter((j) => wanted.has(j.typeId) && recipes.get(j.blueprintId)?.productId === j.typeId).map(({ id, blueprintId, typeId, runs, at }) => {
     const recipe = recipes.get(blueprintId);
-    return { kind: 'build', typeId, at, quantity: runs * recipe.productQuantity, price: calculator.evaluate(recipe).buildCost };
+    return { kind: 'build', typeId, at, quantity: runs * recipe.productQuantity, price: buildCosts.get(id) ?? null };
   });
   const events = [...trades, ...builds].sort((a, b) => a.at - b.at || (a.kind === 'sell') - (b.kind === 'sell'));
   const { bought, built } = tradingProfits(events, { since: from, ...fees });

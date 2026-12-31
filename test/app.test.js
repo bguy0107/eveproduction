@@ -1899,9 +1899,13 @@ test('the dashboard lists what was traded and what was built, apart for the corp
   const corporation = await sold(pilot, 'corporation');
   assert.deepEqual(names(corporation.bought), [['Rifter', 2]]);
   assert.ok(Math.abs(corporation.bought[0].profit - (600 * (1 - 0.03375 - 0.015) - 200 * 1.015)) < 1e-6);
-  // 4 were built, though 10 were sold, at the build cost on the item's own page
+  // 4 were built, though 10 were sold, at the cost on Real Profit
   assert.deepEqual(names(corporation.built), [['Sample Armor Plate', 4]]);
-  assert.ok(Math.abs(corporation.built[0].paid / 4 - (await pilot.get('/items/11545')).buildCost) < 1e-6);
+  const real = await pilot.get('/real-profit');
+  assert.deepEqual(real.rows.map((r) => [r.id, r.owner, r.units, r.sold, r.name]).sort((x, y) => x[0] - y[0]), [[71, `corp:${HOME}`, 4, 4, 'Sample Armor Plate'], [72, 'char:1', 1, 1, 'Sample Armor Plate']]);
+  assert.ok(real.rows[0].cost > 0 && Math.abs(corporation.built[0].paid - real.rows.find((r) => r.id === 71).cost) < 1e-6);
+  assert.deepEqual((await pilot.get('/real-profit?owner=char:1')).rows.map((r) => r.id), [72]);
+  assert.deepEqual((await member.get('/real-profit')).rows, []);
   const personal = await sold(pilot, 'personal'), all = await sold(pilot, 'all');
   assert.deepEqual([names(personal.bought), names(personal.built)], [[], []]);
   assert.deepEqual([names(all.bought), names(all.built)], [[['Rifter', 2]], [['Sample Armor Plate', 5]]]); // job 71 counts once
