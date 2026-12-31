@@ -450,3 +450,49 @@ test('new jobs get the places from Settings, or the only one in the system from 
   assert.deepEqual(science(['Perimeter - Factory'], { buildPlace: 'Jita IV' }), ['Jita IV', null]);
   assert.deepEqual(science(['Perimeter - Factory'], { inventPlace: 'Tama - Lab', copyPlace: 'Jita IV' }), ['Tama - Lab', 'Jita IV']);
 });
+
+test('reactions that use the fewest units go first, but never before one whose output they take', () => {
+  const formula = data.recipeByProduct.get(COMPOSITE), wolf = print(WOLF_BP, -1, 2);
+  const prints = [wolf, print(990_000), print(990_001)];
+  const small = 34, big = PYERITE, build = { ...data.recipes.get(WOLF_BP), materials: [small, big].map((typeID) => ({ typeID, quantity: 100 })) };
+  /** The reactions of a Wolf that takes two things from reactions. sizes: how much each of those uses */
+  const makesOf = (sizes, extra = []) => {
+    const more = [small, big].map((productId, n) => ({ ...formula, blueprintId: 990_000 + n, productId, productQuantity: 1e6, materials: [{ typeID: MEXALLON, quantity: sizes[n] }, ...(n === 0 ? extra : [])] }));
+    const changed = { ...data, recipes: new Map([...data.recipes, [WOLF_BP, build], ...more.map((r) => [r.blueprintId, r])]), recipeByProduct: new Map([...data.recipeByProduct, [build.productId, build], ...more.map((r) => [r.productId, r])]) };
+    const [p] = planQueue(changed, (systems) => createCalculator(changed, market, readSettings({ buildComponents: false, ...systems }), new Map()), [job(wolf, { choices: { [small]: 'build', [big]: 'build' } })],
+      { stock: createStock(), places: new Map([[HERE, 'Here Station']]), everything: prints, usable: prints });
+    return names(p.makes.filter((m) => m.kind === 'reaction'));
+  };
+  assert.deepEqual(makesOf([10, 5000]), [small, big]);
+  assert.deepEqual(makesOf([5000, 10]), [big, small]);
+  assert.deepEqual(makesOf([1, 5000], [{ typeID: big, quantity: 1 }]), [big, small]);
+});
+
+test('each reaction is checked against what the ones before it leave', () => {
+  const reaction = (typeId, needs, more = {}) => ({ step: `make/${typeId}`, typeId, name: `Reaction ${typeId}`, kind: 'reaction', units: 1, materials: needs.map(([id, quantity]) => ({ typeId: id, name: `${id}`, quantity })), ...more });
+  const queued = (makes, more = {}) => ({ id: item++, useStock: false, done: ['buy'], finished: false, apart: false, location: 'Here', reactsAt: 'Here', builtAt: HERE, reactAt: HERE, buying: [], moves: [], makes,
+    build: { typeId: RIFTER, kind: 'manufacturing', units: 1, materials: [] }, ...more });
+  const stack = (type_id, quantity, hangar = 1) => ({ owner: 'corp:1', type_id, quantity, location: HERE, hangar, assembled: 0, container_id: null, container_type_id: null, container_name: null });
+  const there = (jobs, stacks) => { const checks = stepChecks(data, jobs, stacks); return jobs.map((j) => j.makes.map((m) => checks.get(m)?.materials.map((x) => x.there))); };
+  const makes = () => [reaction(1, [[34, 100]]), reaction(2, [[34, 150], [35, 10]]), reaction(3, [[34, 200]])];
+
+  assert.deepEqual(there([queued(makes())], [stack(34, 300), stack(35, 10)]), [[[300], [200, 10], [50]]]);
+  // One that is ticked has already used its materials
+  assert.deepEqual(there([queued(makes(), { done: ['buy', 'make/1'] })], [stack(34, 300), stack(35, 10)]), [[undefined, [300, 10], [150]]]);
+  // It says who took it, and doesn't warn about reactions that wait for their turn
+  const one = queued(makes()), checks = stepChecks(data, [one], [stack(34, 300)]);
+  assert.deepEqual(checks.get(one.makes[2]).materials[0].before, [{ name: 'Reaction 1', job: null, units: 100 }, { name: 'Reaction 2', job: null, units: 150 }]);
+  assert.deepEqual(checks.get(one.makes[0]).materials[0].shared, []);
+  assert.deepEqual(checks.get(one.makes[2]).materials[0].where.map((w) => w.units), [50]);
+  // A reaction takes from the hangar that has everything, so the next one can still find its own together
+  const apart = queued([reaction(1, [[34, 100], [35, 10]]), reaction(2, [[34, 500]])]);
+  assert.equal(stepChecks(data, [apart], [stack(34, 500), stack(34, 100, 2), stack(35, 10, 2)]).get(apart.makes[1]).together, true);
+
+  // The next job gets what the first leaves. What the first still has to buy isn't taken from there.
+  const two = (more) => there([queued([reaction(1, [[34, 100]])], more), queued([reaction(2, [[34, 150]])])], [stack(34, 200)]);
+  assert.deepEqual(two(), [[[200]], [[100]]]);
+  assert.deepEqual(two({ done: [], buying: [{ typeId: 34, buy: 100, toReact: 0 }] }), [[[200]], [[200]]]);
+  assert.deepEqual(two({ builtAt: THERE, reactAt: THERE }), [[[0]], [[200]]]);
+  // Bought for the second one, so that goes first, like in the plan
+  assert.deepEqual(two({ done: [], useStock: true }), [[[50]], [[200]]]);
+});

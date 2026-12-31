@@ -1734,9 +1734,11 @@ function checkTable(materials, nameCell, places, volumeCell) {
   const line = (w) => h('div', { class: w.problem ? 'caution-text' : 'good' }, `${whole.format(w.units)} · ${hangarText(w)}`, w.problem && ` (not counted, ${CANT_USE[w.problem]})`);
   const sharing = (m) => m.shared.length > 0 && h('div', { class: 'caution-text' }, `Not enough for everything here: ${m.shared.map((s) => `${s.name ?? 'another step'} takes ${whole.format(s.units)}`).join(', ')}`);
   const other = (m) => { const label = `Available in ${plural(locationsOf(m), 'other location')}`; return m.elsewhere.length > 0 && h('div', {}, places ? elsewhereButton(label, [m], places) : h('span', { class: 'quiet' }, label)); };
+  // Only for reactions, which take turns
+  const goneFirst = (m) => m.before?.map((b) => h('small', { class: 'quiet' }, `after ${b.name}${b.job && b.job !== b.name ? ` for ${b.job}` : ''} takes ${whole.format(b.units)}`));
   return h('table', { class: 'final-check' }, headRow(...(volumeCell ? ['Item', 'To move', 'Volume'] : ['Material', 'Needed']), 'There', 'Hangars'),
     h('tbody', {}, materials.map((m) => h('tr', {}, h('td', {}, nameCell(m, sharing(m))), h('td', {}, whole.format(m.needed)), volumeCell?.(m),
-      h('td', { class: m.there >= m.needed ? 'good' : 'caution-text' }, whole.format(m.there), m.there < m.needed && h('small', {}, `${whole.format(m.needed - m.there)} short`)),
+      h('td', { class: m.there >= m.needed ? 'good' : 'caution-text' }, whole.format(m.there), m.there < m.needed && h('small', {}, `${whole.format(m.needed - m.there)} short`), goneFirst(m)),
       h('td', { class: 'hangars' }, m.where.length ? m.where.map(line) : h('span', { class: 'quiet' }, 'None there'), other(m))))));
 }
 
@@ -1749,7 +1751,7 @@ function finalMaterials(job, places, field = 'Build at', key = `queue-final/${jo
   return fold(key, label, h('strong', { class: all ? 'good' : 'caution-text' }, `${ready}/${materials.length}`), [
     h('div', { class: 'scroll' }, checkTable(materials, (m, note) => m.copies ? h('div', { class: 'item' }, icon(m.typeId, 'bpc'), h('div', {}, `${m.name} copies`, h('small', {}, 'Counted in runs', note))) : itemCell(m, note), places)),
     all && !together && h('p', { class: 'caution-text' }, NOT_TOGETHER),
-    h('p', { class: 'quiet small' }, `What is at ${job.location} now, for this step alone. EVE updates assets about once an hour, so what you just moved or built can be missing.`)]);
+    h('p', { class: 'quiet small' }, `What is at ${job.location} now, ${job.build?.kind === 'reaction' ? 'less what the reactions before this one take' : 'for this step alone'}. EVE updates assets about once an hour, so what you just moved or built can be missing.`)]);
 }
 
 /** Says that some of what a job still has to buy is at other places. buying: those materials */
@@ -1761,13 +1763,14 @@ function materialsThere(m, job, places) {
   const { check } = m, reaction = m.kind === 'reaction', complete = job.finished || job.done.includes(m.step);
   const shared = check?.materials.some((x) => x.shared.length), all = check?.ready === m.materials.length;
   const card = () => !check ? h('table', {}, h('tbody', {}, m.materials.map((x) => h('tr', {}, h('td', {}, x.name), h('td', {}, whole.format(x.quantity))))))
-    : [checkTable(check.materials, (x, note) => [x.name, note && h('small', {}, note)]), h('p', { class: 'quiet small' }, `What is at ${reaction ? job.reactsAt : job.location} now.`),
+    : [checkTable(check.materials, (x, note) => [x.name, note && h('small', {}, note)]), h('p', { class: 'quiet small' }, `What is at ${reaction ? job.reactsAt : job.location} now${reaction ? ', less what the reactions before this one take' : ''}.`),
       all && !check.together && h('p', { class: 'caution-text small' }, NOT_TOGETHER)];
   const elsewhere = check?.materials.filter((x) => x.elsewhere.length) ?? [], short = check ? m.materials.length - check.ready : 0;
   const label = `${elsewhere.length < short ? `${elsewhere.length} of ${short} missing available` : 'Available'} in other locations`;
   return [withCard(h('div', { class: 'more-places step-check', tabIndex: 0, 'aria-describedby': 'hover-card' },
     complete ? h('strong', { class: 'good' }, 'Complete') : !check ? plural(m.materials.length, 'material') : h('strong', { class: all ? 'good' : 'caution-text' }, `${all ? '✓ ' : ''}${check.ready}/${m.materials.length} there`),
     check && !all && h('small', {}, `Missing ${check.materials.filter((x) => x.there < x.needed).map((x) => x.name).join(', ')}`),
+    check?.materials.some((x) => x.there < x.needed && x.before.length) && h('small', {}, 'Reactions that go first take some of it'),
     all && shared && h('small', { class: 'caution-text' }, 'Something else here needs them too'), all && !shared && !check.together && h('small', { class: 'caution-text' }, 'In different hangars'),
     !check && !complete && h('small', {}, `Fill in ${reaction ? 'React at' : 'Build at'} to check`)), card),
   elsewhere.length > 0 && elsewhereButton(label, elsewhere, places, { 'aria-label': `${label}: materials for ${m.name}` })];

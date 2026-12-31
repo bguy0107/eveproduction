@@ -580,7 +580,9 @@ function planJob(data, calculator, job, stock, prints, { buyReactions, optimal }
   const feeds = new Set();
   for (const m of makes.toReversed().sort((a, b) => b.level - a.level)) if (m.kind === 'reaction' || feeds.has(m.typeId)) for (const x of m.materials) feeds.add(x.typeId);
   for (const m of makes) m.phase = !apart ? 0 : m.kind === 'reaction' ? 1 : feeds.has(m.typeId) ? 0 : 2;
-  makes.sort((a, b) => a.phase - b.phase || a.level - b.level || b.kind.localeCompare(a.kind) || a.name.localeCompare(b.name));
+  // Of the reactions that can be run together, those that use the fewest units go first. stepChecks() gives them the materials in this order.
+  const uses = (m) => m.kind === 'reaction' ? m.materials.reduce((sum, x) => sum + x.quantity, 0) : 0;
+  makes.sort((a, b) => a.phase - b.phase || a.level - b.level || b.kind.localeCompare(a.kind) || uses(a) - uses(b) || a.name.localeCompare(b.name));
 
   const total = missing.length ? null : spent();
   // Bought only because the blueprint isn't there. What making them would save shows whether it is worth getting.
@@ -752,16 +754,70 @@ export function needMore(before, after) {
     && [...toBuy(j)].some(([typeId, units]) => units > (earlier.get(j.id).get(typeId) ?? 0)));
 }
 
+/**
+ * Gives out what lies at each place to the reactions one by one. Within a job each takes all it needs, even if that isn't enough to run it.
+ * From one job to the next, what a job still has to buy isn't taken from what is there.
+ * @returns Map(step -> Map(typeId -> { where: what the ones before it leave, before: [{ name, job, units }] })). job: null for the same job
+ */
+function reactionTurns(data, jobs, steps, whereIs) {
+  const turns = new Map(), gone = new Map(); // gone: what the jobs before took, by the stack from whereIs()
+  // The same order as in planQueue()
+  const first = (j) => j.done.includes('buy') || !j.useStock;
+  for (const job of [...jobs.filter(first), ...jobs.filter((j) => !first(j))]) {
+    const open = steps.get(job), took = []; // what the reactions of this job take
+    for (const step of open) {
+      if (step.what.to || step.what.kind !== 'reaction' || !step.known) continue;
+      const mine = new Map();
+      for (const { typeId } of step.what.materials) {
+        const stacks = whereIs(typeId, step.place), before = new Map();
+        const add = ({ name, units }, jobName) => { const key = `${name}/${jobName}`; before.set(key, { name, job: jobName, units: units + (before.get(key)?.units ?? 0) }); };
+        const where = stacks.map((stack) => {
+          const earlier = gone.get(stack) ?? [], here = took.filter((t) => t.stack === stack);
+          for (const t of earlier) add(t, t.job);
+          for (const t of here) add(t, null);
+          return { ...stack, stack, units: stack.units - [...earlier, ...here].reduce((sum, t) => sum + t.units, 0) };
+        }).filter((w) => w.units > 0);
+        mine.set(typeId, { where, before: [...before.values()] });
+      }
+      // It takes from a hangar or container that has everything, if there is one.
+      const placeOf = (w) => [w.owner, w.hangar, w.containerId].join('/'), full = new Map();
+      for (const { typeId, quantity } of step.what.materials) for (const w of mine.get(typeId).where) if (!w.problem && w.units >= quantity) full.set(placeOf(w), (full.get(placeOf(w)) ?? 0) + 1);
+      const from = [...full].find(([, n]) => n === step.what.materials.length)?.[0];
+      for (const { typeId, quantity } of step.what.materials) {
+        let rest = quantity;
+        for (const w of mine.get(typeId).where.filter((x) => !x.problem).sort((a, b) => (placeOf(b) === from) - (placeOf(a) === from))) {
+          const units = Math.min(rest, w.units);
+          if (units) took.push({ stack: w.stack, typeId, place: step.place, name: step.what.name, units });
+          rest -= units;
+        }
+      }
+      for (const m of mine.values()) for (const w of m.where) delete w.stack;
+      turns.set(step, mine);
+    }
+    for (const list of Map.groupBy(took, (t) => `${t.place}/${t.typeId}`).values()) {
+      let rest = stillTakes(job, open, list[0].typeId, list[0].place);
+      for (const { stack, name, units } of list) {
+        const taken = Math.min(rest, units);
+        if (taken) gone.set(stack, [...gone.get(stack) ?? [], { name, units: taken, job: data.types.get(job.build.typeId).name }]);
+        rest -= taken;
+      }
+    }
+  }
+  return turns;
+}
+
 /** The types of everything the steps of these jobs take */
 export const materialsOf = (jobs) => [...new Set(jobs.flatMap((j) => [...j.makes, ...j.moves, j.build]).flatMap((s) => s.materials.map((m) => m.typeId)))];
 
 /**
  * Checks whether what each step takes is at the place it is done, and in which hangars. This only goes by what lies there now, not
  * by what is still being made. Moving things between the two places of a job is a step too, done where they come from.
+ * Reactions take turns: each only has what the ones before it leave, in the order of the job, and those of jobs that come first.
  * @param jobs   from planQueue()
  * @param stacks from stacksOf(), for the types in materialsOf()
  * @returns Map(one of a job's makes or moves, or its build -> { ready, together, materials }), without steps that are done, and
  *          those whose place isn't filled in. A material there isn't enough of says in elsewhere at which other places there is some.
+ *          before: which reactions take some of it first, already left out of there
  */
 export function stepChecks(data, jobs, stacks) {
   const lying = Map.groupBy(stacks, (s) => `${s.location}/${s.type_id}`), wheres = new Map();
@@ -779,22 +835,26 @@ export function stepChecks(data, jobs, stacks) {
   };
   const notAt = (typeId, place) => [...new Set((placesOf.get(typeId) ?? []).map((s) => s.location))].filter((l) => l !== place)
     .flatMap((location) => whereIs(typeId, location).map((w) => ({ ...w, location })));
-  const usable = (typeId, place) => whereIs(typeId, place).reduce((sum, w) => sum + (w.problem ? 0 : w.units), 0);
 
   const steps = new Map(jobs.map((job) => [job, openSteps(job)]));
   const checks = new Map();
+  const isReaction = (step) => !step.what.to && step.what.kind === 'reaction';
+  const turns = reactionTurns(data, jobs, steps, whereIs);
   for (const [job, open] of steps) for (const step of open.filter((s) => s.known)) {
     const { what, place } = step;
     const inOne = new Map();
     const materials = what.materials.map(({ typeId, name, quantity: needed }) => {
-      const where = whereIs(typeId, place), there = usable(typeId, place);
+      const { where, before } = turns.get(step)?.get(typeId) ?? { where: whereIs(typeId, place), before: [] };
+      const there = where.reduce((sum, w) => sum + (w.problem ? 0 : w.units), 0);
       for (const w of where) if (!w.problem && w.units >= needed) {
         const key = [w.owner, w.hangar, w.containerId].join('/');
         inOne.set(key, (inOne.get(key) ?? 0) + 1);
       }
       // Enough for this step, but not once something else has taken its share. name: null for another step of this job
-      const others = there < needed ? [] : jobs.map((j) => ({ name: j === job ? null : data.types.get(j.build.typeId).name, units: stillTakes(j, steps.get(j).filter((s) => s !== step), typeId, place) })).filter((o) => o.units > 0);
-      return { typeId, name, needed, there, where, elsewhere: there < needed ? notAt(typeId, place) : [], shared: needed + others.reduce((sum, o) => sum + o.units, 0) > there ? others : [] };
+      // Reactions don't count against each other, because they take turns. What they make still does.
+      const besides = (j) => isReaction(step) ? steps.get(j).map((s) => isReaction(s) ? { ...s, what: { ...s.what, materials: [] } } : s) : steps.get(j).filter((s) => s !== step);
+      const others = there < needed ? [] : jobs.map((j) => ({ name: j === job ? null : data.types.get(j.build.typeId).name, units: stillTakes(j, besides(j), typeId, place) })).filter((o) => o.units > 0);
+      return { typeId, name, needed, there, before, where, elsewhere: there < needed ? notAt(typeId, place) : [], shared: needed + others.reduce((sum, o) => sum + o.units, 0) > there ? others : [] };
     });
     // One job in EVE takes everything from one hangar or container.
     checks.set(what, { ready: materials.filter((m) => m.there >= m.needed).length, together: [...inOne.values()].includes(materials.length), materials });

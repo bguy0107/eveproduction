@@ -392,6 +392,10 @@ Everyone has a queue of their own. A blueprint you add is a job.
   counts what lies there now, whether or not **Use Items Already In Hangar** is on for the job, for the owner picked at the top. Things in a ship, assembled ships and what
   isn't in a corporation hangar are listed but don't count, because a job can't use them like that. It warns when another step or job needs the same materials
   and there isn't enough for all, and when they aren't together in one hangar or container, which a job in EVE needs.
+- **Reactions take turns.** Of the reactions that can be run at the same time, the one that uses the fewest units of materials, all added up, is at the top. One that
+  needs what another makes always comes after it. Each is checked against what is left once the ones above it have taken all they need, even when one above can't
+  be run yet. The amounts under **Materials** say which reactions go first and how much they take. Reactions of other jobs at the same place count too, in the order in which jobs
+  share what is in your hangars, but what such a job still has to buy isn't taken from what is there. A reaction that is ticked takes nothing. The order of the jobs themselves stays yours.
 - **Available in other locations** shows when a step lacks something that you have at another station or structure. Press it for a popup with each place, how much is there, and
   in which hangar and container. It is in the Final Materials Check, on the lines of reactions and components, in the list of what to transport, and with what there is to buy.
   Next to a check it counts everything that lies there, even if another job needs it. Next to what to buy, what other jobs take is left out.
