@@ -804,7 +804,7 @@ For example, with a minimum of 10% and 1,000 sold per day, without fees:
 
 These tell how often other people change their orders for an item, so you know what to expect after you change yours.
 
-- 🔥 **Prices keep changing:** 3 or more changes in the last hour. Others may beat a new price of yours again soon.
+- 🔥 **Prices keep changing:** 3 or more changes in the last 4 hours. Others may beat a new price of yours again soon.
 - 🧊 **Prices hardly change:** no change in the last 24 hours. A new price of yours may hold for a while.
 - **Neither:** anything in between, or nobody else has an order there.
 
@@ -815,7 +815,7 @@ How changes are counted:
   and neither do buy orders with a minimum amount.
 - **No extra requests:** EVE tells when each order was placed or last got a new price, so one check is enough. It only tells the last time. When someone changes
   the same order more than once, the app counts the changes that it saw between checks, so an item that it checks once an hour can have more changes than it shows.
-- **The hour and the 24 hours** count back from the item's last check. Point at the icon for both numbers and the time of the latest change.
+- **The 4 and the 24 hours** count back from the item's last check. Point at the icon for both numbers and the time of the latest change.
 - These icons only inform. They don't change the order of the list, the number in the menu or the other signs.
 - The limits are at the top of `src/orders.js`.
 

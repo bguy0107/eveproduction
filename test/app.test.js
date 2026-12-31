@@ -1734,9 +1734,9 @@ test('a flame shows when others keep changing their orders, and an ice cube when
     return [sign, recent, day];
   };
   const fresh = () => db.exec('DELETE FROM market_books');
-  assert.deepEqual(after([listing(1, 90, 10), listing(2, 91, 20), listing(3, 92, 59)]), ['busy', 3, 3]); // not their own order
+  assert.deepEqual(after([listing(1, 90, 10), listing(2, 91, 20), listing(3, 92, 239)]), ['busy', 3, 3]); // not their own order
   fresh();
-  assert.deepEqual(after([listing(1, 90, 10), listing(2, 91, 20), listing(3, 92, 61)]), [null, 2, 3]);
+  assert.deepEqual(after([listing(1, 90, 10), listing(2, 91, 20), listing(3, 92, 241)]), [null, 2, 3]);
   fresh();
   assert.deepEqual(after([listing(1, 90, 1441), listing(2, 91, 5000)]), ['still', 0, 0]);
   fresh();
@@ -1750,7 +1750,7 @@ test('a flame shows when others keep changing their orders, and an ice cube when
   after([listing(1, 89, -10)], now + 10 * minute);
   assert.deepEqual(after([listing(1, 88, -20)], now + 20 * minute), ['busy', 3, 3]);
   assert.deepEqual(after([listing(2, 95, 5000)], now + 30 * minute), ['busy', 3, 3]);
-  assert.deepEqual(after([listing(2, 95, 5000)], now + 90 * minute), [null, 0, 3]);
+  assert.deepEqual(after([listing(2, 95, 5000)], now + 270 * minute), [null, 0, 3]);
 });
 
 test('open orders are counted out of what the skills of a character allow', async (t) => {

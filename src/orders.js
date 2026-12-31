@@ -44,7 +44,7 @@ const TOP_ORDERS = 5; // shown with the caution sign
 // How often others change their prices, told by this many of the best-priced orders on one side. These set the flame and the ice cube.
 const WATCHED_ORDERS = 10;
 const BUSY_CHANGES = 3; // a flame from this many changes...
-const BUSY_MS = 60 * MINUTE; // ...in this time
+const BUSY_MS = 4 * 60 * MINUTE; // ...in this time
 const STILL_MS = 24 * 60 * MINUTE; // an ice cube without any change in this time
 
 // Everyone can have 5 orders, and each level of these skills adds more: Trade, Retail, Wholesale and Tycoon.
