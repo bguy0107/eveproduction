@@ -400,7 +400,7 @@ const placedBy = (characterId) => (o) => o.owner === `char:${characterId}` || o.
 /**
  * The same for every owner someone can see, or only the orders that one character placed, without the ones that another of these orders
  * already covers. state can also be opened: waiting for prices from after someone opened its market
- * smallAhead: as from fewAhead(), when so little is ahead of an order that it may not need a new price
+ * smallAhead: as from fewAhead(), when a single small order is ahead of an order, so it may not need a new price
  * marketAfter: as from afterSmallOrders(), the best prices once the small orders in front have sold
  */
 export function comparedOrders(db, visible, now, characterId = null) {
@@ -414,7 +414,7 @@ export function comparedOrders(db, visible, now, characterId = null) {
   }));
   return listed.map(({ regionId, top, marketAfter, ...o }) => {
     const daily = sales.get(regionId)?.get(o.typeId) ?? null;
-    const few = o.state === 'beaten' ? fewAhead(o.unitsAhead, o.left, daily) : null;
+    const few = o.state === 'beaten' && o.ahead === 1 ? fewAhead(o.unitsAhead, o.left, daily) : null;
     return { ...o, daily, marketAfter: marketAfter(daily), smallAhead: few && { ...few, units: o.unitsAhead, top } };
   });
 }

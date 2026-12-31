@@ -684,8 +684,8 @@ Each order is compared with everyone else's orders for the same item at the same
 - **Several orders for one item** at the same station: only your lowest sell order is listed, and only your highest buy order, whether
   or not someone else beats it. It says how many more there are. Once that one has the best price at the station, the item leaves the
   list, unless you pick the status "Best price". The ISK totals count all of them.
-- **Signs** left of the Open button help to decide whether an order needs a new price: a [yellow caution sign](#the-caution-sign) when little is
-  ahead of it, and a [red stop sign](#the-stop-sign) when the item's margin is low, which also tells whether small orders are the cause. An order can have both.
+- **Signs** left of the Open button help to decide whether an order needs a new price: a [yellow caution sign](#the-caution-sign) when only
+  one small order is ahead of it, and a [red stop sign](#the-stop-sign) when the item's margin is low, which also tells whether small orders are the cause. An order can have both.
 - **Buy orders placed elsewhere** don't count, even when their range reaches the station.
 - **Buy orders with a minimum amount** higher than yours don't count, because they don't take smaller sales.
 - **Player structures** only show their market to characters who can use it, which is what `esi-markets.structure_markets.v1` is for. If EVE
@@ -711,23 +711,25 @@ login. The page only lists the ones that the character you trade with placed.
 
 ### The caution sign
 
-A yellow sign means that only a few units are ahead of your order. They may sell out soon, so waiting can be better than changing your price.
-The app adds up the units left in **every better-priced order of other people** at the same station, on the same side. One small
-order and several small ones count the same way. The sign shows when either of these is true:
+A yellow sign means that **only one order** of someone else is ahead of yours at the station, and that it is small. It may sell out soon, so waiting can be
+better than changing your price. The order ahead is small when either of these is true:
 
-1. **They should sell quickly:** the units ahead are 10% or less of what sells in a day.
-2. **They are small next to your order:** the units ahead are 10% or less of what your order has left, and no more than half a day of sales.
+1. **It should sell quickly:** it has 10% or less of what sells in a day.
+2. **It is small next to your order:** it has 10% or less of what your order has left, and no more than half a day of sales.
    This is for items that sell slowly, where 10% of a day is less than one unit.
+
+With **2 or more orders ahead** there is no sign, however small they are.
 
 | Sold per day | Your order | Ahead of you | Sign |
 | --- | --- | --- | --- |
-| 1,000 | 500 | 40 + 30 + 20 = 90 | Yes, by the first rule |
-| 1,000 | 500 | 60 + 300 = 360 | No |
+| 1,000 | 500 | 90 | Yes, by the first rule |
+| 1,000 | 500 | 360 | No, too large |
+| 1,000 | 500 | 40 + 30 | No, two orders |
 | 5 | 20 | 1 | Yes, by the second rule |
-| 5 | 20 | 4 | No |
+| 5 | 20 | 4 | No, too large |
 
 - **Sold per day** is the average of the last 30 days. EVE only gives it for the whole region, with sales to buy orders and from sell
-  orders together. So the units ahead can take longer to sell than the percentage suggests.
+  orders together. So the order ahead can take longer to sell than the percentage suggests.
 - **No sales figures, no sign:** that goes for items that didn't sell in those 30 days, stations outside the regions of the five trade hubs, and a
   new server that is still loading its [market history](#market-history). The order then counts as any other that is undercut or outbid.
 - **What doesn't count as ahead:** your own orders, orders at the same price as yours, and buy orders with a minimum amount higher than yours.

@@ -332,7 +332,7 @@ export function createServer({ db, config, gaps = null, esi, sso, accounts, sync
       openContracts: openContracts(db, visibleOwners(req.user.id), Date.now()),
       contractsIn: schedule.msUntil(CONTRACT_JOB),
       contractsVersion: readsVersion(db, CONTRACTS, visibleOwners(req.user.id)),
-      // Not those with a caution sign: the few units ahead of them may sell out by themselves.
+      // Not those with a caution sign: the single small order ahead of them may sell out by itself.
       // The margin of each, or null, because the browser remembers which margins get a stop sign and don't count either.
       beatenMargins: traded.filter((o) => o.state === 'beaten' && !o.smallAhead).map((o) => marginOf(o.market, orderFees(o.locationId))),
       ordersIn: schedule.msUntil(ORDER_JOB),

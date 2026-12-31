@@ -1646,7 +1646,7 @@ test('few units ahead are judged by what sells in a day and by the size of the o
   assert.deepEqual([reason(1, 1000, 0), reason(1, 1000, null)], [null, null]); // nothing sells, or nobody knows
 });
 
-test('the caution sign counts all better orders of others together, with the sales of their region', async (t) => {
+test('the caution sign is for a single small order ahead, next to the sales of its region', async (t) => {
   const { db, browser } = await startApp(t);
   const pilot = browser();
   await pilot.signIn('1-corp');
@@ -1658,7 +1658,7 @@ test('the caution sign counts all better orders of others together, with the sal
     saveBook(db, 777, typeId, [mine, ...others]);
     return comparedOrders(db, [owner], now).find((o) => o.id === 900);
   };
-  const small = [other(1, 97, 40), other(2, 98, 30), other(3, 99, 20)];
+  const small = [other(1, 97, 90)];
   const row = db.prepare('INSERT OR REPLACE INTO hub_sales VALUES (?, ?, ?, ?, 1)'), file = db.prepare('INSERT OR REPLACE INTO hub_files VALUES (?, ?, 1)');
   forgetSales(db);
   for (const d of [day, day - 1]) file.run(10000043, d);
@@ -1667,12 +1667,11 @@ test('the caution sign counts all better orders of others together, with the sal
   db.prepare('INSERT INTO history_days VALUES (?, ?, 1, 1, 1, 1000)').run(typeId, day);
 
   for (const region of [10000043, 10000002]) {
-    assert.deepEqual(compared(region, small).smallAhead, { reason: 'day', daily: 1000, units: 90,
-      top: [{ id: 1, left: 40 }, { id: 2, left: 30 }, { id: 3, left: 20 }, { id: 900, left: 500 }] });
-    assert.equal(compared(region, [other(1, 97, 60), other(2, 98, 300)]).smallAhead, null);
+    assert.deepEqual(compared(region, small).smallAhead, { reason: 'day', daily: 1000, units: 90, top: [{ id: 1, left: 90 }, { id: 900, left: 500 }] });
+    assert.equal(compared(region, [other(1, 97, 360)]).smallAhead, null);
+    assert.equal(compared(region, [other(1, 97, 5), other(2, 98, 5)]).smallAhead, null); // two are too many, however small
   }
-  // The sixth order ahead counts too, those at the same price or behind don't
-  assert.equal(compared(10000043, [1, 2, 3, 4, 5, 6].map((i) => other(i, 90 + i, 17))).smallAhead, null);
+  // Those at the same price or behind don't count
   assert.equal(compared(10000043, [...small, other(4, 100, 9000), other(5, 101, 9000)]).smallAhead.units, 90);
   assert.equal(compared(10000001, small).smallAhead, null); // no sales figures for that region
   assert.equal((await pilot.get('/me')).beatenMargins.length, 1);
