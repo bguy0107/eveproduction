@@ -434,6 +434,13 @@ test('a job can leave what is in the hangars to the others, and keep what is its
   assert.equal(first(plates([])), 59);
   assert.equal(first(plates([`make/${PLATE}`])), 1);
   assert.equal(first(plates([`make/${PLATE}`, 'buy'])), 1);
+  // Also when both use what is in the hangars, and the other comes first
+  const both = (done, more) => plan([job(wolf, { done: ['buy'] }), job(wolf, { choices: { [PLATE]: 'build' }, done, ...more })], all, { stock: new Map([[PLATE, 60]]) }).map(first);
+  assert.deepEqual(both(['buy']), [59, 1]);
+  assert.deepEqual(both([`make/${PLATE}`, 'buy']), [1, 59]);
+  assert.deepEqual(both([`make/${PLATE}`]), [1, 59]);
+  assert.equal(both([`make/${PLATE}`, 'buy', 'build'])[0], 59); // finished, so it needs no more
+  assert.equal(both([`make/${PLATE}`, 'buy'], { location: 'There Station' })[0], 59); // they are at another place
 });
 
 test('new jobs get the places from Settings, or the only one in the system from there', () => {
@@ -493,6 +500,10 @@ test('each reaction is checked against what the ones before it leave', () => {
   assert.deepEqual(two(), [[[200]], [[100]]]);
   assert.deepEqual(two({ done: [], buying: [{ typeId: 34, buy: 100, toReact: 0 }] }), [[[200]], [[200]]]);
   assert.deepEqual(two({ builtAt: THERE, reactAt: THERE }), [[[0]], [[200]]]);
+  // What the second one made is kept for it, though the first comes before it. That one can have the 50 that are left over
+  const kept = [queued([reaction(1, [[34, 100]])]), queued([reaction(34, []), reaction(2, [[34, 150]])], { done: ['buy', 'make/34'] })];
+  assert.deepEqual(there(kept, [stack(34, 200)]), [[[50]], [undefined, [150]]]);
+  assert.deepEqual(stepChecks(data, kept, [stack(34, 200)]).get(kept[0].makes[0]).materials[0].before, [{ name: 'Rifter', job: 'Rifter', units: 150 }]);
   // Bought for the second one, so that goes first, like in the plan
   assert.deepEqual(two({ done: [], useStock: true }), [[[50]], [[200]]]);
 });

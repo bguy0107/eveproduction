@@ -395,7 +395,7 @@ Everyone has a queue of their own. A blueprint you add is a job.
 - **Reactions take turns.** Of the reactions that can be run at the same time, the one that uses the fewest units of materials, all added up, is at the top. One that
   needs what another makes always comes after it. Each is checked against what is left once the ones above it have taken all they need, even when one above can't
   be run yet. The amounts under **Materials** say which reactions go first and how much they take. Reactions of other jobs at the same place count too, in the order in which jobs
-  share what is in your hangars, but what such a job still has to buy isn't taken from what is there. A reaction that is ticked takes nothing. The order of the jobs themselves stays yours.
+  share what is in your hangars, but what such a job still has to buy isn't taken from what is there. What another job made in a step that is ticked is kept for that job. A reaction that is ticked takes nothing. The order of the jobs themselves stays yours.
 - **Available in other locations** shows when a step lacks something that you have at another station or structure. Press it for a popup with each place, how much is there, and
   in which hangar and container. It is in the Final Materials Check, on the lines of reactions and components, in the list of what to transport, and with what there is to buy.
   Next to a check it counts everything that lies there, even if another job needs it. Next to what to buy, what other jobs take is left out.
@@ -412,7 +412,8 @@ Everyone has a queue of their own. A blueprint you add is a job.
   you queued yourself is still run.
 - **Use Items Already In Hangar** is a check box on each job, off for a new one. (In the Invention Queue it starts on.) It uses what you have toward the build, so it isn't on the list to buy. It still counts as a
   cost: what it costs to buy or, when that is less, what it costs this job to make. It never counts for more than what it saves the job, so checking the box doesn't make a job look worse. With it off, the job takes nothing from your hangars and everything it needs is on the list to buy.
-- **How jobs share what is in your hangars:** an item is never counted for two jobs.
+- **How jobs share what is in your hangars:** an item is never counted for two jobs. What a job made is its own: once you tick a reaction or component, what that job still
+  needs of it is kept for that job, whichever comes first below.
   1. First come jobs whose step to buy materials is ticked, because those were bought for them, from the top of the queue down. For a job with the check box off, what you
      bought or made for it is set aside in the same way, as far as its unticked steps still take it, so no other job counts on it.
   2. Then the [Invention Queue](#invention-queue) takes what it needs.

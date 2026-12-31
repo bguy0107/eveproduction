@@ -673,20 +673,31 @@ function stillTakes(job, steps, typeId, place) {
   return Math.max(0, units);
 }
 
-/** Takes out what was bought or made for a job that doesn't use what is in the hangars, so the others can't use it either. */
-export function keepApart(job, stock) {
-  const steps = openSteps(job);
+/**
+ * Takes out what was bought or made for a job, so the others can't use it either: what its open steps still take.
+ * @param job  planned as if there is nothing in the hangars
+ * @param only whether to take something of this type, or left out for everything
+ * @returns [{ typeId, location, units }], what was taken from where
+ */
+export function keepApart(job, stock, only = () => true) {
+  const steps = openSteps(job), kept = [];
   for (const place of new Set(steps.map((s) => s.place))) {
     if (place === null && job.location !== null) continue; // they have nothing there
     for (const typeId of new Set(steps.filter((s) => s.place === place).flatMap((s) => s.what.materials.map((m) => m.typeId)))) {
+      if (!only(typeId)) continue;
+      const before = stock.left(typeId);
       stock.take(typeId, stillTakes(job, steps, typeId, place), place ?? undefined);
+      const after = new Map(stock.left(typeId).map((e) => [e.location, e.units]));
+      for (const { location, units } of before) if (units > (after.get(location) ?? 0)) kept.push({ typeId, location, units: units - (after.get(location) ?? 0) });
     }
   }
+  return kept;
 }
 
 /**
  * Plans every queued job, oldest first. They share what someone has: what one job uses, the next can't. Jobs whose materials were
  * bought come before the others in that, or another job would use those while the shopping list leaves out what is then missing.
+ * What a job made in the steps that are ticked is only for that job, for as far as its other steps still take it.
  * A job with use_stock off counts nothing it has. What was bought or made for it is kept apart, before the others get anything.
  * Job fees are those of the system a job is built in, and for the reactions that make its parts, of the system those are run in.
  * Without a place for reactions they are run where the job is built, or if they can't be, in the reaction system of the settings.
@@ -713,7 +724,8 @@ export function planQueue(data, calculatorIn, queue, { stock, places, everything
   const items = new Map(everything.map((b) => [b.item_id, b]));
   const taken = new Set(queue.filter((j) => !isFinished(j)).map((j) => j.item_id));
   const prints = usablePrints(usable.filter((b) => b.runs === -1 || !taken.has(b.item_id)));
-  const planOne = (j) => {
+  /** bare: as if there is nothing in the hangars, and without using anything up */
+  const planOne = (j, bare = false) => {
     const live = items.get(j.item_id);
     const print = j.item_id === null ? null : { me: live?.me ?? j.me, te: live?.te ?? j.te };
     const finished = isFinished(j);
@@ -734,20 +746,29 @@ export function planQueue(data, calculatorIn, queue, { stock, places, everything
     const reactsKnown = reactsAt !== null && (canReact || reactLocation !== null);
     job.reactPlace = reactsKnown ? job.reactAt ?? placeId(reactsAt, NOWHERE) : undefined;
     // A finished job takes nothing away from the others.
-    const plan = planJob(data, calculator, job, finished || !j.use_stock ? createStock() : stock, finished ? structuredClone(prints) : prints, { buyReactions, optimal });
+    const plan = planJob(data, calculator, job, bare || finished || !j.use_stock ? createStock() : stock, bare || finished ? structuredClone(prints) : prints, { buyReactions, optimal });
     const planned = { id: j.id, setup: j.setup ?? null, useStock: Boolean(j.use_stock), useOre: Boolean(j.use_ore), oreSaved: j.ore_saved ?? 0, printThere: Boolean(live) && (job.at === undefined || live.location === job.at), printPlace: live?.location ?? null, blueprintId: j.blueprint_id, finished, done: j.done, copyRuns: j.copy_runs, mostRuns: j.copy_runs ?? MAX_RUNS, print, location: j.location, builtAt: known(job.at),
       // Where the reactions for its parts are run. reactsAt is null while that isn't known.
       reactLocation, reactsAt: reactsKnown ? reactsAt : null, reactAt: reactsAt === null ? null : known(placeId(reactsAt, NOWHERE)), canReact, reactSystemKnown: Boolean(reactSystem) && canReact, apart, placeKnown: job.at !== NOWHERE,
       facilities: calculator.facilities, systemKnown: Boolean(system), noReactions: isReaction && Boolean(system) && !canReact,
       printAt: live && job.at !== undefined && live.location !== job.at ? live.location : null, gone: j.item_id !== null && !live, ...plan };
-    if (!planned.useStock) keepApart(planned, stock);
+    if (!planned.useStock && !bare) keepApart(planned, stock);
     return planned;
   };
   const planned = queue.filter((j) => data.recipes.has(j.blueprint_id));
   const first = (j) => j.done.includes('buy') || !j.use_stock;
-  const plans = new Map(planned.filter(first).map((j) => [j, planOne(j)]));
+  const order = [...planned.filter(first), ...planned.filter((j) => !first(j))], own = new Map();
+  for (const j of order) {
+    const made = new Set(j.done.filter((s) => s.startsWith('make/')).map((s) => Number(s.slice(5))));
+    if (made.size && !isFinished(j)) own.set(j, keepApart(planOne(j, true), stock, (typeId) => made.has(typeId)));
+  }
+  const inTurn = (j) => {
+    for (const { typeId, location, units } of own.get(j) ?? []) stock.add(typeId, location, units);
+    return planOne(j);
+  };
+  const plans = new Map(planned.filter(first).map((j) => [j, inTurn(j)]));
   reserve({ stock, prints, taken });
-  for (const j of planned) if (!plans.has(j)) plans.set(j, planOne(j));
+  for (const j of planned) if (!plans.has(j)) plans.set(j, inTurn(j));
   return planned.map((j) => plans.get(j));
 }
 
@@ -768,14 +789,26 @@ export function needMore(before, after) {
 
 /**
  * Gives out what lies at each place to the reactions one by one. Within a job each takes all it needs, even if that isn't enough to run it.
- * From one job to the next, what a job still has to buy isn't taken from what is there.
+ * From one job to the next, what a job still has to buy isn't taken from what is there. What a job made in the steps that are ticked is
+ * kept for it from the start.
  * @returns Map(step -> Map(typeId -> { where: what the ones before it leave, before: [{ name, job, units }] })). job: null for the same job
  */
 function reactionTurns(data, jobs, steps, whereIs) {
   const turns = new Map(), gone = new Map(); // gone: what the jobs before took, by the stack from whereIs()
   // The same order as in planQueue()
-  const first = (j) => j.done.includes('buy') || !j.useStock;
-  for (const job of [...jobs.filter(first), ...jobs.filter((j) => !first(j))]) {
+  const first = (j) => j.done.includes('buy') || !j.useStock, order = [...jobs.filter(first), ...jobs.filter((j) => !first(j))];
+  const nameOf = (j) => data.types.get(j.build.typeId).name;
+  const own = new Map(order.map((j) => [j, new Set(j.done.filter((s) => s.startsWith('make/')).map((s) => Number(s.slice(5))))]));
+  const isLeft = (stack) => stack.units - (gone.get(stack) ?? []).reduce((sum, t) => sum + t.units, 0);
+  for (const job of order) for (const typeId of own.get(job)) for (const place of new Set(steps.get(job).filter((s) => s.known).map((s) => s.place))) {
+    let rest = stillTakes(job, steps.get(job), typeId, place);
+    for (const stack of whereIs(typeId, place).filter((s) => !s.problem)) {
+      const units = Math.min(rest, isLeft(stack));
+      if (units) gone.set(stack, [...gone.get(stack) ?? [], { name: nameOf(job), units, job: nameOf(job), keptFor: job }]);
+      rest -= units;
+    }
+  }
+  for (const job of order) {
     const open = steps.get(job), took = []; // what the reactions of this job take
     for (const step of open) {
       if (step.what.to || step.what.kind !== 'reaction' || !step.known) continue;
@@ -784,7 +817,7 @@ function reactionTurns(data, jobs, steps, whereIs) {
         const stacks = whereIs(typeId, step.place), before = new Map();
         const add = ({ name, units }, jobName) => { const key = `${name}/${jobName}`; before.set(key, { name, job: jobName, units: units + (before.get(key)?.units ?? 0) }); };
         const where = stacks.map((stack) => {
-          const earlier = gone.get(stack) ?? [], here = took.filter((t) => t.stack === stack);
+          const earlier = (gone.get(stack) ?? []).filter((t) => t.keptFor !== job), here = took.filter((t) => t.stack === stack);
           for (const t of earlier) add(t, t.job);
           for (const t of here) add(t, null);
           return { ...stack, stack, units: stack.units - [...earlier, ...here].reduce((sum, t) => sum + t.units, 0) };
@@ -807,10 +840,11 @@ function reactionTurns(data, jobs, steps, whereIs) {
       turns.set(step, mine);
     }
     for (const list of Map.groupBy(took, (t) => `${t.place}/${t.typeId}`).values()) {
+      if (own.get(job).has(list[0].typeId)) continue; // already kept for it
       let rest = stillTakes(job, open, list[0].typeId, list[0].place);
       for (const { stack, name, units } of list) {
         const taken = Math.min(rest, units);
-        if (taken) gone.set(stack, [...gone.get(stack) ?? [], { name, units: taken, job: data.types.get(job.build.typeId).name }]);
+        if (taken) gone.set(stack, [...gone.get(stack) ?? [], { name, units: taken, job: nameOf(job) }]);
         rest -= taken;
       }
     }
