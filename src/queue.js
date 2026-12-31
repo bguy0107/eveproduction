@@ -1,5 +1,6 @@
 import { DECRYPTORS, INVENTED_ME } from './invention.js';
 import { samePrints } from './inventory.js';
+import { noteTick } from './step-jobs.js';
 
 const SHIP_CATEGORY = 6;
 const BLUEPRINT_CATEGORY = 9;
@@ -8,7 +9,7 @@ export const MAX_RUNS = 10_000;
 /** A change to the queue that can't be made, with a reason for the person who asked. */
 export class QueueError extends Error {}
 
-const parsed = ({ choices, done, ...job }) => ({ ...job, location: job.location || null, react_location: job.react_location || null, choices: JSON.parse(choices), done: JSON.parse(done) });
+const parsed = ({ choices, done, ticked, ...job }) => ({ ...job, ticked: JSON.parse(ticked), location: job.location || null, react_location: job.react_location || null, choices: JSON.parse(choices), done: JSON.parse(done) });
 export const queuedJobs = (db, userId) => db.prepare('SELECT * FROM build_queue WHERE user_id = ? ORDER BY id').all(userId).map(parsed);
 
 /** Someone ticked the last step, so the job needs nothing any more. */
@@ -106,6 +107,7 @@ export function changeJob(db, userId, id, places, { shipping, location, reactLoc
     if (!/^(blueprint|buy|reprocess|build|make\/\d+|move\/(build|react))$/.test(step)) throw new QueueError('There is no such step.');
     job.done = job.done.filter((s) => s !== step);
     if (isDone) job.done.push(step);
+    job.ticked = noteTick(job.ticked, step, isDone);
     if (step === 'buy') {
       job.ore_saved = isDone && job.use_ore ? oreSaved : null;
       if (!isDone) job.done = job.done.filter((s) => s !== 'reprocess'); // there is other ore to buy now
@@ -114,7 +116,7 @@ export function changeJob(db, userId, id, places, { shipping, location, reactLoc
   // Emptied by hand, so Settings doesn't fill it in again
   if (location !== undefined) db.prepare('UPDATE build_queue SET location = ? WHERE id = ?').run(job.location ?? '', id);
   if (reactLocation !== undefined) db.prepare('UPDATE build_queue SET react_location = ? WHERE id = ?').run(job.react_location ?? '', id);
-  db.prepare('UPDATE build_queue SET shipping = ?, use_stock = ?, use_ore = ?, ore_saved = ?, runs = ?, choices = ?, done = ? WHERE id = ?').run(job.shipping, job.use_stock, job.use_ore, job.ore_saved, job.runs, JSON.stringify(job.choices), JSON.stringify(job.done), id);
+  db.prepare('UPDATE build_queue SET shipping = ?, use_stock = ?, use_ore = ?, ore_saved = ?, runs = ?, choices = ?, done = ?, ticked = ? WHERE id = ?').run(job.shipping, job.use_stock, job.use_ore, job.ore_saved, job.runs, JSON.stringify(job.choices), JSON.stringify(job.done), JSON.stringify(job.ticked), id);
 }
 
 /** Turns compressed ore on or off for every job, whatever each was set to, except those whose materials are bought or that are finished. */
@@ -747,7 +749,7 @@ export function planQueue(data, calculatorIn, queue, { stock, places, everything
     job.reactPlace = reactsKnown ? job.reactAt ?? placeId(reactsAt, NOWHERE) : undefined;
     // A finished job takes nothing away from the others.
     const plan = planJob(data, calculator, job, bare || finished || !j.use_stock ? createStock() : stock, bare || finished ? structuredClone(prints) : prints, { buyReactions, optimal });
-    const planned = { id: j.id, setup: j.setup ?? null, useStock: Boolean(j.use_stock), useOre: Boolean(j.use_ore), oreSaved: j.ore_saved ?? 0, printThere: Boolean(live) && (job.at === undefined || live.location === job.at), printPlace: live?.location ?? null, blueprintId: j.blueprint_id, finished, done: j.done, copyRuns: j.copy_runs, mostRuns: j.copy_runs ?? MAX_RUNS, print, location: j.location, builtAt: known(job.at),
+    const planned = { id: j.id, setup: j.setup ?? null, useStock: Boolean(j.use_stock), useOre: Boolean(j.use_ore), oreSaved: j.ore_saved ?? 0, printThere: Boolean(live) && (job.at === undefined || live.location === job.at), printPlace: live?.location ?? null, blueprintId: j.blueprint_id, finished, done: j.done, ticked: j.ticked ?? {}, copyRuns: j.copy_runs, mostRuns: j.copy_runs ?? MAX_RUNS, print, location: j.location, builtAt: known(job.at),
       // Where the reactions for its parts are run. reactsAt is null while that isn't known.
       reactLocation, reactsAt: reactsKnown ? reactsAt : null, reactAt: reactsAt === null ? null : known(placeId(reactsAt, NOWHERE)), canReact, reactSystemKnown: Boolean(reactSystem) && canReact, apart, placeKnown: job.at !== NOWHERE,
       facilities: calculator.facilities, systemKnown: Boolean(system), noReactions: isReaction && Boolean(system) && !canReact,

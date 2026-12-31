@@ -251,7 +251,7 @@ export function openDb(file) {
     ['characters', 'order_limit', 'INTEGER'],
     ['characters', 'accounting', 'INTEGER'], ['characters', 'broker_relations', 'INTEGER'],
     ['build_queue', 'location', 'TEXT'], ['build_queue', 'shipping', 'REAL NOT NULL DEFAULT 0'], ['build_queue', 'react_location', 'TEXT'], ['build_queue', 'use_stock', 'INTEGER NOT NULL DEFAULT 1'], ['build_queue', 'use_ore', 'INTEGER NOT NULL DEFAULT 0'], ['build_queue', 'ore_saved', 'REAL'],
-    ['build_queue', 'setup', 'INTEGER'], ['invention_queue', 'setup', 'INTEGER'],
+    ['build_queue', 'setup', 'INTEGER'], ['invention_queue', 'setup', 'INTEGER'], ['build_queue', 'ticked', "TEXT NOT NULL DEFAULT '{}'"], ['invention_queue', 'ticked', "TEXT NOT NULL DEFAULT '{}'"],
     ['characters', 'skill_levels', 'TEXT'], ['characters', 'state_standing', 'REAL'], ['characters', 'navy_standing', 'REAL'], ['characters', 'hub_standings', 'TEXT'],
     ['hub_sales', 'average', 'REAL'], ['finished_jobs', 'me', 'INTEGER'], ['finished_jobs', 'licensed_runs', 'INTEGER']];
   for (const [table, column, type] of added) {

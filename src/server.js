@@ -29,6 +29,7 @@ import { bestRefiner, onTopOf, oreInstead, withOreAt } from './ore.js';
 import { addToQueue, changeJob, changeJobSetup, createStock, defaultPlaces, materialsOf, needMore, placeNamed, placesToFill, planQueue, QueueError, queuedJobs, removeJob, shoppingList, stepChecks, unfinishedJobs, useOreInAll } from './queue.js';
 import { addWish, changeWish, clearWishes, removeWish, WishError, wishes, wishRows } from './wishlist.js';
 import { JOBS, jobRows, jobWaits } from './jobs.js';
+import { buildAsks, deliveredJobs, findStepJobs, inventionAsks } from './step-jobs.js';
 import { jobSlots } from './slots.js';
 import { contractDetails, contractRows, CONTRACTS, openContracts } from './contracts.js';
 import { comparedOrders, itemsOrdered, orderCounts, orderOpened, orderRows, ORDERS } from './orders.js';
@@ -732,6 +733,15 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
   /** What counts at Jita prices, all of it or a part, anywhere on a queue's page */
   const atJita = (jobs, shopping) => [...new Set([...shopping, ...jobs.flatMap((j) => [...j.buying, ...j.parts ?? []])].filter((b) => b.atJita > 0).map((b) => b.typeId))];
 
+  /** When the ticked steps of the jobs in both queues are done: gives [{ step, name, state, endsAt, runs, of }] for one of these jobs */
+  function finishesOf(req, data, planned, inventions) {
+    const asks = new Map([...planned.map((j) => [j, buildAsks(data, j)]), ...inventions.map((j) => [j, inventionAsks(j)])]), all = [...asks.values()].flat();
+    // Of everyone whose jobs this person can see, whatever is picked at the top
+    const owners = visibleOwners(req.user.id), now = Date.now(), ticks = all.map((a) => a.tickedAt).filter(Boolean);
+    const found = !all.length ? new Map() : findStepJobs(all, [...jobRows(db, data, owners, now), ...(ticks.length ? deliveredJobs(db, owners, Math.min(...ticks)) : [])], now);
+    return (job) => asks.get(job).filter((a) => found.has(a)).map((a) => ({ step: a.step, name: a.name, ...found.get(a) }));
+  }
+
   api.get('/queue', async (req, res) => {
     const asked = context(req);
     const { data, settings } = asked, bases = placesFor(req, asked);
@@ -742,6 +752,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     const sales = !planned.length ? null : station === JITA ? await salesFor(asked, 30) : hubSales(asked, station, prices, hubPeriodsFor(req, station).period);
     const checks = stepChecks(data, [...planned, ...inventions], stacksOf(db, ownersFor(req), materialsOf(planned))), withChecks = (steps) => steps.map((s) => ({ ...s, check: checks.get(s) ?? null }));
     const mix = oreFor(req, asked, bases, calculator), usesOre = (j) => j.useOre && !j.finished && !j.done.includes('buy');
+    const finishes = finishesOf(req, data, planned, inventions);
     const jobs = planned.map((plan) => {
       const { result, ...job } = plan;
       // For this job by itself. Once its materials are bought, it keeps what ore saved then.
@@ -751,7 +762,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
       const buildCost = job.total === null ? null : job.total / result.units;
       const { name, jita, estimate, usualPrice, profit, margin, dailyVolume } = saleFigures(data,
         { ...result, buildCost, ...calculator.profitAt(result.jita, buildCost) }, calculator, sales);
-      return { ...job, setup: setup.id, orePlace: setup.orePlace || null, withOre: own, final: checks.get(job.build) ?? null, makes: withChecks(job.makes), moves: withChecks(job.moves), typeId: result.productId, name, units: result.units, buildCost, jita, estimate, usualPrice, profit, margin, dailyVolume };
+      return { ...job, finishes: finishes(plan), setup: setup.id, orePlace: setup.orePlace || null, withOre: own, final: checks.get(job.build) ?? null, makes: withChecks(job.makes), moves: withChecks(job.moves), typeId: result.productId, name, units: result.units, buildCost, jita, estimate, usualPrice, profit, margin, dailyVolume };
     });
     const shopping = shoppingList(jobs, calculator);
     // Without any job that uses ore, this only tells what it would save.
@@ -812,11 +823,12 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     const sales = !inventions.length ? null : station === JITA ? await salesFor(asked, 30) : hubSales(asked, station, prices, hubPeriodsFor(req, station).period);
     const checks = stepChecks(data, [...inventions, ...planned], stacksOf(db, ownersFor(req), materialsOf(inventions)));
     const queued = new Set(queuedJobs(db, req.user.id).map((j) => j.item_id));
+    const finishes = finishesOf(req, data, planned, inventions);
     const jobs = inventions.map((plan) => {
       const { result, build, makes, moves, reactAt, reactsAt, ...job } = plan;
       const { jita, estimate, usualPrice, profit, margin, dailyVolume } = saleFigures(data,
         { ...result, buildCost: job.buildCost, ...calculator.profitAt(result.jita, job.buildCost) }, calculator, sales);
-      return { ...job, setup: setupOf(settings, job.setup).id, final: withCopies(plan, checks.get(build) ?? null, inventions, blueprints), readyToMove: readyToMove(plan, blueprints), copiesThere: copiesThere(plan, blueprints), jita, estimate, usualPrice, profit, margin, dailyVolume,
+      return { ...job, finishes: finishes(plan), setup: setupOf(settings, job.setup).id, final: withCopies(plan, checks.get(build) ?? null, inventions, blueprints), readyToMove: readyToMove(plan, blueprints), copiesThere: copiesThere(plan, blueprints), jita, estimate, usualPrice, profit, margin, dailyVolume,
         // A build job for the same blueprint has inventing it as its first step, with a shopping list of its own.
         alsoBuilt: planned.some((j) => !j.finished && !j.done.includes('blueprint') && j.blueprintId === job.blueprintId && j.blueprint?.source === 'invention'),
         // One of the copies this job may have made, to build with

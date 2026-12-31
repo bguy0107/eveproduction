@@ -353,7 +353,7 @@ Under Invention in the menu, for the blueprints you plan to invent. It works lik
 
 - **Adding a job:** press **Add to queue** on Recommended Jobs, **Invent** next to a blueprint on the Assets page under **Blueprints**, or **Add to invention queue** on
   the page of a Tech II or III item. A job from a copy starts with as many attempts as that copy has runs, and others with what one success takes on average without skills.
-- **Steps:** getting the Tech I blueprint if you have none, buying datacores, decryptors and relics, copying, moving the copies, and inventing. The last one has a Final Materials Check, which counts the copies in runs. What is missing but **available in other locations** opens the same popup as in the Build Queue.
+- **Steps:** getting the Tech I blueprint if you have none, buying datacores, decryptors and relics, copying, moving the copies, and inventing. The last one has a Final Materials Check, which counts the copies in runs. What is missing but **available in other locations** opens the same popup as in the Build Queue. Ticking the step to copy or to invent shows when that job is done, also like there.
 - **Invent at** and **Copy at** start with the two stations under Invention and copying in the job's [industry setup](#industry-setups), and each job can change them. Without one there, inventing starts where you build, or at your only station in the setup's system for invention if it has one, and copying is
   done where you invent. Only datacores at Invent at count as yours, and only copies at one of the two places, along with those your running jobs there will make. Each place's system sets the cost index for its fees.
 - **The Tech I original** has a note next to each job's name: green when it is where the job copies, and a caution when you don't have it or it is at another station, with where. Copies at the job's two places are listed next to it in green, with their runs. Tech III has neither, because it is invented from relics.
@@ -387,6 +387,11 @@ Everyone has a queue of their own. A blueprint you add is a job.
 - **Steps** are in the order they can be done: get the blueprint, buy what is missing, run reactions and build components, and build the item. Parts in one step can be
   made at the same time. Ticking a step only marks it. When you change the runs, **Build at** or what a job makes itself, and there is
   more to buy because of it, the tick for buying comes off, so it is on the shopping list again. The boxes at the top and new prices don't take ticks off. Once the last one is ticked, the job no longer needs any materials.
+- **When a ticked step is done:** ticking a reaction, a component or the last step shows when its job in the game finishes, counting down, and then that it is ready to deliver
+  or delivered. The app finds the job by what it makes and where. If steps of more than one job make the same thing, each gets the job that started closest to when it was ticked. If you started fewer runs
+  than the step takes, it says how many. EVE can take a few minutes to list a job, so until then you see an estimate, counted from when you ticked the step. That is for one job without the skills, structure and rigs that make it faster, so it is the longest it should take.
+  A part that no longer has a line, because what is being made already counts as something you have, is listed above the steps. A blueprint you invent for the job shows it too, without an estimate.
+  This needs the industry jobs of the character or corporation that runs it, and steps you ticked before this was added don't get an estimate.
 - **Final Materials Check** is in the last step of a job. It folds out to a list of what that step takes, with how much is at **Build at** and in whose hangar: a
   character's, or which of a corporation's, by the name the corporation gave it, and the container it is in. The line itself counts how many of the materials are there in full, like 5/8. It only
   counts what lies there now, whether or not **Use Items Already In Hangar** is on for the job, for the owner picked at the top. Things in a ship, assembled ships and what
@@ -781,6 +786,7 @@ With [Node.js](https://nodejs.org) 22.13 or newer you can also run it without Do
 | `src/fees.js` | Sales tax and broker fee from a character's skills and standings |
 | `src/margins.js` | What is left between a station's buy and sell orders after fees |
 | `src/stations.js`, `src/hubs.js` | The trade hubs, and prices and sales at those besides Jita |
+| `src/step-jobs.js` | Which running job belongs to a ticked step of the queues, and when it is done |
 | `src/ore.js` | Yields of compressed ore, and the cheapest mix of ore and minerals for a shopping list |
 | `src/invention-queue.js` | The Invention Queue: what each job buys, copies and moves, and what comes out |
 | `src/invention.js` | Tech II jobs to build or invent with the blueprints someone has |

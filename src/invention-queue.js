@@ -1,10 +1,11 @@
 import { DECRYPTORS, INVENTED_ME } from './invention.js';
+import { noteTick } from './step-jobs.js';
 import { iskTyped, keepApart, MAX_RUNS, NOWHERE, NOWHERE_TO_REACT as NOWHERE_TO_COPY, placeNamed, plain, QueueError, createStock, systemFinder } from './queue.js';
 
 const BLUEPRINT_CATEGORY = 9;
 const isBlueprint = (data, typeId) => data.types.get(typeId)?.categoryId === BLUEPRINT_CATEGORY;
 
-const parsed = ({ done, ...job }) => ({ ...job, location: job.location || null, copy_location: job.copy_location || null, done: JSON.parse(done) });
+const parsed = ({ done, ticked, ...job }) => ({ ...job, ticked: JSON.parse(ticked), location: job.location || null, copy_location: job.copy_location || null, done: JSON.parse(done) });
 export const queuedInventions = (db, userId) => db.prepare('SELECT * FROM invention_queue WHERE user_id = ? ORDER BY id').all(userId).map(parsed);
 
 const isFinished = (job) => job.done.includes('invent');
@@ -69,6 +70,7 @@ export function changeInvention(db, data, userId, id, places, { runs, decryptor,
   if (step !== undefined) {
     if (!['blueprint', 'buy', 'copy', 'move', 'invent'].includes(step)) throw new QueueError('There is no such step.');
     changes.done = JSON.stringify([...job.done.filter((s) => s !== step), ...(isDone ? [step] : [])]);
+    changes.ticked = JSON.stringify(noteTick(job.ticked, step, isDone));
   }
   for (const [column, value] of Object.entries(changes)) db.prepare(`UPDATE invention_queue SET ${column} = ? WHERE id = ?`).run(value, id);
 }
@@ -199,7 +201,7 @@ export function planInventions(data, calculatorIn, productIn, queue, { stock, pr
       return { typeId: m.typeId, name: m.name, needed: m.quantity, held, elsewhere, buy, volume: !buy ? 0 : volume === null ? null : volume * buy, ...supply, each, total: each === null ? null : each * buy, toReact: 0 };
     });
     const time = (each, n) => each ? each * n : null;
-    const planned = { id: j.id, setup: j.setup ?? null, blueprintId: j.blueprint_id, name: name(j.blueprint_id), productId: recipe.productId, product: name(recipe.productId), finished, done: j.done, useStock,
+    const planned = { id: j.id, setup: j.setup ?? null, blueprintId: j.blueprint_id, name: name(j.blueprint_id), productId: recipe.productId, product: name(recipe.productId), finished, done: j.done, ticked: j.ticked ?? {}, useStock,
       location: j.location, builtAt: known(at), placeKnown: at !== NOWHERE, copyLocation: j.copy_location, copiesAt, copyAt: known(copyAt), copyPlaceKnown: copyAt !== NOWHERE_TO_COPY, apart, systemKnown: Boolean(system), copySystemKnown: Boolean(copySystem),
       facilities: { invention: calculator.facilities.invention, copying: copier.facilities.copying },
       sourceId, source: name(sourceId), relic, sources: options.map((o) => ({ typeId: o.sourceId, name: name(o.sourceId) })),

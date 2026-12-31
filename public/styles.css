@@ -216,6 +216,9 @@ form.panel .fields { margin-top: 1rem; }
 .steps > li { padding: .5rem 0 .5rem .25rem; }
 .steps > li::marker { color: var(--quiet); font-variant-numeric: tabular-nums; }
 .steps p { margin: .25rem 0; }
+.finish > small { display: block; color: var(--quiet); }
+.under-way { margin: .5rem 0; padding: .5rem .75rem; border-left: 3px solid var(--accent); }
+.under-way > div { margin-top: .25rem; }
 .steps .scroll, .steps details .scroll { margin: .5rem 0; }
 .final-check td small, .step-check small { display: block; }
 .step-check small { max-width: 18rem; margin-left: auto; white-space: normal; }

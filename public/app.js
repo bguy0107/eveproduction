@@ -1787,12 +1787,43 @@ function transportList({ materials, check }, places) {
     : h('table', {}, headRow('Item', 'To move', 'Volume'), h('tbody', {}, materials.map((m) => h('tr', {}, h('td', {}, itemCell(m)), h('td', {}, whole.format(m.quantity)), volume(m))))));
 }
 
+/** When the job of a ticked step is done. finish: from the server, or undefined when there is nothing to say */
+function finishNote(finish) {
+  if (!finish) return null;
+  const { state, endsAt, runs, of } = finish, now = Date.now() + clock.ahead;
+  const part = runs !== undefined && h('small', {}, `${whole.format(runs)} of ${plural(of, 'run')} started`);
+  if (state === 'delivered') return h('div', { class: 'finish good' }, 'Delivered', part);
+  if (state === 'paused') return h('div', { class: 'finish caution-text' }, 'Its job is paused', part);
+  if (state === 'ready' || (state === 'running' && endsAt <= now)) return h('div', { class: 'finish good' }, 'Ready to deliver', part);
+  if (endsAt <= now) return null;
+  const estimate = state === 'estimate';
+  return h('div', { class: 'finish', title: estimate ? 'From when you ticked it, for one job without the skills, structure and rigs that make it faster. EVE can take a few minutes to list a job.' : 'From your jobs in the game' },
+    estimate ? 'Estimate: done in up to ' : 'Done in ', h('strong', { 'data-ends': endsAt }, jobTimeLeft(endsAt - now)), h('small', {}, time(endsAt)), part, estimate && h('small', {}, 'No job found in the game yet'));
+}
+/** Jobs that run for ticked steps the plan no longer lists, because what they make already counts */
+function finishList(finishes, shown) {
+  const rest = finishes.filter((f) => !shown.has(f.step)).map((f) => [f, finishNote(f)]).filter(([, note]) => note);
+  return rest.length > 0 && h('div', { class: 'under-way' }, h('strong', {}, 'Already started'), rest.map(([f, note]) => h('div', {}, f.step === 'copy' ? `${f.name} copies` : f.name, note)));
+}
+/** Counts down on the open page. A job that is done gets drawn again, for the rest of what it changes. */
+const countDown = (draw) => () => {
+  const now = Date.now() + clock.ahead;
+  let over = false;
+  for (const el of main.querySelectorAll('.finish [data-ends]')) {
+    if (el.dataset.ends <= now) { over = true; continue; }
+    const text = jobTimeLeft(el.dataset.ends - now);
+    if (el.textContent !== text) el.textContent = text;
+  }
+  if (over) { tickPage = null; draw().catch((err) => { if (me && !(err instanceof LeftPage)) notify(err.message); }); }
+};
+
 /** place: what to call the station it is sold at. setups: the industry setups to pick from */
 function queuePanel(job, change, places, place, setups) {
   const at = job.location;
   const has = (step) => job.done.includes(step);
   const tick = (step, label) => h('input', { type: 'checkbox', 'aria-label': `Done: ${label}`, checked: has(step), onchange: (e) => change(job.id, { step, isDone: e.target.checked }) });
   const facts = (m) => [m.kind === 'manufacturing' && `ME ${m.me}`, `${isk(m.fee)} job fee`, m.seconds !== null && `up to ${buildTime(m.seconds)}`].filter(Boolean).join(' · ');
+  const finish = (step) => has(step) && finishNote(job.finishes.find((f) => f.step === step));
   const uses = (m) => withCard(h('span', { class: 'more-places', tabIndex: 0, 'aria-describedby': 'hover-card' }, plural(m.materials.length, 'material')),
     () => h('table', {}, h('tbody', {}, m.materials.map((x) => h('tr', {}, h('td', {}, x.name), h('td', {}, whole.format(x.quantity)))))));
   const steps = [];
@@ -1800,7 +1831,7 @@ function queuePanel(job, change, places, place, setups) {
   const step = (title, ticks, box, ...content) => steps.push(h('li', { class: ticks.every(has) && 'done' },
     h('div', { class: 'step-title' }, box, h('strong', {}, title)), content));
 
-  if (job.blueprint) step('Get the blueprint', ['blueprint'], tick('blueprint', 'Get the blueprint'), wishable(h('div', {}, getBlueprint(job.blueprint).map((line) => h('p', {}, line))),
+  if (job.blueprint) step('Get the blueprint', ['blueprint'], tick('blueprint', 'Get the blueprint'), wishable(h('div', {}, getBlueprint(job.blueprint).map((line) => h('p', {}, line)), finish('blueprint')),
     { typeId: job.blueprint.typeId, name: job.blueprint.name }, { typeId: job.blueprint.fromId, name: job.blueprint.from }));
   const oreMix = job.withOre, usesOre = Boolean(oreMix?.ore?.ores.length);
   const toBuy = job.buying.filter((b) => b.buy > 0), list = usesOre ? oreMix.shopping : toBuy;
@@ -1832,14 +1863,15 @@ function queuePanel(job, change, places, place, setups) {
       headRow(reaction ? 'Reaction' : 'Component', 'Runs', 'Makes', 'Needed', 'Left over', 'Materials'),
       h('tbody', {}, makes.map((m) => h('tr', { class: has(m.step) && 'done' },
         h('td', {}, h('div', { class: 'with-tick' }, tick(m.step, m.name), itemCell(m, [facts(m), !m.blueprint && h('div', { class: 'caution-text' }, !has(m.step) && [cautionSign(), ' '], noPrint(m.blueprintSource)), m.blueprint && h('div', { class: m.printMoves ? 'caution-text' : 'good' }, m.printThere ? 'Blueprint is there' : `Blueprint is at ${places[m.printAt] ?? 'an unknown place'}`)], { print: !m.blueprint && m.blueprintId }))),
-        h('td', {}, whole.format(m.runs)), h('td', {}, whole.format(m.units)), h('td', {}, whole.format(m.needed)), h('td', { class: 'quiet' }, whole.format(m.spare)), h('td', {}, materialsThere(m, job, places))))))));
+        h('td', {}, whole.format(m.runs)), h('td', {}, whole.format(m.units)), h('td', {}, whole.format(m.needed)), h('td', { class: 'quiet' }, whole.format(m.spare)), h('td', {}, materialsThere(m, job, places), finish(m.step))))))));
   });
   if ((groups.at(-1)?.[0].phase ?? 0) < 2) transport('build');
   const b = job.build;
   step(b.kind === 'reaction' ? `React ${job.name}` : `Build ${job.name}`, ['build'], tick('build', `Build ${job.name}`),
-    h('p', {}, `${plural(b.runs, 'run')}, makes ${whole.format(b.units)}. ${facts(b)}. Uses `, uses(b), '.'), finalMaterials(job, places));
+    h('p', {}, `${plural(b.runs, 'run')}, makes ${whole.format(b.units)}. ${facts(b)}. Uses `, uses(b), '.'), finish('build'), finalMaterials(job, places));
 
   const partCost = (cost, other) => h('td', { class: cost !== null && (other === null || cost < other) && 'good' }, isk(cost));
+  const underWay = finishList(job.finishes, new Set(['blueprint', 'build', ...job.makes.map((m) => m.step)].filter((s) => s !== 'blueprint' || job.blueprint)));
   const parts = job.parts.length > 0 && fold(`queue-parts/${job.id}`, h('span', {}, `Make or buy the parts (${job.parts.length})`),
     job.saved > 0.5 ? `Making parts saves ${isk(job.saved)}` : job.saved < -0.5 ? `Costs ${isk(-job.saved)} more than buying them all` : 'Buying them all is cheapest',
     h('div', { class: 'scroll' }, h('table', {}, headRow('Part', 'To get', 'Buying costs', 'Making costs', 'This job will'),
@@ -1890,7 +1922,7 @@ function queuePanel(job, change, places, place, setups) {
       fold(`queue-cost/${job.id}`, h('span', {}, 'What the cost is made of'), isk(job.total), sumList([['Materials, including those you have', isk(job.costs.materials)], ['Job fees', isk(job.costs.fees)],
         ...[['Copying blueprints to invent from, on average', job.costs.copying], ['Invention, on average', job.costs.invention], ['Blueprint copies from public contracts', job.costs.contracts], ['Shipping', job.costs.shipping], ['Saved with compressed ore', -job.oreSaved]]
           .filter(([, cost]) => cost).map(([label, cost]) => [label, isk(cost)])])),
-      fold(`queue/${job.id}`, h('span', {}, 'Steps'), job.finished ? 'Finished' : `${count} of ${steps.length} done`, h('ol', { class: 'steps' }, steps)))));
+      fold(`queue/${job.id}`, h('span', {}, 'Steps'), job.finished ? 'Finished' : `${count} of ${steps.length} done`, [underWay, h('ol', { class: 'steps' }, steps)]))));
   folder.draw();
   return panel;
 }
@@ -1936,6 +1968,7 @@ async function showQueue(place) {
       h('p', { class: 'quiet small' }, 'Materials only count when they are at the place a job is built, or anywhere if you leave that empty, together with what your running jobs there will make. Job fees are for the system of that place. The structure, rigs and facility tax come from the job’s industry setup in your settings, and so does the system for reactions that make parts, or for jobs without a place. Jobs whose materials you ticked as bought get them first, then the Invention Queue, and then jobs higher in the queue. A job with “Use Items Already In Hangar” off uses none of them, and what you bought or made for it is kept from the others. The volume to ship is only for what is still to buy, with ships packaged. The shipping cost you fill in is for the whole job, and is part of its cost, profit and margin. What you have still counts as a cost: what it costs to buy or, if that is less, to make, and never more than what it saves the job. Times leave out skills, structures and rigs, which make jobs faster.'),
       h('p', { class: 'quiet small' }, `${materialsNote(data, from)} Sold per day is for all of ${station.region}.`),
       feesNote(data, station.short, data.standingsKnown), assumptions(facilities, me.setup ? 'the default for new jobs, building in' : 'In your settings: building in', pricesFrom({ station, from }))]);
+  tickPage = countDown(() => showQueue(true));
   if (before) restorePlace(before);
   if (data.unticked.length) sayUnticked(data.unticked); // the places from Settings were filled in
 }
@@ -1992,6 +2025,7 @@ function inventionPanel(job, change, places, place, setups) {
   const facts = (...list) => list.filter(Boolean).join(' · ');
   const upTo = (seconds) => seconds !== null && `up to ${buildTime(seconds)}`;
   const runsOf = (n) => `${plural(n, 'run')} of ${job.source} copies`;
+  const finish = (key) => has(key) && finishNote(job.finishes.find((f) => f.step === key));
   const copiesAway = job.final?.materials.find((m) => m.copies);
 
   const needsPrint = job.lacking.length > 0;
@@ -2004,13 +2038,13 @@ function inventionPanel(job, change, places, place, setups) {
     !job.finished && awayNote(toBuy.filter((b) => b.elsewhere.length), places));
   if (copies?.toCopy) {
     const count = copies.perCopy && Math.ceil(copies.toCopy / copies.perCopy);
-    step('copy', `Copy the ${job.source}`, h('p', {}, `${plural(copies.toCopy, 'run')} in total, one for each attempt${copies.here + copies.there ? ` your copies don’t cover` : ''}. ${count ? `A copy can have up to ${plural(copies.perCopy, 'run')}, so that takes at least ${plural(count, 'copy', 'copies')}. ` : ''}${facts(`${isk(job.costs.copying)} job fee`, upTo(job.copySeconds))}.`),
+    step('copy', `Copy the ${job.source}`, h('p', {}, `${plural(copies.toCopy, 'run')} in total, one for each attempt${copies.here + copies.there ? ` your copies don’t cover` : ''}. ${count ? `A copy can have up to ${plural(copies.perCopy, 'run')}, so that takes at least ${plural(count, 'copy', 'copies')}. ` : ''}${facts(`${isk(job.costs.copying)} job fee`, upTo(job.copySeconds))}.`), finish('copy'),
       job.original && h('p', { class: job.original.there ? 'good' : 'caution-text' }, `The original is at ${places[job.original.location] ?? 'an unknown place'}${job.original.there ? '' : `, so it has to be moved to ${job.copiesAt}`}.`));
   }
   if (copies?.moving) step('move', `Transport to ${at}`, h('p', {}, `${runsOf(copies.moving)}, from ${job.copyLocation}. `, h('span', { class: job.readyToMove >= copies.moving ? 'good' : 'caution-text' }, `${whole.format(Math.min(job.readyToMove, copies.moving))} of ${plural(copies.moving, 'run')} ready to move${!copies.toCopy && job.readyToMove < copies.moving ? ', the rest is still being copied' : ''}.`)));
   step('invent', `Invent ${job.name}`,
     h('p', {}, `${plural(job.attempts, 'attempt')} at a ${chanceText(job.chance)} chance${job.decryptorName ? `, with one ${job.decryptorName} decryptor for each` : ', without a decryptor'}. ${facts(`${isk(job.costs.invention)} job fee`, upTo(job.seconds) && `${upTo(job.seconds)}${job.attempts > 1 ? ' one after another' : ''}`)}. `,
-      `A success gives a copy of ${plural(job.runsEach, 'run')} at ME ${job.me}.${job.relic ? '' : ' Each job in EVE uses one copy, with as many attempts as that has runs.'}`),
+      `A success gives a copy of ${plural(job.runsEach, 'run')} at ME ${job.me}.${job.relic ? '' : ' Each job in EVE uses one copy, with as many attempts as that has runs.'}`), finish('invent'),
     finalMaterials({ ...job, id }, places, 'Invent at', `invention-final/${job.id}`));
 
   const count = steps.filter((s) => s.classList.contains('done')).length;
@@ -2054,7 +2088,7 @@ function inventionPanel(job, change, places, place, setups) {
     h('div', { class: 'breakdown' },
       fold(`invention-cost/${job.id}`, h('span', {}, 'What the cost is made of'), isk(job.total), sumList([['Datacores and other materials, including those you have', isk(job.costs.materials)], ['Invention job fees', isk(job.costs.invention)],
         ...[['Copying job fees', job.costs.copying], ['Shipping', job.costs.shipping]].filter(([, cost]) => cost).map(([label, cost]) => [label, isk(cost)])])),
-      fold(`invention/${job.id}`, h('span', {}, 'Steps'), job.finished ? 'Finished' : `${count} of ${steps.length} done`, h('ol', { class: 'steps' }, steps)),
+      fold(`invention/${job.id}`, h('span', {}, 'Steps'), job.finished ? 'Finished' : `${count} of ${steps.length} done`, [finishList(job.finishes, new Set(copies?.toCopy ? ['copy', 'invent'] : ['invent'])), h('ol', { class: 'steps' }, steps)]),
       job.finished && (job.copyId ? h('p', { class: 'advice' }, queueButton({ itemId: job.copyId }, job.product), h('span', { class: 'quiet small' }, ` You have a copy of the ${job.name} to build with.`))
         : h('p', { class: 'quiet small' }, 'Once EVE lists the new copies among your assets, you can add one to the build queue here.')))));
   folder.draw();
@@ -2095,6 +2129,7 @@ async function showInventionQueue(place) {
       h('p', { class: 'quiet small' }, 'What you have only counts when it is at “Invent at”, or for copies at “Copy at” too, together with what your running jobs there will copy. This queue and the Build Queue never count the same item twice: jobs whose materials you ticked as bought get them first, then this queue, then the Build Queue. Structure and facility tax come from the job’s industry setup in your settings. Times leave out skills, structures and rigs, which make jobs faster.'),
       h('p', { class: 'quiet small' }, `${materialsNote(data, from)} Profit counts building with everything that comes out, by your settings, and leaves out the price of blueprint originals. Sold per day is for all of ${station.region}.`),
       feesNote(data, station.short, data.standingsKnown), assumptions(data.facilities, me.setup ? 'the default for new jobs, building in' : 'In your settings: building in', pricesFrom({ station, from }))]);
+  tickPage = countDown(() => showInventionQueue(true));
   if (before) restorePlace(before);
   if (data.unticked.length) sayUnticked(data.unticked);
 }
