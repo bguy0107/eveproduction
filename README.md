@@ -66,7 +66,7 @@ It runs in Docker. You need Docker with the Compose plugin, version 2.24 or newe
 | Sales and average prices in The Forge | EVE for the last year, [EVE Ref](https://everef.net) for up to 3 years | Once a day | [About 2 hours, 600 MB](#the-first-load-takes-a-while) |
 | Sales in the regions of the other trade hubs | EVE Ref for up to 3 years | Once a day | About 40 minutes, 600 MB |
 | [Best prices of past days at all five trade hubs](#prices-and-sales-at-the-trade-hubs) | EVE Ref | Once a day | 93 days, 10 minutes or more, 1.6 GB. The rest of the year comes with the sales below |
-| [Units sold at Jita IV-4, Amarr, Dodixie, Rens and Hek (estimate)](#prices-and-sales-at-the-trade-hubs) | Worked out from the orders there, read from EVE. EVE Ref for hours the app missed | Every 30 minutes | [A year, 1 to 2 days, 340 GB](#how-missed-hours-are-filled-in) |
+| [Units sold at Jita IV-4, Amarr, Dodixie, Rens and Hek (estimate)](#prices-and-sales-at-the-trade-hubs) | Worked out from the orders there, read from EVE. EVE Ref for hours the app missed | Every 30 minutes | [A year, 10 hours to 2 days, 340 GB](#how-missed-hours-are-filled-in) |
 | Blueprint copies for sale in contracts | EVE Ref | Every hour, about 6 MB | A minute or so |
 | Items, blueprints and systems | EVE's static data | Checked once a day | Minutes |
 
@@ -95,7 +95,7 @@ It needs Linux with Docker and the Compose plugin, version 2.24 or newer. The si
 | | Normal use | While the [year of trade hub sales](#how-missed-hours-are-filled-in) loads |
 | --- | --- | --- |
 | Memory | 300 to 430 MB, up to about 600 MB just after a start | Up to about 1 GB |
-| Processor | About 10 seconds of work at each price refresh, otherwise almost idle | One to two cores busy, about 4 minutes for each day of sales |
+| Processor | About 10 seconds of work at each price refresh, otherwise almost idle | One to two cores busy, about 3 minutes for each day of sales. [Up to four cores](#how-missed-hours-are-filled-in) while nobody uses the app |
 | Download | About 24 MB at each price refresh, for all five trade hubs, and 6 MB an hour for contracts | About 930 MB for each day of sales, for all five at once |
 
 **Estimates, not measured:**
@@ -104,13 +104,14 @@ It needs Linux with Docker and the Compose plugin, version 2.24 or newer. The si
   because the app already reads their orders for the prices.
 - **Disk:** the database is about 2.5 GB once the first loads are done, and levels off at [about 7.5 GB](#how-long-data-is-kept). The rest is for Docker's images,
   copies made while updating, and [backups](#update-and-back-up), which are each as large as the database.
-- **Time:** the year of trade hub sales takes 24 to 30 hours at the speed above, and about 38 hours on a 20 Mbit/s connection. A slower or shared processor needs longer, and with a single core
+- **Time:** the year of trade hub sales takes about 17 hours at the speed above, 15 with 2 cores and 9 to 10 with 4 cores while nobody uses the app, and about 38 hours on a 20 Mbit/s connection. Other loads on a new server
+  come on top. A slower or shared processor needs longer, and with a single core
   the pages can be slow until it is done.
 - **More people:** each character and corporation adds a little memory and data. The recommended size should do for a corporation of a few dozen people.
 
 **On a smaller server,** change these in `.env`:
 
-- `JITA_FILL_DAYS=30` brings the first load down from 340 to about 28 GB. It needs as much memory as a year, but only for 2 to 3 hours.
+- `JITA_FILL_DAYS=30` brings the first load down from 340 to about 28 GB. It needs as much memory as a year, but only for 1 to 2 hours.
 - `JITA_FILL_DAYS=0` turns off all filling in, which is what needs the most memory and data: the past year isn't loaded, and hours the app misses
   later stay missing too. Set it before the first start, or before you update from a version without "All Hub History" at the top. The app may then
   fit on a server with 1 GB, but that is tight and wasn't tried.
@@ -145,9 +146,9 @@ These are not errors. The app shows "–" when it doesn't know something, instea
 
 | What you see | Why | When it fills in |
 | --- | --- | --- |
-| **"Sold per day (estimate)" for Jita IV-4 or another trade hub shows "Expected" and a date** | EVE doesn't publish what sells at one station. The app works it out from how the orders change, and first has to load the past days. | The [newest days](#how-missed-hours-are-filled-in) within the first hours, the whole past year in 1 to 2 days. "All Hub History" at the top counts the days. |
+| **"Sold per day (estimate)" for Jita IV-4 or another trade hub shows "Expected" and a date** | EVE doesn't publish what sells at one station. The app works it out from how the orders change, and first has to load the past days. | The [newest days](#how-missed-hours-are-filled-in) within the first hours, the whole past year in 10 hours to 2 days. "All Hub History" at the top counts the days. |
 | That estimate says "From 3 days" next to a longer period | Only that many days were loaded or watched so far. | With the rest of the past year. After that, one day is added every day. |
-| "All Hub History" at the top shows fewer than 365 of 365 days | Days of the past year still have hours without the orders of all five trade hubs, and are [being filled in](#how-missed-hours-are-filled-in). | 1 to 2 days on a new server, minutes after a short outage. Point at it for the days left. |
+| "All Hub History" at the top shows fewer than 365 of 365 days | Days of the past year still have hours without the orders of all five trade hubs, and are [being filled in](#how-missed-hours-are-filled-in). | 10 hours to 2 days on a new server, minutes after a short outage. Point at it for the days left. |
 | [Market Signals](#market-signals) is empty | It needs a year of sales in the region of the station you picked (The Forge for Jita) to know an item's yearly low and high. | Within about the first hour, when [older history](#the-first-load-takes-a-while) has loaded that far. It doesn't wait for the estimates. |
 | An estimate isn't split into sell orders and buy orders | It covers days from before the app told them apart. | When those days are [loaded again](#how-missed-hours-are-filled-in), newest first. |
 | 2 and 3 year time frames are missing, or some value changes show "–" | Older history is still loading. | [About 2 hours](#the-first-load-takes-a-while) after the first start |
@@ -236,7 +237,7 @@ the background for [about 2 hours](#the-first-load-takes-a-while), and 2 and 3 y
 `ALLOWED_CORPORATION_IDS`, the first person to sign in decides which corporation can use the app.
 
 Keep the app running from then on. The estimates of what sells at the trade hubs [need that](#why-the-server-has-to-keep-running). The app also loads
-their past year, which is [about 340 GB of download over 1 to 2 days](#how-missed-hours-are-filled-in). If your connection or
+their past year, which is [about 340 GB of download over 10 hours to 2 days](#how-missed-hours-are-filled-in). If your connection or
 server has a data limit, set `JITA_FILL_DAYS` in `.env` before the first start.
 
 **5. Connect corporation assets.** On the Characters page, choose "Connect corporation assets, jobs, contracts, orders and wallets" and sign in with a
@@ -302,7 +303,7 @@ reloaded within about a minute.
 
 An update can add to the market history it keeps, and then loads the older files again. See [how long that takes](#the-first-load-takes-a-while).
 
-**From a version without "All Hub History" at the top:** the app then loads a year of sales and prices at all five trade hubs once, [about 340 GB over 1 to 2
+**From a version without "All Hub History" at the top:** the app then loads a year of sales and prices at all five trade hubs once, [about 340 GB over 10 hours to 2
 days](#how-missed-hours-are-filled-in). That takes up to about 1 GB of memory. To load less, set `JITA_FILL_DAYS` in `.env` before you update.
 Jita days loaded by an earlier version stay visible, but don't count until they are loaded again: they have no other hubs, and count more cancelled orders.
 
@@ -915,15 +916,20 @@ hours of each of the last 7 days. An item's page shows "15 of 24 hours" with a d
 #### How missed hours are filled in
 
 On a new server, and after updating from a version that didn't do this yet, the app loads the whole past year: **about 340 GB of
-download, and 1 to 2 days**, for all five trade hubs. One pass over each copy covers them all. The copies aren't kept, and what comes out takes about 1 GB on disk. You can use the app meanwhile. After a restart or
+download, and 10 hours to 2 days**, for all five trade hubs. One pass over each copy covers them all. The copies aren't kept, and what comes out takes about 1 GB on disk. You can use the app meanwhile. After a restart or
 an update it goes on with the days that are left, and only starts the day it was working on again.
 
 - Any finished day with less than 23 hours is worked out again in full, once EVE Ref has all its copies. That is after 00:30
   EVE time, so hours missed today are filled in tomorrow.
 - It takes a few minutes and about 930 MB of download for each day, and up to about 1 GB of memory for the app meanwhile.
-- The app unpacks the copies with the `bunzip2` program, which the Docker image has. Without it, unpacking takes more than twice as long.
+- **It goes faster while nobody uses the app.** Unpacking the copies is most of the work. After an hour without anyone, the app uses up to four processor cores
+  for that, and as soon as someone is back it uses one again. A tab that is only open doesn't count as use. On a server with 2 cores a day of sales then takes about
+  2 minutes and 20 seconds instead of 2:50, and with 4 cores about 1:30. With 1 core there is no difference. Prices, orders and wallets refresh as always,
+  because skipping those would leave gaps.
+- The copies are unpacked with the `lbunzip2` program, which the Docker image has. Without Docker, the app uses `bunzip2` when there is no `lbunzip2`, on a single core. Without
+  either it takes more than twice as long.
 - This goes up to a year back. The newest days go first, and other loads get a turn after each day. After the first load, only
-  days the app missed are left to do. A month offline takes about 28 GB and 2 to 3 hours.
+  days the app missed are left to do. A month offline takes about 28 GB and 1 to 2 hours.
 - `JITA_FILL_DAYS` in `.env` changes how far back. `30` is about 28 GB. `0` turns it off, and then missed hours stay missing. With
   `HISTORY_DAYS=0` and nothing set here, only days since the app first ran are filled in.
 - If EVE Ref can't be reached, the app tries again every hour. If EVE Ref itself missed part of a day, that part stays missing.
@@ -954,7 +960,7 @@ All of this is [kept for five years](#how-long-data-is-kept).
 ### The first load takes a while
 
 After the first start, the app reads about 1,120 daily files from EVE Ref, newest first. Expect **about 2 hours** on a
-small VM, a 600 MB download, and roughly 450 MB on disk. The year of trade hub sales is separate and [takes 1 to 2 days](#how-missed-hours-are-filled-in). You can use the app meanwhile, but until the load gets far
+small VM, a 600 MB download, and roughly 450 MB on disk. The year of trade hub sales is separate and [takes 10 hours to 2 days](#how-missed-hours-are-filled-in). You can use the app meanwhile, but until the load gets far
 enough back:
 
 - **Longer time frames can be missing** from the lists. One is added once at least half of the items people here own, or
@@ -1019,6 +1025,7 @@ With [Node.js](https://nodejs.org) 22.13 or newer you can also run it without Do
 | `src/history.js`, `src/archive*.js` | Market history from EVE and EVE Ref |
 | `src/station-history.js`, `src/station-sales.js`, `src/sales-gaps.js` | Daily prices at the trade hubs from EVE Ref, the sales estimates, and filling in what they missed |
 | `src/unpack.js` | Unpacking EVE Ref's files |
+| `src/activity.js` | Whether someone is using the app |
 | `src/cleanup.js` | Deletes market data older than the limit |
 | `src/progress.js` | How long running loads will still take, for the warning at the top |
 | `src/fees.js` | Sales tax and broker fee from a character's skills and standings |

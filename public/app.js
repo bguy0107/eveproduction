@@ -38,10 +38,16 @@ const TRADER = 'game-character'; // from when it was only for the window
 // The default it was picked over. Changing the default in Settings ends the pick.
 const TRADER_INSTEAD = 'game-character-instead';
 
+// Whether someone did anything here since the last request. The server loads past sales faster while nobody uses the app, and a tab that is only open doesn't count.
+let used = true;
+for (const event of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchmove']) window.addEventListener(event, () => { used = true; }, { capture: true, passive: true });
+
 async function api(path, options = {}) {
+  const active = used;
+  used = false;
   const res = await fetch(`/api${path}`, {
     ...options,
-    headers: { 'X-Requested-With': 'eveproduction', 'X-Character': localStorage.getItem(TRADER) ?? '', 'X-Character-Instead': localStorage.getItem(TRADER_INSTEAD) ?? '', ...(options.body && { 'Content-Type': 'application/json' }) },
+    headers: { 'X-Requested-With': 'eveproduction', 'X-Character': localStorage.getItem(TRADER) ?? '', 'X-Character-Instead': localStorage.getItem(TRADER_INSTEAD) ?? '', ...(active && { 'X-Active': '1' }), ...(options.body && { 'Content-Type': 'application/json' }) },
   });
   const body = await res.json().catch(() => ({}));
   if (res.status === 401) { me = null; showSignIn(); throw new Error('signed out'); }

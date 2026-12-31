@@ -170,6 +170,7 @@ function fakeEve(path, init) {
 
 async function startApp(t, overrides = {}, eve = fakeEve, courier = createCourier({ janiceKey: '' })) {
   const db = openDb(':memory:');
+  const activity = { count: 0, seen: () => { activity.count++; } };
   seedSampleMarket(db);
   const esi = createEsi({ contact: '', fetch: async (...a) => eve(...a), wait: async () => {} });
   const sso = {
@@ -194,7 +195,7 @@ async function startApp(t, overrides = {}, eve = fakeEve, courier = createCourie
   const sync = createSync({ db, esi, accounts, names, progress, minIntervalMs: 3600_000, log: () => {} });
   const data = loadStaticData(db);
   const schedule = createSchedule();
-  const server = createServer({ db, config: { baseUrl: 'http://localhost', demo: false }, esi, sso, accounts, sync, jobs, contracts, orders, wallets, planets, blueprintOffers: createBlueprintOffers({ db, esi, names }), courier, schedule, progress, getStaticData: () => data })
+  const server = createServer({ db, config: { baseUrl: 'http://localhost', demo: false }, activity, esi, sso, accounts, sync, jobs, contracts, orders, wallets, planets, blueprintOffers: createBlueprintOffers({ db, esi, names }), courier, schedule, progress, getStaticData: () => data })
     .listen(0);
   await new Promise((resolve) => server.once('listening', resolve));
   t.after(() => server.close());
@@ -230,7 +231,7 @@ async function startApp(t, overrides = {}, eve = fakeEve, courier = createCourie
       },
     };
   }
-  return { db, data, sync, jobs, contracts, orders, wallets, planets, accounts, schedule, progress, browser };
+  return { db, data, sync, jobs, contracts, orders, wallets, planets, accounts, schedule, progress, activity, browser };
 }
 
 /** Settings with something else in their first industry setup */
@@ -2592,4 +2593,15 @@ test('ore is reprocessed where the setup of each job says, on one shopping list'
   const sum = (list) => list.reduce((n, b) => n + b.total, 0);
   near(sum(shopping) + ore.tax, sum(before.shopping) - ore.saved);
   for (const b of before.shopping) assert.ok(shopping.reduce((n, x) => n + (x.typeId === b.typeId ? x.buy : x.gives?.find((g) => g.typeId === b.typeId)?.units ?? 0), 0) >= b.buy, b.name);
+});
+
+test('only requests after someone did something count as use of the app, not those of a tab that is just open', async (t) => {
+  const { browser, activity } = await startApp(t);
+  const pilot = browser();
+  assert.equal((await pilot.send('/api/me', { headers: { 'X-Active': '1' } })).status, 401);
+  await pilot.signIn('1-basic');
+  await pilot.get('/me');
+  assert.equal(activity.count, 0);
+  await pilot.send('/api/me', { headers: { 'X-Active': '1' } });
+  assert.equal(activity.count, 1);
 });

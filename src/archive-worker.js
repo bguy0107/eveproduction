@@ -42,7 +42,7 @@ async function get(url, use) {
 }
 
 /** Unpacks a file while it downloads, and gives it to `parse`. */
-const unpack = (url, parse) => get(url, (res) => unbunzip(Readable.fromWeb(res.body), parse));
+const unpack = (url, parse, cores) => get(url, (res) => unbunzip(Readable.fromWeb(res.body), parse, { cores }));
 const getLines = (url, parse) => unpack(url, (input) => parse(createInterface({ input })));
 const getHistory = (date, parse) => getLines(`${HISTORY}/${date.slice(0, 4)}/market-history-${date}.csv.bz2`, parse);
 
@@ -95,7 +95,7 @@ const jobs = {
     const [before, files] = [await orderFiles(toDate(day - 1)), await orderFiles(toDate(day))];
     return files.length ? [...before.slice(-2), ...files] : [];
   },
-  readReplay: async ({ file: { url, at } }) => unpack(url, (texts) => replay.add(at, stationOrders(texts, STATIONS))),
+  readReplay: async ({ file: { url, at }, cores }) => unpack(url, (texts) => replay.add(at, stationOrders(texts, STATIONS)), cores),
   saveReplay: async () => {
     await saveReplay(connection(), replay.result());
     replay = null;

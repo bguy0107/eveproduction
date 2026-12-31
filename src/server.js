@@ -81,7 +81,7 @@ class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
-export function createServer({ db, config, gaps = null, esi, sso, accounts, sync, jobs, contracts, orders, wallets, planets, history, blueprintOffers, courier, schedule, progress, getStaticData }) {
+export function createServer({ db, config, activity = null, gaps = null, esi, sso, accounts, sync, jobs, contracts, orders, wallets, planets, history, blueprintOffers, courier, schedule, progress, getStaticData }) {
   const app = express();
   app.disable('x-powered-by');
   const cookieOptions = {
@@ -174,6 +174,7 @@ export function createServer({ db, config, gaps = null, esi, sso, accounts, sync
         throw new HttpError(403, 'None of your characters is in a corporation that can use this app.');
       }
     }
+    if (req.get('X-Active')) activity?.seen(); // not for a tab that is only open and asks for news
     next();
   });
 

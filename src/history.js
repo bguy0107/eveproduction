@@ -453,7 +453,7 @@ export function createArchiveReader({ contact, dbFile }) {
     readPrices: (file, typeIds) => ask({ kind: 'readPrices', file, typeIds }),
     savePrices: () => ask({ kind: 'savePrices' }),
     listReplay: (day) => ask({ kind: 'listReplay', day }),
-    readReplay: (file) => ask({ kind: 'readReplay', file }),
+    readReplay: (file, cores) => ask({ kind: 'readReplay', file, cores }),
     saveReplay: () => ask({ kind: 'saveReplay' }),
     readHubs: (file, typeIds, regionIds) => ask({ kind: 'readHubs', file, typeIds, regionIds }),
     saveHubs: () => ask({ kind: 'saveHubs' }),

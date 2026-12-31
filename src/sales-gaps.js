@@ -1,3 +1,4 @@
+import { availableParallelism } from 'node:os';
 import { transaction } from './db.js';
 import { STATIONS } from './stations.js';
 import { createArchiveReader, toDate, writeSlowly } from './history.js';
@@ -14,6 +15,8 @@ const REPLAY_GAP_MS = 2.5 * 3600_000;
 const MOST_DAYS = 365;
 const FILES_A_DAY = 50;
 const MAX_FAILURES = 3;
+// More hardly helps, because the orders are compared on a single one.
+const MAX_CORES = 4;
 // The last copy of a day is from its last hour, or it isn't complete.
 const LAST_COPY_MS = 3600_000;
 const SHOWN_DAYS = 7;
@@ -96,8 +99,8 @@ const itemsAt = (db, stationId) => db.prepare(`WITH RECURSIVE t (id) AS (SELECT 
   UNION ALL SELECT (SELECT MIN(type_id) FROM station_sales WHERE station_id = ?1 AND type_id > t.id) FROM t WHERE t.id IS NOT NULL)
   SELECT id FROM t WHERE id IS NOT NULL`).all(stationId).map((r) => r.id);
 
-/** Fills in missed days from EVE Ref's copies of the orders, one day at a time. */
-export function createGapFiller({ db, wanted, contact, dbFile, now = Date.now, log = console.log, gapMs = 250,
+/** Fills in missed days from EVE Ref's copies of the orders, one day at a time. It goes as fast as it can while `idle` says that nobody uses the app. */
+export function createGapFiller({ db, wanted, contact, dbFile, now = Date.now, log = console.log, gapMs = 250, idle = () => false,
   openReader = () => createArchiveReader({ contact, dbFile }) }) {
   let filling = null;
   const failed = new Set();
@@ -113,14 +116,14 @@ export function createGapFiller({ db, wanted, contact, dbFile, now = Date.now, l
     let failures = 0;
     for (const [i, file] of files.entries()) {
       try {
-        await reader.readReplay(file);
+        await reader.readReplay(file, idle() ? Math.min(availableParallelism(), MAX_CORES) : 1);
         failures = 0;
       } catch (err) {
         // The files around one that can't be read make up for it.
         if (++failures === MAX_FAILURES) throw err;
       }
       onFile(files.length - i - 1);
-      await new Promise((r) => setTimeout(r, gapMs));
+      if (!idle()) await new Promise((r) => setTimeout(r, gapMs));
     }
     await reader.saveReplay();
     return true;

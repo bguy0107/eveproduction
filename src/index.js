@@ -14,6 +14,7 @@ import { recordTotals } from './totals.js';
 import { createNames } from './names.js';
 import { ASSET_JOB, CONTRACT_JOB, createServer, INDUSTRY_JOB, ORDER_JOB, PLANET_JOB, PRICE_JOB, WALLET_JOB } from './server.js';
 import { createCourier } from './courier.js';
+import { createActivity } from './activity.js';
 import { createSchedule } from './schedule.js';
 import { JITA } from './stations.js';
 import { createProgress } from './progress.js';
@@ -77,8 +78,9 @@ const refreshHistory = async () => {
 // Orders are compared with the reading before, also when that was before a restart. It may be a little over two refreshes old.
 const trackers = createTrackers(db, Math.max(2 * 3600_000, 2.5 * config.marketRefreshMs));
 const sales = trackers.get(JITA.id);
+const activity = createActivity();
 // The demo reads the orders only once, so there is nothing to keep complete.
-const gaps = demo || config.jitaFillDays === 0 ? null : createGapFiller({ db, contact: config.contact, dbFile: config.dbFile,
+const gaps = demo || config.jitaFillDays === 0 ? null : createGapFiller({ db, contact: config.contact, dbFile: config.dbFile, idle: activity.idle,
   wanted: config.jitaFillDays === null ? null : Math.min(config.jitaFillDays, config.jitaKeepDays) });
 const readJita = async () => {
   const reading = sales.start();
@@ -118,7 +120,7 @@ if (demo) {
   seedDemoAccount(db);
 }
 
-const server = createServer({ db, config, gaps, esi, sso, accounts, sync, jobs, contracts, orders, wallets, planets, history, blueprintOffers, courier, schedule, progress, getStaticData: () => staticData })
+const server = createServer({ db, config, activity, gaps, esi, sso, accounts, sync, jobs, contracts, orders, wallets, planets, history, blueprintOffers, courier, schedule, progress, getStaticData: () => staticData })
   .listen(config.port, () => console.log(`Open ${config.baseUrl}${demo ? ' (sample data)' : ''}`));
 
 // Docker sends SIGTERM to stop a container.
