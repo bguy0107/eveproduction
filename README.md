@@ -43,7 +43,8 @@ each item costs to build, and compares that with current Jita 4-4 prices.
   days, for their normal and rush service. **It only works with a Janice API key**, which you get on [Janice's Discord](https://discord.gg/7McHR3r).
   See [how to add it](#turn-on-the-shipping-calculator).
 - **Planetary Industry**: how many planets of each of your characters need attention, because an extractor stopped, and when the next one stops. Open a character to see its colonies and how
-  long each extractor keeps running. The menu shows how many characters have a planet that needs attention.
+  long each extractor keeps running. The menu shows how long until the first extractor stops, such as 2d or 5h. Once one has
+  stopped, it shows in yellow how many characters have a planet that needs attention.
 - **Settings**: each person picks their own price basis, default stations to sell at and buy materials at, [industry setups](#industry-setups) with stations, structures, rigs and taxes, and the hangar to sell from.
   Sales tax and broker fee come from the skills and standings of the character they trade with, unless they fill those in.
 - **Characters**: add alts, connect corporation assets, and choose which corpmates can see them.

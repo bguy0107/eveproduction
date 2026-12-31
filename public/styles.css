@@ -70,6 +70,8 @@ nav a[aria-current] { color: var(--text); border-color: var(--accent); }
 
 .bubble { display: inline-block; min-width: 1.35rem; margin-left: .5rem; padding: 0 .4rem; border-radius: 1rem; background: var(--accent); color: var(--on-accent); font-size: .8rem; font-weight: 650; line-height: 1.35rem; text-align: center; font-variant-numeric: tabular-nums; }
 .bubble[hidden] { display: none; }
+.bubble.alert { background: #f2c14e; color: #142124; }
+#menu a[href="#planets"] .bubble { margin-left: .25rem; padding: 0 .3rem; }
 /* This count can have four digits, which has to fit in the menu. */
 #menu a[href="#signals"] { padding-right: .25rem; }
 #menu a[href="#signals"] .bubble { margin-left: .25rem; padding: 0 .3rem; }

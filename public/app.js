@@ -496,6 +496,21 @@ function drawBubble(bubble, count, meaning) {
   fill(bubble, count > 0 && [whole.format(count), h('span', { class: 'unseen' }, ` ${meaning}`)]);
 }
 
+/** How many characters have an extractor that stopped, in yellow. Without any, how long until the first one stops, rounded down: "2d", "5h" or "40m". */
+function drawExtractorBubble(stops, now) {
+  const bubble = bubbles.planets, idle = stops.filter((t) => t <= now).length;
+  bubble.classList.toggle('alert', idle > 0);
+  if (idle || !stops.length) return drawBubble(bubble, idle, idle === 1 ? 'character has an extractor that stopped' : 'characters have an extractor that stopped');
+  const left = Math.min(...stops) - now;
+  const [n, unit] = [[86_400_000, 'd'], [3600_000, 'h'], [60_000, 'm']].map(([ms, u]) => [Math.floor(left / ms), u]).find(([count]) => count) ?? [1, 'm'];
+  const meaning = `First extractor stops in ${jobTimeLeft(left)}`;
+  if (bubble.title === meaning) return;
+  bubble.dataset.count = `${n}${unit}`;
+  bubble.hidden = false;
+  bubble.title = meaning;
+  fill(bubble, h('span', { 'aria-hidden': 'true' }, `${n}${unit}`), h('span', { class: 'unseen' }, ` ${meaning}`));
+}
+
 /** Counted from when each job, contract or extractor ends, so they are right between two reads from EVE too. */
 function drawBubbles() {
   const now = Date.now();
@@ -507,8 +522,7 @@ function drawBubbles() {
   drawBubble(bubbles.orders, clock.beaten.filter((margin) => !lowMargin({ margin })).length, 'undercut or outbid, without those with a caution or stop sign');
   drawBubble(bubbles.signals, clock.signals, 'near their yearly low or high');
   drawBubble(bubbles.shipping, clock.toShip, clock.toShip === 1 ? 'structure with items' : 'structures with items');
-  const idle = clock.extractorsStop.filter((t) => t <= now).length;
-  drawBubble(bubbles.planets, idle, idle === 1 ? 'character needs attention' : 'characters need attention');
+  drawExtractorBubble(clock.extractorsStop, now);
 }
 
 /** When what this page shows is read next, if it has its own timer. */
