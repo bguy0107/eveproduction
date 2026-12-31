@@ -83,9 +83,9 @@ These are not errors. The app shows "–" when it doesn't know something, instea
 
 | What you see | Why | When it fills in |
 | --- | --- | --- |
-| **Jita IV-4 "Sold per day (estimate)" shows "Expected" and a date** | EVE doesn't publish what sells in Jita alone. The app works it out from how the orders change, and first has to load the past days. | The [newest days](#how-missed-hours-are-filled-in) within the first hours, the whole past year in 1 to 2 days. The banner says "Rebuilding" until then. |
+| **Jita IV-4 "Sold per day (estimate)" shows "Expected" and a date** | EVE doesn't publish what sells in Jita alone. The app works it out from how the orders change, and first has to load the past days. | The [newest days](#how-missed-hours-are-filled-in) within the first hours, the whole past year in 1 to 2 days. "Jita History" at the top counts the days. |
 | That estimate says "From 3 days" next to a longer period | Only that many days were loaded or watched so far. | With the rest of the past year. After that, one day is added every day. |
-| "Jita Order History Integrity (1y)" at the top says "Rebuilding" | Days of the past year still have hours without Jita orders, and are [being filled in](#how-missed-hours-are-filled-in). | 1 to 2 days on a new server, minutes after a short outage. Point at it for the days left. |
+| "Jita History" at the top shows fewer than 365 of 365 days | Days of the past year still have hours without Jita orders, and are [being filled in](#how-missed-hours-are-filled-in). | 1 to 2 days on a new server, minutes after a short outage. Point at it for the days left. |
 | [Market Signals](#market-signals) is empty | It needs a year of The Forge's sales to know an item's yearly low. | Within about the first hour, when [older history](#the-first-load-takes-a-while) has loaded that far. It doesn't wait for the Jita estimate. |
 | 2 and 3 year time frames are missing, or some value changes show "–" | Older history is still loading. | [About 2 hours](#the-first-load-takes-a-while) after the first start |
 | The Dashboard has no daily or weekly change for assets and market orders, and a short graph | EVE doesn't tell what those were worth earlier. | A day and a week after the first reading |
@@ -239,7 +239,7 @@ reloaded within about a minute.
 
 An update can add to the market history it keeps, and then loads the older files again. See [how long that takes](#the-first-load-takes-a-while).
 
-**From a version without "Jita Order History Integrity (1y)" at the top:** the app then loads a year of Jita sales once, [about 125 GB over 1 to 2
+**From a version without "Jita History" at the top:** the app then loads a year of Jita sales once, [about 125 GB over 1 to 2
 days](#how-missed-hours-are-filled-in). To load less, set `JITA_FILL_DAYS` in `.env` before you update.
 
 To back up, stop the app so the database is complete, copy it out, and start it again:
@@ -359,7 +359,7 @@ Lists every item on the market whose price is at most 10% above its lowest of th
   a year ago, and blueprints, because the app keeps no sales history for them.
 - **An item with a steady price** is always near its low. Pick a drop from the yearly high to hide those, or sort by yearly high to see what fell furthest.
 - The list is worked out again when a new day of prices comes in, and at least once an hour. It stays empty until the past year of [The Forge's sales](#the-first-load-takes-a-while) has loaded, about the first hour on
-  a new server. The [estimate for Jita IV-4](#jita-iv-4-prices-and-sales) isn't used here, so "Rebuilding" at the top doesn't affect this page. With `HISTORY_DAYS` under a year, only
+  a new server. The [estimate for Jita IV-4](#jita-iv-4-prices-and-sales) isn't used here, so "Jita History" at the top doesn't matter for this page. With `HISTORY_DAYS` under a year, only
   items people here own or could build are listed.
 
 ## Market Research
@@ -799,15 +799,15 @@ After the app was off, everything catches up by itself:
 
 So run it on a machine that stays on, such as a VPS, rather than a computer that sleeps. Nobody has to have the page open.
 
-**Jita Order History Integrity (1y)**, at the top of every page, shows how much of the past year the app has the orders of. Point at it,
-or tap it, for how complete yesterday and today are, the hours of each of the last 7 days, and whether a day is being filled in. It shows a
-warning sign when the past year, or yesterday and today, are below 95%. It always counts a whole year, so with `JITA_FILL_DAYS` below 365
-it stays low until the app has run for a year, and with `JITA_HISTORY_DAYS` below 365 for good. An item's page
-shows "15 of 24 hours" with a day that isn't complete.
+**Jita History**, at the top of every page, counts for how many of the past 365 days the app has the Jita orders, such as "212/365 days". A
+day counts when it has at least 23 of its 24 hours, and today isn't counted yet. Point at it, or tap it, for how complete yesterday and today are, and the
+hours of each of the last 7 days. An item's page shows "15 of 24 hours" with a day that isn't complete.
 
-It says **Rebuilding** instead while any finished day of the past year still has missing hours that the app is going to fill in, and tells how
-many days are left when you point at it. That includes the days from before the app was installed. A day
-that EVE Ref can't complete doesn't count once it has been tried.
+- **Rebuilding**, when you point at it, means days are still being filled in, and says how many are left. That includes the days from before
+  the app was installed.
+- **The warning sign** shows while days are being filled in, and when the past year, or yesterday and today, are less than 95% complete.
+- **It can stay below 365.** A day that EVE Ref has no complete copies of is tried once and then stays missing. With `JITA_FILL_DAYS` below 365 the count only
+  grows by a day each day, and with `JITA_HISTORY_DAYS` below 365 it never gets there.
 
 #### How missed hours are filled in
 

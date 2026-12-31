@@ -407,7 +407,7 @@ const eveTimer = timer('EVE time');
 
 // ---- How complete the readings of the Jita orders are ----
 
-const integrity = timer('Jita Order History Integrity (1y)');
+const integrity = timer('Jita History:');
 integrity.el.tabIndex = 0;
 integrity.el.setAttribute('aria-describedby', 'hover-card');
 const LOW_INTEGRITY = 95;
@@ -425,9 +425,9 @@ const hoursOf = (minutes) => String(Math.floor(minutes / 6 + 0.1) / 10);
 
 function drawIntegrity() {
   if (!clock.integrity) return;
-  const { percent, recent, rebuilding } = clock.integrity;
-  const text = rebuilding ? 'Rebuilding' : `${percent}%`;
-  const low = rebuilding > 0 || Math.min(percent, recent) < LOW_INTEGRITY;
+  const { complete, of, recent, rebuilding } = clock.integrity;
+  const text = `${complete}/${of} days`;
+  const low = rebuilding > 0 || Math.min(complete / of * 100, recent) < LOW_INTEGRITY;
   if (integrity.value.dataset.shown === `${text} ${low}`) return;
   integrity.value.dataset.shown = `${text} ${low}`;
   integrity.value.className = low ? 'caution-text with-sign' : '';
@@ -435,10 +435,9 @@ function drawIntegrity() {
 }
 
 const integrityDetails = () => [
-  h('p', {}, 'How much of the past year the app has the Jita orders of. It works out what sells in Jita from how they change.'),
+  h('p', {}, `The app has the Jita orders of ${clock.integrity.complete} of the past ${clock.integrity.of} days. It works out what sells in Jita from how they change.`),
   clock.integrity.rebuilding > 0 && h('p', { class: 'caution-text' }, `Rebuilding: ${plural(clock.integrity.rebuilding, 'day')} left to fill in.`),
-  h('table', {}, h('tbody', {}, [['Past year', clock.integrity.percent], ['Yesterday and today', clock.integrity.recent]].map(([name, percent]) =>
-    h('tr', {}, h('td', {}, name), h('td', { class: percent < LOW_INTEGRITY && 'caution-text' }, `${percent}% complete`))))),
+  h('p', { class: clock.integrity.recent < LOW_INTEGRITY && 'caution-text' }, `Yesterday and today: ${clock.integrity.recent}% complete.`),
   h('table', {}, h('tbody', {}, clock.integrity.days.map((d) => h('tr', {}, h('td', {}, d.date),
     h('td', {}, `${hoursOf(d.watched)} of ${hoursOf(d.of)} hours`),
     h('td', { class: ['later', 'waiting', 'incomplete'].includes(d.state) && 'caution-text' }, DAY_STATES[d.state]))))),
