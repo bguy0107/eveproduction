@@ -50,7 +50,7 @@ each item costs to build, and compares that with current Jita 4-4 prices.
 - **Characters**: add alts, connect corporation assets, and choose which corpmates can see them.
 
 While assets or prices load, a warning at the top says the app may be slow and about how long it will take. While older
-market history loads, it says longer time frames may be missing, and while Jita prices or sales of past days load, that those may be. Loads that take under 10 seconds don't show one.
+market history loads, it says longer time frames may be missing, and while past prices or sales at the trade hubs load, that those may be. Loads that take under 10 seconds don't show one.
 
 **Something blank, old or missing?** That is often a limit of the data EVE gives out, and expected on a new server. See
 [Data limitations](#data-limitations) first, and [Where the data comes from](#where-the-data-comes-from) for what loads when.
@@ -65,8 +65,8 @@ It runs in Docker. You need Docker with the Compose plugin, version 2.24 or newe
 | Prices at Jita and the other trade hubs | EVE | Every 30 minutes (`MARKET_REFRESH_MINUTES`) | Minutes |
 | Sales and average prices in The Forge | EVE for the last year, [EVE Ref](https://everef.net) for up to 3 years | Once a day | [About 2 hours, 600 MB](#the-first-load-takes-a-while) |
 | Sales in the regions of the other trade hubs | EVE Ref for up to 3 years | Once a day | About 40 minutes, 600 MB |
-| [Best Jita IV-4 prices of past days](#jita-iv-4-prices-and-sales) | EVE Ref | Once a day | 93 days, 10 minutes or more, 500 MB |
-| [Units sold in Jita IV-4 (estimate)](#jita-iv-4-prices-and-sales) | Worked out from the Jita orders, read from EVE. EVE Ref for hours the app missed | Every 30 minutes | [A year, 1 to 2 days, 125 GB](#how-missed-hours-are-filled-in) |
+| [Best prices of past days at all five trade hubs](#prices-and-sales-at-the-trade-hubs) | EVE Ref | Once a day | 93 days, 10 minutes or more, 1.6 GB. The rest of the year comes with the sales below |
+| [Units sold at Jita IV-4, Amarr, Dodixie, Rens and Hek (estimate)](#prices-and-sales-at-the-trade-hubs) | Worked out from the orders there, read from EVE. EVE Ref for hours the app missed | Every 30 minutes | [A year, 1 to 2 days, 340 GB](#how-missed-hours-are-filled-in) |
 | Blueprint copies for sale in contracts | EVE Ref | Every hour, about 6 MB | A minute or so |
 | Items, blueprints and systems | EVE's static data | Checked once a day | Minutes |
 
@@ -82,8 +82,8 @@ For one corporation, on a VPS or a local VM:
 | --- | --- | --- |
 | Processor | 1 core | 2 cores |
 | Memory | 2 GB | 4 GB |
-| Free disk space | 10 GB | 25 GB, on an SSD |
-| Data, first month | 200 GB | 200 GB or more |
+| Free disk space | 15 GB | 30 GB, on an SSD |
+| Data, first month | 400 GB | 400 GB or more |
 | Data, every month after | 50 GB | 50 GB or more |
 | Connection | 20 Mbit/s | 100 Mbit/s |
 | Uptime | Can be off for a while, and [catches up](#why-the-server-has-to-keep-running) | Always on |
@@ -92,28 +92,32 @@ It needs Linux with Docker and the Compose plugin, version 2.24 or newer. The si
 
 **What they are based on.** Measured on a 2.3 GHz server processor, without anyone signed in:
 
-| | Normal use | While the [year of Jita sales](#how-missed-hours-are-filled-in) loads |
+| | Normal use | While the [year of trade hub sales](#how-missed-hours-are-filled-in) loads |
 | --- | --- | --- |
-| Memory | 250 to 350 MB, up to about 460 MB | Up to about 750 MB |
-| Processor | About 10 seconds of work at each price refresh, otherwise almost idle | One core busy, 4 to 5 minutes for each day of sales |
-| Download | About 24 MB at each price refresh, and 6 MB an hour for contracts | About 350 MB for each day of sales |
+| Memory | 300 to 430 MB, up to about 600 MB just after a start | Up to about 1 GB |
+| Processor | About 10 seconds of work at each price refresh, otherwise almost idle | One to two cores busy, about 4 minutes for each day of sales |
+| Download | About 24 MB at each price refresh, for all five trade hubs, and 6 MB an hour for contracts | About 930 MB for each day of sales, for all five at once |
 
 **Estimates, not measured:**
 
-- **Data:** the downloads above add up to about 40 GB a month. The first loads add about 125 GB, once.
-- **Disk:** the database starts at around 1.3 to 1.5 GB with three years of history, and levels off at [about 4 GB](#how-long-data-is-kept). The rest is for Docker's images,
+- **Data:** the downloads above add up to about 40 GB a month. The first loads add about 340 GB, once. Watching four more trade hubs adds nothing a month,
+  because the app already reads their orders for the prices.
+- **Disk:** the database is about 2.5 GB once the first loads are done, and levels off at [about 7.5 GB](#how-long-data-is-kept). The rest is for Docker's images,
   copies made while updating, and [backups](#update-and-back-up), which are each as large as the database.
-- **Time:** the year of Jita sales takes 26 to 30 hours at the speed above. A slower or shared processor needs longer, and with a single core
+- **Time:** the year of trade hub sales takes 24 to 30 hours at the speed above, and about 38 hours on a 20 Mbit/s connection. A slower or shared processor needs longer, and with a single core
   the pages can be slow until it is done.
 - **More people:** each character and corporation adds a little memory and data. The recommended size should do for a corporation of a few dozen people.
 
 **On a smaller server,** change these in `.env`:
 
-- `JITA_FILL_DAYS=30` brings the first load down from 125 to about 10 GB. It needs as much memory as a year, but only for 2 to 3 hours.
-- `JITA_FILL_DAYS=0` is for a server with only 1 GB of memory. Set it before the first start, or before you update from a version without "Jita
-  History" at the top. It turns off all filling in: the past year isn't loaded, and hours the app misses later stay missing too. That 1 GB is
-  enough then is an estimate, from the 460 MB of normal use.
-- `MARKET_REFRESH_MINUTES=60` halves the data for prices. They are then up to an hour old, and the estimate of Jita sales is less exact.
+- `JITA_FILL_DAYS=30` brings the first load down from 340 to about 28 GB. It needs as much memory as a year, but only for 2 to 3 hours.
+- `JITA_FILL_DAYS=0` turns off all filling in, which is what needs the most memory and data: the past year isn't loaded, and hours the app misses
+  later stay missing too. Set it before the first start, or before you update from a version without "All Hub History" at the top. The app may then
+  fit on a server with 1 GB, but that is tight and wasn't tried.
+- `JITA_HISTORY_DAYS=730` keeps two years of prices and estimated sales at the trade hubs, for a database of about 4.5 GB.
+- `MARKET_REFRESH_MINUTES=60` halves the data for prices. They are then up to an hour old, and the estimates of sales at the trade hubs are less exact.
+
+The settings with `JITA` in their name are for all five trade hubs. They are from when the app only watched Jita.
 
 ## How long data is kept
 
@@ -122,16 +126,16 @@ Once a day, the app deletes downloaded market data older than its limit:
 | Data | Kept for | Size at the limit |
 | --- | --- | --- |
 | Sales and prices in The Forge | 5 years. `HISTORY_DAYS` above 1825 keeps more | About 1.2 GB |
-| Jita IV-4 prices | 5 years, or `JITA_HISTORY_DAYS` | About 1.2 GB |
-| Jita IV-4 sales (estimate) | 5 years, or `JITA_HISTORY_DAYS` | About 0.3 GB |
+| Daily prices at Jita IV-4, Amarr, Dodixie, Rens and Hek | 5 years, or `JITA_HISTORY_DAYS` | About 4 GB, of which Jita 1.2 GB |
+| Estimated sales at those five | 5 years, or `JITA_HISTORY_DAYS` | About 1.1 GB, of which Jita 0.5 GB |
 | Sales and prices in the regions of the other trade hubs | 5 years. `HISTORY_DAYS` above 1825 keeps more | About 1.2 GB |
 | **Your own data**: wallets, market orders, jobs, contracts, builds and net worth | Not affected by this limit | Depends on how much you do |
 
-So the database grows to about 2.5 GB after a year and 3 GB after two, and levels off at **about 4 GB**. These are calculated by filling a database with
+The database is about 2.5 GB when the first loads are done, about 4 GB after a year and 5.5 GB after two, and levels off at **about 7.5 GB**. These are calculated by filling a database with
 one real day of data over and over, so yours can differ. SQLite uses deleted space again, so the file stops growing but doesn't get
 smaller.
 
-Deleted Jita sales can only be loaded again as far back as `JITA_FILL_DAYS`, which is a year unless you change it.
+Deleted sales estimates can only be loaded again as far back as `JITA_FILL_DAYS`, which is a year unless you change it.
 
 ## Data limitations
 
@@ -141,24 +145,25 @@ These are not errors. The app shows "–" when it doesn't know something, instea
 
 | What you see | Why | When it fills in |
 | --- | --- | --- |
-| **Jita IV-4 "Sold per day (estimate)" shows "Expected" and a date** | EVE doesn't publish what sells in Jita alone. The app works it out from how the orders change, and first has to load the past days. | The [newest days](#how-missed-hours-are-filled-in) within the first hours, the whole past year in 1 to 2 days. "Jita History" at the top counts the days. |
+| **"Sold per day (estimate)" for Jita IV-4 or another trade hub shows "Expected" and a date** | EVE doesn't publish what sells at one station. The app works it out from how the orders change, and first has to load the past days. | The [newest days](#how-missed-hours-are-filled-in) within the first hours, the whole past year in 1 to 2 days. "All Hub History" at the top counts the days. |
 | That estimate says "From 3 days" next to a longer period | Only that many days were loaded or watched so far. | With the rest of the past year. After that, one day is added every day. |
-| "Jita History" at the top shows fewer than 365 of 365 days | Days of the past year still have hours without Jita orders, and are [being filled in](#how-missed-hours-are-filled-in). | 1 to 2 days on a new server, minutes after a short outage. Point at it for the days left. |
-| [Market Signals](#market-signals) is empty | It needs a year of sales in the region of the station you picked (The Forge for Jita) to know an item's yearly low and high. | Within about the first hour, when [older history](#the-first-load-takes-a-while) has loaded that far. It doesn't wait for the Jita estimate. |
+| "All Hub History" at the top shows fewer than 365 of 365 days | Days of the past year still have hours without the orders of all five trade hubs, and are [being filled in](#how-missed-hours-are-filled-in). | 1 to 2 days on a new server, minutes after a short outage. Point at it for the days left. |
+| [Market Signals](#market-signals) is empty | It needs a year of sales in the region of the station you picked (The Forge for Jita) to know an item's yearly low and high. | Within about the first hour, when [older history](#the-first-load-takes-a-while) has loaded that far. It doesn't wait for the estimates. |
+| An estimate isn't split into sell orders and buy orders | It covers days from before the app told them apart. | When those days are [loaded again](#how-missed-hours-are-filled-in), newest first. |
 | 2 and 3 year time frames are missing, or some value changes show "–" | Older history is still loading. | [About 2 hours](#the-first-load-takes-a-while) after the first start |
 | The Dashboard has no daily or weekly change for assets and market orders, and a short graph | EVE doesn't tell what those were worth earlier. | A day and a week after the first reading |
 | A contract says "Contents still loading" | EVE limits how many can be read at a time. | By itself, [oldest contracts last](#contracts) |
 
-Every server does its own watching, so a test server and a live one have slightly different Jita estimates. A new one
+Every server does its own watching, so a test server and a live one have slightly different estimates. A new one
 loads the [past year](#how-missed-hours-are-filled-in) by itself. Older days only come along with [the database](#update-and-back-up).
 
 **Always, because of what EVE offers:**
 
-- **Jita sales are an estimate**, shown as a low and a high figure. The app can't tell an order that sold out from one that was cancelled. A day the app
+- **Sales at a trade hub's own station are an estimate**, shown as a low and a high figure. The app can't tell an order that sold out from one that was cancelled. A day the app
   has less than 20 hours of shows "–" until it is [filled in](#how-missed-hours-are-filled-in), and for good if EVE Ref missed those hours too.
-- **All other sales figures are for a whole region**, such as The Forge for Jita. EVE has none per station.
+- **All other sales figures are for a whole region**, such as The Forge for Jita. EVE has none per station. Of the other four regions, the app keeps the average price and the units sold, not the lowest and highest price.
 - **Sales figures are never from today.** EVE publishes a day's sales at about 11:05 EVE time the next day. For the other trade hubs, and for some items
-  in The Forge, they are 2 to 3 days old.
+  in The Forge, they are 2 to 3 days old. The estimates for those hubs' stations end on the same day as their region.
 - **Changes in the game take a while to show.** New purchases and moved assets take about an hour. Industry jobs and your own market orders take
   about 20 minutes, contracts about 15. Prices are read every 30 minutes unless you changed that.
 - **Planetary colonies are as old as your last visit.** EVE only updates one when you open it in the game, so the app can't see that factories ran out of materials or that storage is full.
@@ -230,8 +235,8 @@ The first start downloads EVE's item data and Jita prices, which takes a few min
 the background for [about 2 hours](#the-first-load-takes-a-while), and 2 and 3 year figures are missing until then. Sign in first yourself: unless you set
 `ALLOWED_CORPORATION_IDS`, the first person to sign in decides which corporation can use the app.
 
-Keep the app running from then on. The estimate of what sells in Jita [needs that](#why-the-server-has-to-keep-running). The app also loads
-its past year, which is [about 125 GB of download over 1 to 2 days](#how-missed-hours-are-filled-in). If your connection or
+Keep the app running from then on. The estimates of what sells at the trade hubs [need that](#why-the-server-has-to-keep-running). The app also loads
+their past year, which is [about 340 GB of download over 1 to 2 days](#how-missed-hours-are-filled-in). If your connection or
 server has a data limit, set `JITA_FILL_DAYS` in `.env` before the first start.
 
 **5. Connect corporation assets.** On the Characters page, choose "Connect corporation assets, jobs, contracts, orders and wallets" and sign in with a
@@ -269,7 +274,7 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 
 Caddy gets the certificate and renews it. The app itself is only reachable through Caddy.
 
-Leave it running: the estimate of what sells in Jita [needs the app to be on](#why-the-server-has-to-keep-running).
+Leave it running: the estimates of what sells at the trade hubs [need the app to be on](#why-the-server-has-to-keep-running).
 
 To avoid typing both files each time, add `COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml` to the server's `.env`.
 
@@ -297,10 +302,9 @@ reloaded within about a minute.
 
 An update can add to the market history it keeps, and then loads the older files again. See [how long that takes](#the-first-load-takes-a-while).
 
-**From a version without "Jita History" at the top:** the app then loads a year of Jita sales once, [about 125 GB over 1 to 2
-days](#how-missed-hours-are-filled-in). That takes up to about 750 MB of memory.
-To load less, set `JITA_FILL_DAYS` in `.env` before you update. If the server has only 1 GB of memory, set it to `0`, which also [turns off filling in
-missed hours](#server-specifications).
+**From a version without "All Hub History" at the top:** the app then loads a year of sales and prices at all five trade hubs once, [about 340 GB over 1 to 2
+days](#how-missed-hours-are-filled-in). That takes up to about 1 GB of memory. To load less, set `JITA_FILL_DAYS` in `.env` before you update.
+Jita days loaded by an earlier version stay visible, but don't count until they are loaded again: they have no other hubs, and count more cancelled orders.
 
 To back up, stop the app so the database is complete, copy it out, and start it again:
 
@@ -428,7 +432,7 @@ both, whatever you filter on the page.
   a year ago, and blueprints, because the app keeps no sales history for them.
 - **Steady prices** are left out: an item within 10% of both its low and its high gives no signal. So is an item nobody sells at the station right now.
 - The list changes with every refresh of the prices. The lows and highs are worked out again when a new day of prices comes in, and at least once an hour. It stays empty until the past year of [The Forge's sales](#the-first-load-takes-a-while) has loaded, about the first hour on
-  a new server. Another station needs the past year of its own region, and the page says how many days there are until then. The [estimate for Jita IV-4](#jita-iv-4-prices-and-sales) isn't used here, so "Jita History" at the top doesn't matter for this page. With `HISTORY_DAYS` under a year, only
+  a new server. Another station needs the past year of its own region, and the page says how many days there are until then. The [estimates for the stations](#prices-and-sales-at-the-trade-hubs) aren't used here, so "All Hub History" at the top doesn't matter for this page. With `HISTORY_DAYS` under a year, only
   items people here own or could build are listed.
 
 ## Market Research
@@ -436,7 +440,7 @@ both, whatever you filter on the page.
 - **You own** counts everything you can see, yours and your corporation's. **Worth** is that times the sell price at the station you pick. As on the Assets page, it uses
   the usual price when the lowest sell order is far above it, and leaves out blueprints.
 - **Price changes in Jita** compare the lowest sell price in Jita 4-4 now with then, the same as next to the name on an item's page.
-- **Price changes at the other trade hubs** are for the average sale price across the region, because the app has no older prices of those stations. Each end is the middle one of the three
+- **Price changes at the other trade hubs** are for the average sale price across the region, not the station's own prices. Each end is the middle one of the three
   traded days closest to it, so an item that rarely sells there shows "–". The newest day on record is about two days old.
 
 ## Recommended Jobs
@@ -815,9 +819,9 @@ isn't something to ship. Items in Deliveries don't count.
 
 ## Market history
 
-Sales history covers The Forge, the region around Jita, because EVE doesn't offer it per station. An item's page shows
-[what is known about Jita IV-4 itself](#jita-iv-4-prices-and-sales) next to it. Both stay the same whichever
-station you pick at the top of that page, and so do the price changes next to the item's name, but for another trade hub the page adds the units sold per day in its region. "Sold per day" counts days
+EVE publishes sales for whole regions, not for stations. An item's page shows the region of the station you pick at the top of it, such as The Forge
+for Jita or Domain for Amarr, and next to that [what is known about the station itself](#prices-and-sales-at-the-trade-hubs). The price changes next to the
+item's name are always for Jita. "Sold per day" counts days
 without sales as zero. EVE publishes one figure per day, at about 11:05 UTC the next day, so "Latest day" is the last
 full day, not the last 24 hours.
 
@@ -840,38 +844,42 @@ sold.
 - **Up to three years** comes from [EVE Ref](https://everef.net), a community archive, for everything on the market. It
   loads in the background, see below.
 
-### Jita IV-4 prices and sales
+### Prices and sales at the trade hubs
+
+The app follows the orders at Jita IV-4, Amarr, Dodixie, Rens and Hek, all five the same way.
 
 - **Prices** are the best sell and buy orders at the end of each day, from EVE Ref. They are what people asked and
   offered, not sales. Over a period, the page shows the middle one of those prices. The last 93 days load in the
-  background, newest first: about 500 MB to download and 50 MB on disk, in 10 minutes or more depending on the server. After that, one day is
+  background, newest first, and older ones come with the sales. After that, one day is
   added every day. With `HISTORY_DAYS=0` this is off.
-- **Units sold** are an estimate, made by comparing the Jita orders at each price refresh with the refresh before. For hours the app wasn't running, and
-  for the year before it was installed, it compares EVE Ref's copies of the orders the same way. Units that left an
-  order certainly sold, which gives the low figure. An order that disappeared sold out or was cancelled, and EVE doesn't
-  say which, so only the high figure counts those. The high figure is never more than The Forge's real sales that day. Orders placed and
-  sold out between two refreshes are missed, and a sale to a buy order placed in Jita counts even if the item was
+- **Units sold** are an estimate, made by comparing the orders at each price refresh with the refresh before. For hours the app wasn't running, and
+  for the year before it was installed, it compares EVE Ref's copies of the orders the same way.
+- **The low figure** is units that left an order that is still there. Those certainly sold.
+- **The high figure** adds orders that disappeared. Each sold out or was cancelled, and EVE doesn't say which. Trades happen at the best price, so an order only
+  counts when it was within 0.5% of the best one of its kind just before. The high figure is also never more than the whole region sold that day.
+- **Sell orders and buy orders** show under it separately: what people bought from sell orders, and what they sold to buy orders.
+- **What it misses:** orders placed and sold out between two refreshes. And a sale to a buy order placed at the station counts even if the item was
   handed over elsewhere in its range.
 
 #### Why the server has to keep running
 
-Nobody publishes what sells in Jita alone. The app works it out by reading the Jita orders every 30 minutes and noting what
+Nobody publishes what sells at one station. The app works it out by reading the orders at the trade hubs every 30 minutes and noting what
 changed. While it is off, asleep or offline, nobody is watching. It can catch up from the copies of the orders that EVE Ref saves about
-every 30 minutes, but only the next day, with a download of about 350 MB for each day it missed part of, and only up to a year back.
+every 30 minutes, but only the next day, with a download of about 930 MB for each day it missed part of, and only up to a year back.
 
 After the app was off, everything catches up by itself:
 
 | Data | After the app was off |
 | --- | --- |
-| Jita units sold (estimate) | Filled in from EVE Ref, up to a year back. About 350 MB for each day |
-| Jita sell and buy prices | Filled in from EVE Ref, up to 93 days back |
-| The Forge's sales and prices | Filled in from EVE and EVE Ref |
+| Units sold at the trade hubs (estimate) | Filled in from EVE Ref, up to a year back. About 930 MB for each day |
+| Sell and buy prices at the trade hubs | Filled in from EVE Ref, up to a year back |
+| Sales and prices in their regions | Filled in from EVE and EVE Ref |
 | Current prices, assets, jobs, contracts and market orders | Read again when it starts |
 
 So run it on a machine that stays on, such as a VPS, rather than a computer that sleeps. Nobody has to have the page open.
 
-**Jita History**, at the top of every page, counts for how many of the past 365 days the app has the Jita orders, such as "212/365 days". A
-day counts when it has at least 23 of its 24 hours, and today isn't counted yet. Point at it, or tap it, for how complete yesterday and today are, and the
+**All Hub History**, at the top of every page, counts for how many of the past 365 days the app has the orders of all five trade hubs, such as "212/365 days". A
+day counts when it has at least 23 of its 24 hours at every hub, and today isn't counted yet. Point at it, or tap it, for the days of each hub, how complete yesterday and today are, and the
 hours of each of the last 7 days. An item's page shows "15 of 24 hours" with a day that isn't complete.
 
 - **Rebuilding**, when you point at it, means days are still being filled in, and says how many are left. That includes the days from before
@@ -882,16 +890,17 @@ hours of each of the last 7 days. An item's page shows "15 of 24 hours" with a d
 
 #### How missed hours are filled in
 
-On a new server, and after updating from a version that didn't do this yet, the app loads the whole past year: **about 125 GB of
-download, and 1 to 2 days**. The copies aren't kept, so it takes less than 100 MB on disk. You can use the app meanwhile. After a restart or
+On a new server, and after updating from a version that didn't do this yet, the app loads the whole past year: **about 340 GB of
+download, and 1 to 2 days**, for all five trade hubs. One pass over each copy covers them all. The copies aren't kept, and what comes out takes about 1 GB on disk. You can use the app meanwhile. After a restart or
 an update it goes on with the days that are left, and only starts the day it was working on again.
 
 - Any finished day with less than 23 hours is worked out again in full, once EVE Ref has all its copies. That is after 00:30
   EVE time, so hours missed today are filled in tomorrow.
-- It takes a few minutes and about 350 MB of download for each day, and up to about 750 MB of memory for the app meanwhile.
+- It takes a few minutes and about 930 MB of download for each day, and up to about 1 GB of memory for the app meanwhile.
+- The app unpacks the copies with the `bunzip2` program, which the Docker image has. Without it, unpacking takes more than twice as long.
 - This goes up to a year back. The newest days go first, and other loads get a turn after each day. After the first load, only
-  days the app missed are left to do. A month offline takes about 10 GB and 2 to 3 hours.
-- `JITA_FILL_DAYS` in `.env` changes how far back. `30` is about 10 GB. `0` turns it off, and then missed hours stay missing. With
+  days the app missed are left to do. A month offline takes about 28 GB and 2 to 3 hours.
+- `JITA_FILL_DAYS` in `.env` changes how far back. `30` is about 28 GB. `0` turns it off, and then missed hours stay missing. With
   `HISTORY_DAYS=0` and nothing set here, only days since the app first ran are filled in.
 - If EVE Ref can't be reached, the app tries again every hour. If EVE Ref itself missed part of a day, that part stays missing.
 
@@ -901,26 +910,27 @@ Days are EVE days, from 00:00 to 24:00 EVE time.
 
 - A day counts once the app has watched at least 20 of its 24 hours. Days with less show "–" and are left out of the
   averages, not counted as zero sales, until they are filled in.
-- A finished day shows from about 11:05 EVE time the next day, when EVE publishes The Forge's sales for it.
+- A finished day shows from about 11:05 EVE time the next day, when EVE publishes The Forge's sales for it. For the other trade hubs it takes two days longer,
+  because the sales of their regions come from EVE Ref.
 - With `JITA_FILL_DAYS=0`, the first estimate is for the first full EVE day the app runs. Longer periods say how many days they are based on, and
   get more reliable as days build up.
 - Past days that are filled in show as soon as each is done.
 - While an item has no estimate yet, its page says "Being filled in", or shows the date the next figure is expected.
 
 **What a restart costs.** Nothing, if the app is back within 2 hours of its last price refresh, as with a normal update.
-It saves the Jita orders at every refresh, and compares the first ones it reads after the restart with those. Only orders
+It saves the orders at every refresh, and compares the first ones it reads after the restart with those. Only orders
 placed and sold out while it was off are missed. After a longer gap, too much happened unseen, so that time isn't counted
 until it is filled in. The same goes for when EVE can't be reached.
 
 **Moving to another server.** The estimates only exist in the app's database, so take a [backup](#update-and-back-up) along.
 Otherwise the new server loads the past year again, and anything older is lost.
 
-Jita figures are [kept for five years](#how-long-data-is-kept).
+All of this is [kept for five years](#how-long-data-is-kept).
 
 ### The first load takes a while
 
 After the first start, the app reads about 1,120 daily files from EVE Ref, newest first. Expect **about 2 hours** on a
-small VM, a 600 MB download, and roughly 450 MB on disk. The year of Jita sales is separate and [takes 1 to 2 days](#how-missed-hours-are-filled-in). You can use the app meanwhile, but until the load gets far
+small VM, a 600 MB download, and roughly 450 MB on disk. The year of trade hub sales is separate and [takes 1 to 2 days](#how-missed-hours-are-filled-in). You can use the app meanwhile, but until the load gets far
 enough back:
 
 - **Longer time frames can be missing** from the lists. One is added once at least half of the items people here own, or
@@ -983,7 +993,8 @@ With [Node.js](https://nodejs.org) 22.13 or newer you can also run it without Do
 | `src/blueprint-sales.js` | Which blueprints are really for sale, and where |
 | `src/blueprint-copies.js` | Blueprint copies in public contracts, from EVE Ref |
 | `src/history.js`, `src/archive*.js` | Market history from EVE and EVE Ref |
-| `src/jita-history.js`, `src/jita-sales.js`, `src/jita-gaps.js` | Daily Jita prices from EVE Ref, the sales estimate, and filling in what it missed |
+| `src/station-history.js`, `src/station-sales.js`, `src/sales-gaps.js` | Daily prices at the trade hubs from EVE Ref, the sales estimates, and filling in what they missed |
+| `src/unpack.js` | Unpacking EVE Ref's files |
 | `src/cleanup.js` | Deletes market data older than the limit |
 | `src/progress.js` | How long running loads will still take, for the warning at the top |
 | `src/fees.js` | Sales tax and broker fee from a character's skills and standings |

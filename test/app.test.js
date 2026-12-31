@@ -306,6 +306,11 @@ test('every item has a page, with a cost breakdown when it can be built', async 
     assert.equal((await pilot.send(`/api/items/${id}`)).status, 404);
     assert.equal((await pilot.send(`/api/history/${id}`)).status, 404);
   }
+  // At another trade hub, the page shows that station and its own region
+  const amarr = await pilot.get('/history/34?station=60008494');
+  assert.equal(amarr.periods.length, amarr.station.periods.length);
+  assert.equal(amarr.periods[0].highest, null);
+  assert.ok(amarr.station.nextSalesAt === null || amarr.station.nextSalesAt > 0);
 });
 
 test('the Margin Finder lists what sells in Jita by what is left after fees', async (t) => {

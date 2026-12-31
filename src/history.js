@@ -424,9 +424,13 @@ export async function saveArchives(db, files, gapMs) {
   });
 }
 
+// What the worker keeps at most, in MB. It never needs half of it, but without a limit it lets a lot of garbage pile up.
+const WORKER_MEMORY = 400;
+
 /** Downloads, unpacks and saves in a worker, because each of those would hold up the web pages. */
 export function createArchiveReader({ contact, dbFile }) {
-  const worker = new Worker(new URL('./archive-worker.js', import.meta.url), { workerData: { contact, dbFile } });
+  const worker = new Worker(new URL('./archive-worker.js', import.meta.url),
+    { workerData: { contact, dbFile }, resourceLimits: { maxOldGenerationSizeMb: WORKER_MEMORY } });
   let crash = null; // a worker that crashed never answers again
   worker.on('error', (err) => { crash = err; });
   const ask = (message) => new Promise((resolve, reject) => {
