@@ -1344,7 +1344,7 @@ async function showSignals() {
     { key: 'sell', label: 'Jita price now', help: 'The lowest sell order in Jita 4-4', value: (r) => r.sell, cell: (r) => isk(r.sell) },
     { key: 'price', label: 'Sold for', help: `What it sold for lately across ${station.region}: the middle one of the last three daily averages`, value: (r) => r.price, cell: (r) => isk(r.price) },
     { key: 'low', label: 'Yearly low', help: 'The least it sold for in the past year, as the middle one of three daily averages in a row, so one stray cheap sale isn’t a low', value: (r) => r.low, cell: (r) => isk(r.low) },
-    { key: 'high', label: 'Yearly high', help: 'The most it sold for in the past year, counted the same way', value: (r) => r.high, cell: (r) => isk(r.high) },
+    { key: 'high', label: 'Yearly high', help: 'The most it sold for in the past year, counted the same way. Days with odd prices, far from what it usually sold for around then, aren’t counted', value: (r) => r.high, cell: (r) => isk(r.high) },
     { key: 'last', label: 'Sold latest day', help: `Units sold across ${station.region} on the last day it sold that the app knows of`, value: (r) => r.lastVolume,
       cell: (r) => [perDay(r.lastVolume), h('small', {}, r.lastDay)] },
     { key: 'sales', label: 'Sold per day', help: salesSpan, value: (r) => r.dailyVolume, cell: (r) => perDay(r.dailyVolume) },

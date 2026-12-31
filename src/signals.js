@@ -1,4 +1,4 @@
-import { inPortions, median, tradeReader, tradedTypes } from './history.js';
+import { inPortions, median, STRAY_FACTOR, tradeReader, tradedTypes } from './history.js';
 
 const YEAR = 365;
 /** An item is listed while its price is within this many percent of its lowest or highest of the year. */
@@ -8,13 +8,32 @@ export const MIN_SOLD = 1;
 export const SALES_DAYS = 30;
 // A price is the middle one of this many days with sales, so a single stray sale is never a low.
 const PRICE_DAYS = 3;
+// What an item usually sells for around a day is the middle price of this many days with sales. A price that lasts for more than half of them is a real one.
+const USUAL_SALES = 9;
 // The first sale has to be from the first weeks of the year. Newer items have no yearly low, and neither has any item while its history loads.
 const START_DAYS = 30;
 // An item that last sold longer ago than this has no price now.
 const LAST_SALE_DAYS = 7;
 
+const near = (price, usual) => price >= usual / STRAY_FACTOR && price <= usual * STRAY_FACTOR;
+
+/**
+ * Leaves out the days whose price is far from what the item usually sold for around then, such as when someone sold a pile to a 0.01 ISK buy
+ * order. A day only has to fit the sales up to it or the sales from it on, so both sides of a lasting drop or rise stay.
+ */
+export function withoutOdd(days) {
+  const prices = days.map((d) => d.average);
+  if (near(Math.max(...prices), Math.min(...prices))) return days;
+  const last = Math.max(days.length - USUAL_SALES, 0);
+  const usual = Array.from({ length: last + 1 }, (_, i) => median(prices.slice(i, i + USUAL_SALES))); // from each day on
+  return days.filter((d, i) => near(d.average, usual[Math.min(i, last)]) || near(d.average, usual[Math.max(i - USUAL_SALES + 1, 0)]));
+}
+
+const middles = (days) => days.slice(PRICE_DAYS - 1).map((_, i) => median(days.slice(i, i + PRICE_DAYS).map((d) => d.average)));
+
 /**
  * What an item sold for lately and at most and least in the past year, or null when that isn't known or it rarely sells.
+ * newPrice: what it sold for on the last days when those were all left out as odd. Only today's price can tell whether that is real.
  * days: the days with sales in the year up to `end`, oldest first: [{ day, average, volume }]
  */
 export function yearRange(days, end) {
@@ -22,9 +41,17 @@ export function yearRange(days, end) {
   const dailyVolume = recent.reduce((sum, d) => sum + d.volume, 0) / SALES_DAYS;
   if (dailyVolume < MIN_SOLD || recent.length < SALES_DAYS / 2) return null;
   if (days[0].day > end - YEAR + START_DAYS || days.at(-1).day <= end - LAST_SALE_DAYS) return null;
-  const prices = days.slice(PRICE_DAYS - 1).map((_, i) => median(days.slice(i, i + PRICE_DAYS).map((d) => d.average)));
+  const usual = withoutOdd(days), prices = middles(usual);
+  if (!prices.length) return null;
+  const latest = days.slice(-PRICE_DAYS), newPrice = latest.some((d) => usual.includes(d)) ? null : median(latest.map((d) => d.average));
   const price = prices.at(-1), low = prices.reduce((a, b) => Math.min(a, b)), high = prices.reduce((a, b) => Math.max(a, b));
-  return { price, low, high, dailyVolume, lastVolume: days.at(-1).volume, lastDay: days.at(-1).day };
+  return { price, low, high, newPrice, dailyVolume, lastVolume: days.at(-1).volume, lastDay: days.at(-1).day };
+}
+
+/** The same with its new price counted, if today's Jita price agrees that it is real. */
+function settle({ newPrice, ...range }, sell) {
+  if (newPrice === null || !sell || !near(newPrice, sell)) return range;
+  return { ...range, price: newPrice, low: Math.min(range.low, newPrice), high: Math.max(range.high, newPrice) };
 }
 
 /**
@@ -44,6 +71,8 @@ export function signalOf({ price, low, high }, sell) {
 
 // Prices of the year only change when a day is added. EVE's own API adds those item by item, so this is worked out again after a while.
 const KEEP_MS = 3600_000;
+// Each takes a whole year of days, so fewer at a time than usual.
+const TYPES_PER_READ = 50;
 
 /** Finds the items near their lowest or highest price of the year, for everyone at once. prices: item -> { sell } in Jita, a new Map whenever they are read again */
 export function createSignals(db) {
@@ -64,7 +93,7 @@ export function createSignals(db) {
       if (end === null || soldLately.get(typeId, end - SALES_DAYS, end).sold < MIN_SOLD * SALES_DAYS) return [];
       const range = yearRange(year.all(typeId, end - YEAR, end), end);
       return range ? [[typeId, range]] : [];
-    }));
+    }), TYPES_PER_READ);
     found = { data, version, at: now, ranges };
   }
 
@@ -82,8 +111,8 @@ export function createSignals(db) {
     if (matched?.ranges !== ranges || matched.prices !== prices) {
       const rows = new Map();
       for (const [typeId, range] of ranges) {
-        const sell = prices.get(typeId)?.sell, signal = signalOf(range, sell);
-        if (signal) rows.set(typeId, { ...signal, sell, ...range });
+        const sell = prices.get(typeId)?.sell, settled = settle(range, sell), signal = signalOf(settled, sell);
+        if (signal) rows.set(typeId, { ...signal, sell, ...settled });
       }
       matched = { ranges, prices, rows };
     }

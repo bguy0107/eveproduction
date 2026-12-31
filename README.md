@@ -395,7 +395,8 @@ both, whatever you filter on the page.
 
 - **Jita price now** is the lowest sell order in Jita 4-4, read with the other Jita prices.
 - **Yearly low** and **yearly high** are the least and most an item sold for across The Forge over the past 365 days, each the middle one of three daily averages in a row, so one item sold to a 0.01 ISK
-  buy order is not a low. EVE has no older sales for Jita 4-4 alone. **Sold for** is the same for the last three days with sales.
+  buy order is not a low. Days with odd prices are left out first: more than twice or less than half of what the item usually sold for around then, which is the middle price of the nine days with sales that start or
+  end with that day. A drop or rise that lasts more than half of those nine days is real and counts. A newer one counts too, once the last three days with sales are all like that and today's Jita price is close to them. EVE has no older sales for Jita 4-4 alone. **Sold for** is the same for the last three days with sales.
 - **Yearly Low** means that the Jita price is at most 10% above the yearly low. It can also be below it, when the price just fell further.
 - **Yearly High** means that the Jita price is within 10% of the yearly high, and that the item lately sold for that much too. Sell orders often ask more than people pay, so an asking price alone doesn't make a high.
 - **Sold latest day** is the last day it sold that the app knows of, usually one to three days ago, with its date. **Sold per day** is the average over 30 days.

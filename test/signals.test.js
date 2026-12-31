@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { openDb } from '../src/db.js';
 import { toDay } from '../src/history.js';
-import { createSignals, signalOf, yearRange } from '../src/signals.js';
+import { createSignals, signalOf, withoutOdd, yearRange } from '../src/signals.js';
 
 const END = toDay('2026-12-25');
 const NOW = Date.parse('2026-12-27T12:00:00Z');
@@ -35,6 +35,18 @@ test('a single stray sale is neither a low nor the price now', () => {
   assert.equal(yearRange(year((ago) => ago === 0 ? 0.01 : 100), END).price, 100);
 });
 
+test('days of odd sales in a row are left out, but lasting drops and rises stay', () => {
+  const range = (price) => yearRange(year(price), END);
+  // A pile sold to a silly buy order for four days, and a few absurd prices
+  assert.deepEqual((({ low, high }) => [low, high])(range((ago) => ago >= 100 && ago < 104 ? 0.01 : ago >= 50 && ago < 54 ? 9000 : 100)), [100, 100]);
+  // A step down and up again, weeks apart, keeps every day
+  const steps = year((ago) => ago > 60 && ago < 120 ? 20 : 100);
+  assert.equal(withoutOdd(steps).length, steps.length);
+  assert.equal(range((ago) => ago > 60 && ago < 120 ? 20 : 100).low, 20);
+  assert.equal(range((ago) => ago < 6 ? 300 : 100).high, 300); // new, but for more than half of the last nine days
+  assert.deepEqual([range((ago) => ago < 3 ? 300 : 100)].map((r) => [r.price, r.high, r.newPrice]), [[100, 100, 300]]); // too new to tell
+});
+
 test('rare sellers and items without a full year are left out', () => {
   assert.equal(yearRange(year(() => 100, (ago) => ago % 2 ? 1 : 0), END), null); // half a unit a day
   assert.equal(yearRange(year(() => 100, (ago) => ago % 3 ? 0 : 1000), END), null); // many, but on few days
@@ -50,10 +62,11 @@ test('the list is worked out in the background, and again when a day is added', 
   const trade = (id, days) => days.forEach((d) => add.run(id, d.day, d.average, d.average, d.average, d.volume));
   trade(1, year((ago) => ago < 5 ? 130 : ago === 200 || ago === 201 || ago === 202 ? 100 : 150));
   trade(2, year((ago) => ago < 5 ? 130 : ago === 200 || ago === 201 || ago === 202 ? 100 : 150));
+  trade(4, year((ago) => ago < 3 ? 300 : ago % 100 ? 100 : 90));
   trade(3, year(() => 100)); // not on the market any more
   file.run(END);
   const type = (id, more) => [id, { id, name: `Item ${id}`, marketGroupId: 1, published: 1, ...more }];
-  const data = { types: new Map([type(1), type(2), type(3, { marketGroupId: null })]) };
+  const data = { types: new Map([type(1), type(2), type(4), type(3, { marketGroupId: null })]) };
   const signals = createSignals(db);
   const prices = new Map([[1, { sell: 109 }], [2, { sell: 160 }], [3, { sell: 100 }]]);
   assert.equal(signals.count({ types: new Map() }, prices, NOW).count, null);
@@ -61,6 +74,10 @@ test('the list is worked out in the background, and again when a day is added', 
   assert.deepEqual([...(await signals.rows(data, prices, NOW)).keys()], [1]);
   assert.deepEqual(signals.count(data, prices, NOW), { count: 1, at: NOW });
 
+  // Three days at a new price count once today's price agrees
+  const risen = async (sell) => (await signals.rows(data, new Map([[4, { sell }]]), NOW)).get(4);
+  assert.deepEqual((({ status, price, high }) => [status, price, high])(await risen(310)), ['high', 300, 300]);
+  assert.equal((await risen(104)), undefined);
   // New prices count at once
   assert.equal(signals.count(data, new Map([[1, { sell: 120 }]]), NOW).count, 0);
 

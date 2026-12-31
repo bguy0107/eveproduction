@@ -215,11 +215,11 @@ export function priceChanges(db, typeIds, period, now, jitaPrices = new Map(), r
 const TYPES_PER_READ = 200;
 
 /** Goes through the items in portions, and lets other requests in between. */
-export async function inPortions(typeIds, read) {
+export async function inPortions(typeIds, read, size = TYPES_PER_READ) {
   const out = new Map();
-  for (let i = 0; i < typeIds.length; i += TYPES_PER_READ) {
+  for (let i = 0; i < typeIds.length; i += size) {
     if (i) await new Promise((r) => setImmediate(r));
-    for (const [id, value] of read(typeIds.slice(i, i + TYPES_PER_READ))) out.set(id, value);
+    for (const [id, value] of read(typeIds.slice(i, i + size))) out.set(id, value);
   }
   return out;
 }
