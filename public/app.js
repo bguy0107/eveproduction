@@ -466,6 +466,7 @@ function timeLeft(at) {
   if (minutes <= 0) return 'almost done';
   if (minutes === 1) return 'less than a minute left';
   const hours = Math.floor(minutes / 60);
+  if (hours >= 24) return `about ${hours} hours left, done around ${time(at + clock.ahead)}`;
   const span = hours ? `${hours} h ${minutes % 60} min` : `${minutes} minutes`;
   return `about ${span} left, done around ${eveClock(at + clock.ahead)} EVE time`;
 }

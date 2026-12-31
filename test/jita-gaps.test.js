@@ -44,6 +44,8 @@ test('days with a gap are filled in, but not those before the app first ran unle
   saveReplay(db, { day: DAY, sold: new Map(), minutes: 1000 });
   assert.deepEqual(daysToFill(db, null, now), [DAY - 1, DAY - 3]); // not again
   assert.equal(daysToFill(db, null, at(DAY + 500, 12)).length, 365);
+  const year = daysToFill(db, 365, now); // goes on with what is left after a restart
+  assert.deepEqual([year.length, year[0], year.at(-1)], [363, DAY - 1, DAY - 364]);
 });
 
 test('filling in replaces what was counted, unless that covers more', () => {
