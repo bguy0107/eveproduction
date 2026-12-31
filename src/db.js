@@ -69,7 +69,7 @@ CREATE TABLE IF NOT EXISTS jita_reading (id INTEGER PRIMARY KEY CHECK (id = 1), 
 CREATE TABLE IF NOT EXISTS hub_prices (
   station_id INTEGER, type_id INTEGER, sell REAL, buy REAL, PRIMARY KEY (station_id, type_id)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS hub_sales (
-  region_id INTEGER, day INTEGER, type_id INTEGER, volume INTEGER NOT NULL, average REAL, PRIMARY KEY (region_id, day, type_id)) WITHOUT ROWID;
+  region_id INTEGER, day INTEGER, type_id INTEGER, volume INTEGER NOT NULL, average REAL, PRIMARY KEY (region_id, type_id, day)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS hub_files (region_id INTEGER, day INTEGER, total INTEGER NOT NULL, PRIMARY KEY (region_id, day)) WITHOUT ROWID;
 
 -- People
@@ -263,6 +263,14 @@ export function openDb(file) {
     if (column === 'container_id') db.exec('UPDATE characters SET sync_after = 0; UPDATE corporations SET sync_after = 0');
     if (column === 'average') db.exec('DELETE FROM hub_files');
     if (column === 'hangar') db.exec('UPDATE corporations SET sync_after = 0');
+  }
+  // These sales were first kept by day, when there were only 90. Years of them are read item by item.
+  if (db.prepare("SELECT pk FROM pragma_table_info('hub_sales') WHERE name = 'day'").get().pk === 2) {
+    transaction(db, () => {
+      db.exec('ALTER TABLE hub_sales RENAME TO hub_sales_by_day');
+      db.exec(SCHEMA);
+      db.exec('INSERT INTO hub_sales (region_id, type_id, day, volume, average) SELECT region_id, type_id, day, volume, average FROM hub_sales_by_day ORDER BY 1, 2, 3; DROP TABLE hub_sales_by_day');
+    });
   }
   // Copies may be used up before the first reading after an update.
   db.exec('INSERT OR IGNORE INTO known_blueprints SELECT item_id, me, runs = -1 FROM blueprints');
