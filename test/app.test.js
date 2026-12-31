@@ -15,7 +15,8 @@ import { loadStaticData } from '../src/sde.js';
 import { seedSampleMarket, seedSampleOrders } from '../src/demo.js';
 import { createJobSync } from '../src/jobs.js';
 import { createContractSync } from '../src/contracts.js';
-import { compareOrder, createOrderSync, leaveOutCovered, orderCounts, orderLimit, orderOpened, quietWait } from '../src/orders.js';
+import { lastPublishedDay } from '../src/history.js';
+import { comparedOrders, compareOrder, createOrderSync, fewAhead, leaveOutCovered, orderCounts, orderLimit, orderOpened, quietWait, saveBook, saveOrders } from '../src/orders.js';
 import { balancesAt, createWalletSync } from '../src/wallets.js';
 import { addPoints, overTime, recordTotals } from '../src/totals.js';
 import { tradingProfits } from '../src/trading.js';
@@ -1416,10 +1417,12 @@ test('contents are read once, within what EVE allows, and go when the character 
   assert.equal(db.prepare('SELECT count(*) AS n FROM contract_items WHERE contract_id >= 1000').get().n, 0);
 });
 
+const forgetSales = (db) => db.exec('DELETE FROM history_files; DELETE FROM history_types; DELETE FROM history_days; DELETE FROM hub_files; DELETE FROM hub_sales');
 const states = (rows) => Object.fromEntries(rows.map((r) => [r.id, r.state]));
 
 test('market orders are compared with the others at the same station', async (t) => {
-  const { browser } = await startApp(t);
+  const { db, browser } = await startApp(t);
+  forgetSales(db);
   const director = browser();
   await director.signIn('1-corp');
   const { rows, problems } = await director.get('/orders');
@@ -1432,14 +1435,15 @@ test('market orders are compared with the others at the same station', async (t)
   assert.deepEqual([byId[33].locationId, byId[31].locationId], [STRUCTURE, STATION]);
   assert.deepEqual([byId[34].owner, byId[34].issuer], [`corp:${HOME}`, 'Director']);
   assert.deepEqual(problems, { logins: [], waiting: [], errors: [], reading: [] });
-  assert.deepEqual([Boolean(byId[32].smallFront), Boolean(byId[33].smallFront)], [true, false]);
-  assert.equal((await director.get('/me')).beatenOrders, 1); // 32 is behind a small order
+  assert.deepEqual([byId[32].smallAhead, byId[33].smallAhead], [null, null]); // nobody knows how much sells
+  assert.equal((await director.get('/me')).beatenOrders, 2);
   const rifter = byId[31];
   assert.deepEqual([rifter.price, rifter.left, rifter.rival, rifter.location], [695_000, 7, 698_000, 'Jita 4-4']); // fresher than the own list
 });
 
 test('Market Orders and its count in the menu follow the character someone trades with', async (t) => {
-  const { browser } = await startApp(t);
+  const { db, browser } = await startApp(t);
+  forgetSales(db);
   const pilot = browser();
   await pilot.signIn('1-corp');
   await pilot.signIn('2-old'); // the same person's second character
@@ -1449,7 +1453,7 @@ test('Market Orders and its count in the menu follow the character someone trade
   assert.deepEqual([first, second].map((o) => o.counts.map((c) => [c.name, c.open])), [[['Director', 4]], [['Member', 1]]]);
   assert.deepEqual([first, second].map((o) => o.problems.logins.map((l) => l.name)), [[], ['Member']]);
   const menus = [await as(1, '/me'), await as(2, '/me')];
-  assert.deepEqual(menus.map((m) => m.beatenOrders), [1, 0]);
+  assert.deepEqual(menus.map((m) => m.beatenOrders), [2, 0]);
   assert.notEqual(menus[0].ordersVersion, menus[1].ordersVersion);
   assert.deepEqual(['marginsVersion', 'dashboardVersion'].map((v) => menus[0][v] === menus[1][v]), [true, true]); // these cover all their orders
   // Without a pick, their default counts
@@ -1495,6 +1499,7 @@ test('a structure that refuses is not compared, and old logins are asked to sign
 
 test('an order that left the market leaves the page while EVE still lists it', async (t) => {
   const { db, browser } = await startApp(t);
+  forgetSales(db);
   const pilot = browser();
   await pilot.signIn('1-corp');
   assert.ok((await pilot.get('/orders')).rows.some((r) => r.id === 32));
@@ -1625,22 +1630,51 @@ test('market orders come with the margin between the best orders at their statio
   assert.ok(after[32].margin > rows[32].margin && after[33].margin < after[32].margin);
 });
 
-test('a small order in front gets a sign when none of the five best has fewer units', () => {
-  const now = Date.now();
-  const front = (units, { buy = false, own = 1 } = {}) => {
-    const orders = units.map((left, i) => ({ id: i + 1, buy, price: buy ? 100 - i : 100 + i, left, min: 1 }));
-    const order = { ...orders[own], issuedAt: now - 3600_000 };
-    const small = compareOrder(order, { read_at: now, orders: [...orders].reverse() }, new Set([order.id]), now).smallFront;
-    return small && { left: small.left, next: small.next.map((o) => o.left) };
+test('few units ahead are judged by what sells in a day and by the size of the order', () => {
+  const reason = (...numbers) => fewAhead(...numbers)?.reason ?? null; // units ahead, units in the order, sold per day
+  assert.equal(reason(90, 500, 1000), 'day');
+  assert.equal(reason(100, 500, 1000), 'day'); // exactly 10%
+  assert.equal(reason(101, 500, 1000), null);
+  assert.equal(reason(360, 500, 1000), null);
+  assert.equal(reason(1, 20, 5), 'order');
+  assert.equal(reason(4, 20, 5), null);
+  assert.equal(reason(5, 1000, 10), 'order'); // exactly half a day
+  assert.equal(reason(6, 1000, 10), null);
+  assert.deepEqual([reason(1, 1000, 0), reason(1, 1000, null)], [null, null]); // nothing sells, or nobody knows
+});
+
+test('the caution sign counts all better orders of others together, with the sales of their region', async (t) => {
+  const { db, browser } = await startApp(t);
+  const pilot = browser();
+  await pilot.signIn('1-corp');
+  const now = Date.now(), typeId = 587, day = lastPublishedDay(now) - 1;
+  const mine = { order_id: 900, type_id: typeId, is_buy_order: false, price: 100, volume_remain: 500, volume_total: 500, issued: new Date(now - 7200_000).toISOString(), duration: 90 };
+  const other = (order_id, price, volume_remain) => ({ ...mine, order_id, price, volume_remain });
+  const compared = (regionId, others, owner = 'char:1') => {
+    saveOrders(db, owner, [{ ...mine, region_id: regionId, location_id: 777 }]);
+    saveBook(db, 777, typeId, [mine, ...others]);
+    return comparedOrders(db, [owner], now).find((o) => o.id === 900);
   };
-  assert.deepEqual(front([3, 10, 8, 3, 20]), { left: 3, next: [10, 8, 3, 20] }); // equal counts too
-  assert.equal(front([3, 10, 8, 2, 20]), null);
-  assert.deepEqual(front([3, 10, 8, 4, 20, 1]), { left: 3, next: [10, 8, 4, 20] }); // the sixth doesn't count
-  assert.deepEqual(front([3, 10]), { left: 3, next: [10] });
-  assert.equal(front([3, 2]), null); // someone's own order counts too
-  assert.deepEqual(front([3, 10, 8, 5, 20, 9, 9], { own: 6 }), { left: 3, next: [10, 8, 5, 20] });
-  assert.deepEqual(front([3, 10, 8], { buy: true }), { left: 3, next: [10, 8] });
-  assert.equal(front([3, 10, 8], { own: 0 }), null); // already the best
+  const small = [other(1, 97, 40), other(2, 98, 30), other(3, 99, 20)];
+  const row = db.prepare('INSERT OR REPLACE INTO hub_sales VALUES (?, ?, ?, ?, 1)'), file = db.prepare('INSERT OR REPLACE INTO hub_files VALUES (?, ?, 1)');
+  forgetSales(db);
+  for (const d of [day, day - 1]) file.run(10000043, d);
+  row.run(10000043, day, typeId, 2000); // 1,000 a day over two days
+  db.prepare('INSERT INTO history_files VALUES (?, 1, 1)').run(day);
+  db.prepare('INSERT INTO history_days VALUES (?, ?, 1, 1, 1, 1000)').run(typeId, day);
+
+  for (const region of [10000043, 10000002]) {
+    assert.deepEqual(compared(region, small).smallAhead, { reason: 'day', daily: 1000, units: 90,
+      top: [{ id: 1, left: 40 }, { id: 2, left: 30 }, { id: 3, left: 20 }, { id: 900, left: 500 }] });
+    assert.equal(compared(region, [other(1, 97, 60), other(2, 98, 300)]).smallAhead, null);
+  }
+  // The sixth order ahead counts too, those at the same price or behind don't
+  assert.equal(compared(10000043, [1, 2, 3, 4, 5, 6].map((i) => other(i, 90 + i, 17))).smallAhead, null);
+  assert.equal(compared(10000043, [...small, other(4, 100, 9000), other(5, 101, 9000)]).smallAhead.units, 90);
+  assert.equal(compared(10000001, small).smallAhead, null); // no sales figures for that region
+  assert.equal((await pilot.get('/me')).beatenOrders, 1);
+  compared(10000043, small);
+  assert.equal((await pilot.get('/me')).beatenOrders, 0);
 });
 
 test('open orders are counted out of what the skills of a character allow', async (t) => {

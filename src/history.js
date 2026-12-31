@@ -109,6 +109,16 @@ export function compare(db, typeIds, period, now, end = lastPublishedDay(now)) {
   return out;
 }
 
+/** How many of each item sell a day in The Forge, as the Margin Finder counts it: type -> number, or null while nothing is known */
+export function dailySales(db, typeIds, period, now) {
+  const published = lastPublishedDay(now);
+  const end = Math.min(db.prepare('SELECT MAX(day) AS day FROM history_files').get().day ?? published, published);
+  // Items read from EVE itself can have newer days than the archives.
+  const newer = new Set(db.prepare('SELECT type_id FROM history_types WHERE covered_to >= ?').all(end).map((r) => r.type_id));
+  const sold = [...compare(db, typeIds.filter((id) => !newer.has(id)), period, now, end), ...compare(db, typeIds.filter((id) => newer.has(id)), period, now)];
+  return new Map(sold.map(([id, { dailyVolume }]) => [id, dailyVolume]));
+}
+
 // An asking price this many times the usual price isn't what the item is worth. Often it is a lone order with a typo.
 export const STRAY_ASK_FACTOR = 10;
 

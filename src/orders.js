@@ -5,6 +5,9 @@ import { FIRST_STRUCTURE_ID } from './names.js';
 import { createReader, noteRead } from './reads.js';
 import { saveStandings, saveSkills } from './fees.js';
 import { tradeMargin } from './margins.js';
+import { dailySales } from './history.js';
+import { regionDailySales } from './hubs.js';
+import { JITA } from './stations.js';
 
 export const ORDERS = { table: 'order_reads', noun: 'market orders', role: 'Accountant, Trader or Director',
   characterScope: CHARACTER_ORDERS_SCOPE, corporationScope: CORPORATION_ORDERS_SCOPE };
@@ -30,8 +33,13 @@ const AT_ONCE = 10;
 // An order missing from its market this long after it was placed has sold out or was cancelled.
 const SETTLED_MS = 10 * MINUTE;
 
-// The order in front is small when none of the best-priced orders, this many with itself, has fewer units.
-const TOP_ORDERS = 5;
+// The units ahead of an order are few when they are at most 10% of what sells in a day, or at most 10% of the order and half a day of sales.
+// Written as how many times they have to fit, because 0.1 can't be counted with exactly.
+const DAY_SHARE = 10;
+const ORDER_SHARE = 10;
+const LONGEST_DAY_SHARE = 2;
+const SALES_DAYS = 30;
+const TOP_ORDERS = 5; // shown with the caution sign
 
 // Everyone can have 5 orders, and each level of these skills adds more: Trade, Retail, Wholesale and Tycoon.
 const BASE_ORDERS = 5;
@@ -92,7 +100,7 @@ function describeOrder(o) {
   const issuedAt = Date.parse(o.issued); // EVE sets this again whenever the order is modified
   return { id: o.order_id, typeId: o.type_id, buy: Boolean(o.is_buy_order), forCorporation: Boolean(o.is_corporation),
     issuerId: o.issued_by ?? null, price: o.price, left: o.volume_remain, total: o.volume_total, min: o.min_volume ?? 1, range: o.range,
-    locationId: o.location_id, issuedAt, expiresAt: issuedAt + o.duration * 86_400_000 };
+    locationId: o.location_id, regionId: o.region_id, issuedAt, expiresAt: issuedAt + o.duration * 86_400_000 };
 }
 
 /** How long to leave an item alone after this many checks in a row without a change: 5 minutes at first, then twice as long each time, up to an hour. */
@@ -281,7 +289,7 @@ export function createOrderSync({ db, esi, accounts, names, log = console.log })
  * state: best, tied, beaten, gone (not on the market any more), pending (not compared yet) or hidden (EVE won't show this market)
  */
 export function compareOrder(order, book, mine, now) {
-  const nothing = { rival: null, ahead: 0, unitsAhead: 0, smallFront: null, market: null, price: order.price, left: order.left, modifiedAt: order.issuedAt };
+  const nothing = { rival: null, ahead: 0, unitsAhead: 0, top: null, market: null, price: order.price, left: order.left, modifiedAt: order.issuedAt };
   if (book && !book.orders) return { ...nothing, state: 'hidden' };
   const listed = book?.orders.find((o) => o.id === order.id);
   // Checked before the age of the prices, because an order that left never comes back.
@@ -296,7 +304,7 @@ export function compareOrder(order, book, mine, now) {
   const rival = rivals.length ? rivals.reduce((best, o) => (order.buy ? o.price > best : o.price < best) ? o.price : best, rivals[0].price) : null;
   return { state: better.length ? 'beaten' : rival === price ? 'tied' : 'best', rival, ahead: better.length,
     unitsAhead: better.reduce((sum, o) => sum + o.left, 0),
-    smallFront: better.length ? smallFront(listed ? competing : [...competing, { ...order, price, left }]) : null, market: bestPrices(book.orders), price, left,
+    top: better.length ? topOrders(listed ? competing : [...competing, { ...order, price, left }]) : null, market: bestPrices(book.orders), price, left,
     modifiedAt: Math.max(order.issuedAt, listed?.issuedAt ?? 0) };
 }
 
@@ -307,14 +315,18 @@ function bestPrices(orders) {
   return { buy: buys.reduce((best, o) => Math.max(best, o.price), 0), sell: sells.reduce((best, o) => Math.min(best, o.price), Infinity) };
 }
 
+/** The best-priced of these orders, best first: [{ id, left }]. At the same price, the older order goes first. */
+const topOrders = (orders) => [...orders].sort((a, b) => (a.buy ? b.price - a.price : a.price - b.price) || a.id - b.id)
+  .slice(0, TOP_ORDERS).map(({ id, left }) => ({ id, left }));
+
 /**
- * Whether the best-priced of these orders has no more units left than each of the next ones, so it may sell out soon.
- * Gives { left, next: [{ id, left }, …] }, all in units left, or null when it isn't that small. Someone's own orders count among the next ones.
+ * Whether so few units are ahead of an order that it is better to wait than to change its price: null when they aren't, or when
+ * nobody knows how many sell in a day. reason: day when they are few next to a day of sales, order when they are few next to the order
  */
-export function smallFront(orders) {
-  // At the same price, the older order goes first.
-  const [front, ...next] = [...orders].sort((a, b) => (a.buy ? b.price - a.price : a.price - b.price) || a.id - b.id).slice(0, TOP_ORDERS).map(({ id, left }) => ({ id, left }));
-  return next.length && next.every((o) => front.left <= o.left) ? { left: front.left, next } : null;
+export function fewAhead(units, left, daily) {
+  if (daily === null || !units) return null;
+  if (units * DAY_SHARE <= daily) return { reason: 'day', daily };
+  return units * ORDER_SHARE <= left && units * LONGEST_DAY_SHARE <= daily ? { reason: 'order', daily } : null;
 }
 
 /**
@@ -365,12 +377,21 @@ const placedBy = (characterId) => (o) => o.owner === `char:${characterId}` || o.
 /**
  * The same for every owner someone can see, or only the orders that one character placed, without the ones that another of these orders
  * already covers. state can also be opened: waiting for prices from after someone opened its market
+ * smallAhead: as from fewAhead(), when so little is ahead of an order that it may not need a new price
  */
 export function comparedOrders(db, visible, now, characterId = null) {
   const opened = new Set(db.prepare('SELECT order_id FROM opened_orders').all().map((r) => r.order_id));
   const orders = openOrders(db, visible, visible, now);
-  return leaveOutCovered(characterId === null ? orders : orders.filter(placedBy(characterId)))
-    .map((o) => opened.has(o.id) && o.state !== 'hidden' ? { ...o, state: 'opened', smallFront: null } : o);
+  const listed = leaveOutCovered(characterId === null ? orders : orders.filter(placedBy(characterId)))
+    .map((o) => opened.has(o.id) && o.state !== 'hidden' ? { ...o, state: 'opened' } : o);
+  const sales = new Map([...Map.groupBy(listed.filter((o) => o.state === 'beaten'), (o) => o.regionId)].map(([regionId, beaten]) => {
+    const types = [...new Set(beaten.map((o) => o.typeId))];
+    return [regionId, regionId === JITA.regionId ? dailySales(db, types, SALES_DAYS, now) : regionDailySales(db, regionId, types, SALES_DAYS)];
+  }));
+  return listed.map(({ regionId, top, ...o }) => {
+    const few = o.state === 'beaten' ? fewAhead(o.unitsAhead, o.left, sales.get(regionId).get(o.typeId)) : null;
+    return { ...o, smallAhead: few && { ...few, units: o.unitsAhead, top } };
+  });
 }
 
 /**

@@ -123,6 +123,17 @@ export async function importHubSales(db, { typeIds, wanted, contact, dbFile, now
   }
 }
 
+/** How many of each item sell a day in a region: type -> number, or null for regions whose sales the app doesn't have */
+export function regionDailySales(db, regionId, typeIds, period) {
+  const { newest } = db.prepare('SELECT MAX(day) AS newest FROM hub_files WHERE region_id = ?').get(regionId);
+  const { days } = db.prepare('SELECT COUNT(*) AS days FROM hub_files WHERE region_id = ? AND day > ?').get(regionId, newest - period);
+  // Named one by one, because the table is kept by region, day and item.
+  const inPeriod = JSON.stringify(Array.from({ length: period }, (_, i) => newest - i));
+  const sold = days ? new Map(db.prepare(`SELECT type_id, SUM(volume) AS volume FROM hub_sales WHERE region_id = ? AND day IN (SELECT value FROM json_each(?))
+    AND type_id IN (SELECT value FROM json_each(?)) GROUP BY type_id`).all(regionId, inPeriod, JSON.stringify(typeIds)).map((r) => [r.type_id, r.volume / days])) : null;
+  return new Map(typeIds.map((id) => [id, sold && (sold.get(id) ?? 0)]));
+}
+
 /** Reads how much each item sells in a hub's region. The archives change about once a day, so each answer is kept until they do. */
 export function createHubTrades(db) {
   const kept = new Map(); // what was worked out -> { version, value }

@@ -25,7 +25,7 @@ each item costs to build, and compares that with current Jita 4-4 prices.
 - **Market Orders**: the open buy and sell orders of the character you trade with, and whether each is the lowest sell or the
   highest buy order at its station. The page starts on Jita 4-4, and
   you can pick Amarr, Dodixie, Rens, Hek, any other station where you have orders, or all of them. The menu shows how many of that character's are undercut or outbid at any station,
-  without those that have a yellow sign.
+  without those that have a [yellow caution sign](#the-caution-sign).
 - **Market Research**: a search bar for every item in the game, whether you own it or not. It shows how many you have, what those are worth, and how the price
   moved over 7, 30 and 90 days, in Jita or at another trade hub you pick. A match opens its details in a new tab. Blueprints open the page of what they make.
 - **Invention**: a part of the menu that folds, for pages about invention. **Recommended Jobs** compares building from the Tech II
@@ -613,14 +613,8 @@ Each order is compared with everyone else's orders for the same item at the same
 - **Several orders for one item** at the same station: only your lowest sell order is listed, and only your highest buy order, whether
   or not someone else beats it. It says how many more there are. Once that one has the best price at the station, the item leaves the
   list, unless you pick the status "Best price". The ISK totals count all of them.
-- **A yellow sign** left of the Open button means that the order in front of yours is small, so it may sell out soon: it has no more units
-  left than any other of the five best-priced orders at the station. Your own orders count among those five.
-  Point at it for the units left in your orders, in the best order and in each of the other four.
-  These orders come after the others that are undercut or outbid, and the number in the menu leaves them out.
-- **A red stop sign** means that the item's margin is below the **Minimum margin %** at the top of the page. The margin is what is left when you
-  buy at the highest buy order and sell at the lowest sell order at that station, after [your broker fees and sales tax](#trading-fees), as a share of
-  what buying costs. Your own orders count among those, and buy orders with a minimum amount don't. Outside the five trade hubs, standings
-  don't count in the broker fee. The browser remembers the minimum. Without one, no stop signs show.
+- **Signs** left of the Open button help to decide whether an order needs a new price: a [yellow caution sign](#the-caution-sign) when little is
+  ahead of it, and a [red stop sign](#the-stop-sign) when the item's margin is low. An order can have both.
 - **Buy orders placed elsewhere** don't count, even when their range reaches the station.
 - **Buy orders with a minimum amount** higher than yours don't count, because they don't take smaller sales.
 - **Player structures** only show their market to characters who can use it, which is what `esi-markets.structure_markets.v1` is for. If EVE
@@ -643,6 +637,47 @@ Each order is compared with everyone else's orders for the same item at the same
 
 EVE shows a corporation's orders to characters with the Accountant, Trader or Director role, and the app asks with a director's
 login. The page only lists the ones that the character you trade with placed.
+
+### The caution sign
+
+A yellow sign means that only a few units are ahead of your order. They may sell out soon, so waiting can be better than changing your price.
+The app adds up the units left in **every better-priced order of other people** at the same station, on the same side. One small
+order and several small ones count the same way. The sign shows when either of these is true:
+
+1. **They should sell quickly:** the units ahead are 10% or less of what sells in a day.
+2. **They are small next to your order:** the units ahead are 10% or less of what your order has left, and no more than half a day of sales.
+   This is for items that sell slowly, where 10% of a day is less than one unit.
+
+| Sold per day | Your order | Ahead of you | Sign |
+| --- | --- | --- | --- |
+| 1,000 | 500 | 40 + 30 + 20 = 90 | Yes, by the first rule |
+| 1,000 | 500 | 60 + 300 = 360 | No |
+| 5 | 20 | 1 | Yes, by the second rule |
+| 5 | 20 | 4 | No |
+
+- **Sold per day** is the average of the last 30 days. EVE only gives it for the whole region, with sales to buy orders and from sell
+  orders together. So the units ahead can take longer to sell than the percentage suggests.
+- **No sales figures, no sign:** that goes for items that didn't sell in those 30 days, stations outside the regions of the five trade hubs, and a
+  new server that is still loading its [market history](#market-history). The order then counts as any other that is undercut or outbid.
+- **What doesn't count as ahead:** your own orders, orders at the same price as yours, and buy orders with a minimum amount higher than yours.
+- **Several orders of yours** for one item: the second rule looks only at the one that is listed, which has your best price.
+- **Point at the sign** for the numbers behind it, and the units left in your orders and in the five best-priced orders at the station.
+- **In the list and the menu:** orders with this sign come after the others that are undercut or outbid, and the number in the menu
+  leaves them out. The sign goes away when you press Open, until the item is checked again.
+- The percentages can't be changed on the page. They are at the top of `src/orders.js`.
+
+### The stop sign
+
+A red sign means that the item's margin is below the **Minimum margin %** at the top of the page, so trading it may not be worth a new price.
+
+- **The margin** is what is left when you buy at the highest buy order and sell at the lowest sell order at that station, after
+  [your broker fees and sales tax](#trading-fees), as a share of what buying costs.
+- **Your own orders** count among those two. Buy orders with a minimum amount don't.
+- **No margin, no sign:** an item without a buy or a sell order at the station has no margin.
+- **Outside the five trade hubs**, standings don't count in the broker fee.
+- **The minimum** is remembered by the browser. Without one, no stop signs show.
+- **Point at the sign** for both prices, the margin and your minimum.
+- It doesn't change the order of the list or the number in the menu.
 
 ## Open the market in game
 

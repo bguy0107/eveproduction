@@ -2733,8 +2733,8 @@ const ORDER_STATES = { beaten: 'Undercut or outbid', tied: 'Tied for best', open
 // Only offered as a filter when there are such orders
 const RARE_ORDER_STATES = ['opened', 'hidden', 'pending'];
 const orderStateName = (o) => o.state === 'beaten' ? (o.buy ? 'Outbid' : 'Undercut') : o.state === 'best' ? (o.buy ? 'Highest buy' : 'Lowest sell') : ORDER_STATES[o.state];
-/** Where an order comes when sorted by status. Those behind a small order come after the others that are beaten, because they may not need a new price. */
-const statusRank = (o) => Object.keys(ORDER_STATES).indexOf(o.state) + (o.smallFront ? 0.5 : 0);
+/** Where an order comes when sorted by status. Those with few units ahead come after the others that are beaten, because they may not need a new price. */
+const statusRank = (o) => Object.keys(ORDER_STATES).indexOf(o.state) + (o.smallAhead ? 0.5 : 0);
 const ORDER_NOTES = {
   opened: 'You opened this item in the game, so its price may have changed. It is checked again about 5 minutes after that.',
   hidden: 'EVE only shows a structure’s market to characters who can use it.',
@@ -2750,16 +2750,23 @@ const orderFilter = { text: '', side: '', state: '', station: JITA_STATION, minM
 const isSettled = (o) => o.state === 'best' && o.also.orders > 0;
 const orderSort = { key: 'state', down: false };
 
-/** Warns that the order in front is so small that it may sell out before a new price is worth it. */
-const smallFrontSign = (o) => withCard(h('span', { class: 'sign', tabIndex: 0, role: 'img', 'aria-label': `The order in front of yours for ${o.name} is small`, 'aria-describedby': 'hover-card' }),
+/** Warns that so little is ahead of an order that it may sell out before a new price is worth it. */
+const smallAheadSign = (o) => withCard(h('span', { class: 'sign', tabIndex: 0, role: 'img', 'aria-label': `Few units are ahead of your order for ${o.name}`, 'aria-describedby': 'hover-card' }),
   () => {
-    const own = [o.id, ...o.also.ids];
-    return h('table', {}, h('tbody', {}, [
-      [h('strong', {}, 'The order in front is small'), h('strong', {}, 'Units left')],
-      [own.length > 1 ? `Your ${own.length} orders together` : 'Your order', whole.format(o.left + o.also.left)],
-      [`Best ${o.buy ? 'buy' : 'sell'} order`, whole.format(o.smallFront.left)],
-      ...o.smallFront.next.map(({ id, left }, i) => [`${['2nd', '3rd', '4th', '5th'][i]} best order${own.includes(id) ? ' (yours)' : ''}`, whole.format(left)]),
-    ].map(([label, value]) => h('tr', {}, h('td', {}, label), h('td', {}, value)))));
+    const own = [o.id, ...o.also.ids], { units, daily, reason, top } = o.smallAhead;
+    const share = (of) => units / of < 0.001 ? 'under 0.1%' : `${(units / of * 100).toFixed(1)}%`;
+    return [h('p', {}, h('strong', {}, 'Few units are ahead of you, so consider waiting')),
+      h('p', {}, reason === 'day' ? 'They are 10% or less of what sells in a day.' : 'They are 10% or less of your order, and no more than half a day of sales.'),
+      h('table', {}, h('tbody', {}, [
+        [`Units ahead of you, in ${plural(o.ahead, 'order')}`, whole.format(units)],
+        ['Sold per day in the region, over 30 days', daily < 10 ? daily.toFixed(1) : whole.format(daily)],
+        ['Units ahead, as a share of a day’s sales', share(daily)],
+        ['Units ahead, as a share of your order', share(o.left)],
+        [h('strong', {}, 'Units left'), ''],
+        ['Your order', whole.format(o.left)],
+        own.length > 1 && [`Your ${own.length} orders together`, whole.format(o.left + o.also.left)],
+        ...top.map(({ id, left }, i) => [`${['Best', '2nd best', '3rd best', '4th best', '5th best'][i]} ${o.buy ? 'buy' : 'sell'} order${own.includes(id) ? ' (yours)' : ''}`, whole.format(left)]),
+      ].filter(Boolean).map(([label, value]) => h('tr', {}, h('td', {}, label), h('td', {}, value)))))];
   });
 
 /** Whether trading an item leaves less than the minimum margin someone filled in. */
@@ -2816,10 +2823,10 @@ async function showOrders() {
     { key: 'name', label: 'Item', value: (o) => o.name, cell: (o) => o.hasPage ? itemCell(o, sideName(o), { whose: 'all' })
       : wishable(h('div', { class: 'item' }, itemPicture(o), h('div', {}, o.name, h('small', {}, sideName(o)))), o) },
     { key: 'game', label: 'In game', text: true, cell: (o) => h('div', { class: 'with-sign' }, orderFilter.minMargin !== '' && h('span', { class: 'sign-place' }, lowMargin(o) && stopSign(o)),
-      h('span', { class: 'sign-place' }, o.smallFront && smallFrontSign(o)),
+      h('span', { class: 'sign-place' }, o.smallAhead && smallAheadSign(o)),
       marketButton(o.typeId, o.name, 'Open', { class: 'small', 'aria-label': `Open ${o.name} in the in-game market`, onclick: async (e) => {
         if (!await openMarket(e.currentTarget, o.typeId, o.name, notify, o.id) || o.state === 'hidden') return;
-        Object.assign(o, { state: 'opened', smallFront: null, nextAt: Date.now() + clock.ahead + OPENED_WAIT_MS });
+        Object.assign(o, { state: 'opened', smallAhead: null, nextAt: Date.now() + clock.ahead + OPENED_WAIT_MS });
         refilter();
       } })) },
     { key: 'state', label: 'Status', help: 'Compared with other people’s orders at the same station', text: true, rising: true, value: statusRank,
@@ -2890,7 +2897,7 @@ async function showOrders() {
     h('p', { class: 'quiet small' }, 'Only orders placed at the same station count, so a buy order from a nearby system that also reaches it doesn’t. Orders of your other characters and of corporations you can see here don’t count as competition. Of several for the same item, only the one with your best price is listed, and none once that is the lowest sell or highest buy. Pick the status Best price to see those too. The ISK totals count them all. Buy orders with a higher minimum amount than yours are left out.'),
     h('p', { class: 'quiet small' }, 'Each item is checked on its own, every 5 minutes at first. After its status has stayed the same for more than 2 checks, the wait doubles each time, up to 1 hour. It goes back to 5 minutes when the status changes, or when you place an order for the item or change your price. Opening this page, or pressing Refresh all orders, checks everything older than 5 minutes right away. EVE has nothing newer before that. After you press Open, an item says Pending Refresh until it is checked again about 5 minutes later. EVE updates the list of your own orders every 20 minutes, so a new order can take that long to show.'),
     h('p', { class: 'quiet small' }, 'A red stop sign means that the item’s margin is below the minimum you fill in at the top. That is what is left when you buy at the highest buy order and sell at the lowest sell order at the station, with your own orders among them, after broker fees and sales tax. An item without a buy or a sell order there has no margin, so it gets no sign. ', feesFrom('each trade hub')),
-    h('p', { class: 'quiet small' }, 'A yellow sign means that the order in front of yours is small, so it may sell out soon: it has no more units left than any other of the five best-priced orders at the station. Your own orders count among those five. Orders with this sign come after the others that are undercut or outbid, and the number in the menu leaves them out.'));
+    h('p', { class: 'quiet small' }, 'A yellow sign means that only a few units are ahead of your order, so it may be better to wait than to change your price. All better-priced orders of other people at the station are added together. They count as few when they are 10% or less of what sells in a day, or when they are 10% or less of your order and no more than half a day of sales. Sales are the average of the last 30 days in the whole region, buy and sell orders together, so the wait can be longer than that suggests. Without sales in that time, or in regions other than those of the five trade hubs, there is no sign. Orders with this sign come after the others that are undercut or outbid, and the number in the menu leaves them out.'));
 
   tickPage = () => {
     for (const el of grid.box.querySelectorAll('[data-since]')) {

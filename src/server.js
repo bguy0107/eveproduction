@@ -288,7 +288,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     const trader = tradingCharacter(req);
     const traded = comparedOrders(db, visible, Date.now(), trader.id);
     // Not every change in a market matters, only those in how these orders compare.
-    const versionOf = (list) => sha256(JSON.stringify(list.map((o) => [o.id, o.state, o.price, o.left, o.rival, o.ahead, o.smallFront, o.also])));
+    const versionOf = (list) => sha256(JSON.stringify(list.map((o) => [o.id, o.state, o.price, o.left, o.rival, o.ahead, o.smallAhead, o.also])));
     const nearLow = signals.count(getStaticData(), Date.now());
     const { characterFees: fromCharacter, salesTax, brokerFee, skillLevels = null, sellStation, materialsStation, ...usual } = pricingOf(req, null);
     res.json({
@@ -321,8 +321,8 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
       openContracts: openContracts(db, visibleOwners(req.user.id), Date.now()),
       contractsIn: schedule.msUntil(CONTRACT_JOB),
       contractsVersion: readsVersion(db, CONTRACTS, visibleOwners(req.user.id)),
-      // Not those behind a small order, which have a caution sign: that one may sell out by itself.
-      beatenOrders: traded.filter((o) => o.state === 'beaten' && !o.smallFront).length,
+      // Not those with a caution sign: the few units ahead of them may sell out by themselves.
+      beatenOrders: traded.filter((o) => o.state === 'beaten' && !o.smallAhead).length,
       ordersIn: schedule.msUntil(ORDER_JOB),
       // The page also shows when each item is checked next.
       ordersVersion: sha256(JSON.stringify([versionOf(traded), traded.map((o) => o.nextAt), orderCounts(db, [trader], visible, Date.now())])),
