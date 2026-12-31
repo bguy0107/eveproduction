@@ -1597,28 +1597,33 @@ function shippingField(cost, name, onchange) {
 }
 const stockField = (checked, name, title, onchange) => h('label', { class: 'check', title },
   h('input', { type: 'checkbox', checked, 'aria-label': `Use items already in hangar for ${name}`, onchange: (e) => onchange(e.target.checked) }), 'Use Items Already In Hangar');
+const buyList = (items) => h('div', { class: 'scroll' }, h('table', {}, headRow('Material', 'To buy', 'Volume', 'Each', 'Total'),
+    h('tbody', {}, items.map((b) => h('tr', {}, h('td', {}, itemCell(b, buyNote(b, b.buy))), h('td', {}, whole.format(b.buy)), volumeCell(b), h('td', {}, isk(b.each)), h('td', {}, isk(b.total)))))));
 /** The total of what a queue still has to buy, and the list of it */
-const shoppingPanel = (shopping, key) => shopping.length > 0 && h('div', { class: 'breakdown queue-list' },
+const shoppingPanel = (shopping, key, ore) => shopping.length > 0 && h('div', { class: 'breakdown queue-list' },
   h('div', { class: 'step-line' }, h('p', { class: 'total' }, 'Still to buy for the whole queue: ', h('strong', {}, `${isk(shopping.reduce((sum, b) => sum + (b.total ?? 0), 0))} ISK`), ', ', volumeToBuy(shopping), ' to ship'), copyButton('shopping list for the whole queue', multibuy(shopping), 'Copy for Multibuy')),
-  fold(key, h('span', {}, `Shopping list (${shopping.length})`), isk(shopping.reduce((sum, b) => sum + (b.total ?? 0), 0)), h('div', { class: 'scroll' }, h('table', {}, headRow('Material', 'To buy', 'Volume', 'Each', 'Total'),
-    h('tbody', {}, shopping.map((b) => h('tr', {}, h('td', {}, itemCell(b, supplyNote(b, b.buy))), h('td', {}, whole.format(b.buy)), volumeCell(b), h('td', {}, isk(b.each)), h('td', {}, isk(b.total)))))))));
-/** What compressed ore to buy instead of the minerals on that list, when that costs less */
-function orePanel(ore, shopping) {
-  if (!ore?.yields) return false;
-  const percent = (n) => `${Number((n * 100).toFixed(1))}%`, [low, high] = ore.yields.map(percent);
+  fold(key, h('span', {}, `Shopping list (${shopping.length})`), isk(shopping.reduce((sum, b) => sum + (b.total ?? 0), 0)), buyList(shopping)), ore);
+const percentOf = (n) => `${Number((n * 100).toFixed(1))}%`;
+const unitsOf = (items) => items.map((g) => `${whole.format(g.units)} ${g.name}`).join(', ');
+/** What to know about something to buy: what a compressed ore gives, or where the price comes from */
+const buyNote = (b, units) => b.gives ? `${percentOf(b.share)} gives ${unitsOf(b.gives)}` : supplyNote(b, units);
+/** What compressed ore does to a list to buy. used: whether it is in the list, or this only tells what it would save. key: for its fold */
+function oreNote(ore, used, key) {
+  if (!ore?.yields) return used && h('p', { class: 'quiet small' }, 'No compressed ore for these minerals is for sale where materials come from.');
+  const [low, high] = ore.yields.map(percentOf);
   const whose = h('p', { class: 'quiet small' }, `Reprocessing gives ${low === high ? low : `${low} to ${high}, depending on the ore`}, with ${ore.refiner ? `the skills of ${ore.refiner}` : 'the skill level'} and the structure in your `, h('a', { href: '#settings' }, 'Settings'), '.');
-  if (!ore.ores.length) return h('div', { class: 'breakdown queue-list' }, h('p', {}, 'Buying the minerals costs less than compressed ore right now.'), whose);
-  const replaced = new Set(ore.replaces), list = [...ore.ores, ...ore.minerals], ship = (items) => items.reduce((sum, i) => sum + (i.volume ?? 0), 0);
-  const units = (items) => items.map((g) => `${whole.format(g.units)} ${g.name}`).join(', ');
-  return h('div', { class: 'breakdown queue-list' },
-    h('div', { class: 'step-line' }, h('p', { class: 'total' }, 'Compressed ore saves ', h('strong', { class: 'good' }, `${isk(ore.saved)} ISK`), ` (${percent(ore.saved / ore.before)}), with ${cubic(ship(list))} to ship instead of ${cubic(ore.volumeBefore)}`),
-      copyButton('shopping list with ore instead of minerals', multibuy([...list, ...shopping.filter((b) => !replaced.has(b.typeId))]), 'Copy with ore')),
-    fold('queue-ore', h('span', {}, `Ore to buy (${ore.ores.length})`), isk(ore.total), [
-      h('div', { class: 'scroll' }, h('table', {}, headRow('Ore and minerals', 'To buy', 'Volume', 'Each', 'Total'), h('tbody', {},
-        ore.ores.map((o) => h('tr', {}, h('td', {}, itemCell(o, `${percent(o.share)} gives ${units(o.gives)}`)), h('td', {}, whole.format(o.buy)), volumeCell(o), h('td', {}, isk(o.each)), h('td', {}, isk(o.total)))),
-        ore.minerals.map((b) => h('tr', {}, h('td', {}, itemCell(b, supplyNote(b, b.buy))), h('td', {}, whole.format(b.buy)), volumeCell(b), h('td', {}, isk(b.each)), h('td', {}, isk(b.total))))))),
-      sumList([['Ore and the minerals still to buy', isk(ore.total - ore.tax)], ['Reprocessing tax', isk(ore.tax)], ['Minerals only', isk(ore.before)]]),
-      ore.spare.length > 0 && h('p', { class: 'small' }, `Left over, and not counted as worth anything: ${units(ore.spare)}.`), whose]));
+  if (!ore.ores.length) return used && [h('p', { class: 'small' }, 'The minerals cost less than compressed ore right now, so they are bought as they are.'), whose];
+  if (!used) return h('p', { class: 'advice small' }, `With “Use Compressed Ores” on, this would cost about ${isk(ore.saved)} less.`);
+  return fold(key, h('span', {}, 'Compressed ore'), h('span', { class: 'good' }, `Saves ${isk(ore.saved)} (${percentOf(ore.saved / ore.before)})`), [
+    sumList([['The minerals', isk(ore.before)], ['Ore, and the minerals still to buy', isk(ore.total - ore.tax)], ['Reprocessing tax', isk(ore.tax)]]),
+    h('p', { class: 'small' }, `${cubic([...ore.ores, ...ore.minerals].reduce((sum, i) => sum + (i.volume ?? 0), 0))} to ship instead of ${cubic(ore.volumeBefore)}.`),
+    ore.spare.length > 0 && h('p', { class: 'small' }, `Left over, and not counted as worth anything: ${unitsOf(ore.spare)}.`), whose]);
+}
+/** The box for the whole queue. It is half ticked when only some jobs use ore, and leaves jobs alone whose materials are bought. */
+function oreSwitch(jobs, onchange) {
+  const open = jobs.filter((j) => !j.finished && !j.done.includes('buy')), on = open.filter((j) => j.useOre).length;
+  return h('label', { class: 'check', title: 'Buys compressed ore to reprocess when that costs less than the minerals. This sets the box of every job, except those whose materials you ticked as bought.' },
+    h('input', { type: 'checkbox', checked: open.length > 0 && on === open.length, indeterminate: on > 0 && on < open.length, disabled: !open.length, onchange: (e) => onchange(e.target.checked) }), 'Use Compressed Ores');
 }
 const placeList = (places) => h('datalist', { id: 'build-places' }, Object.values(places).sort((a, b) => a.localeCompare(b)).map((name) => h('option', { value: name })));
 const sayUnticked = (names) => notify(`There is more to buy for ${names.join(' and ')} now, so “Buy what you’re missing” isn’t ticked any more.`);
@@ -1791,11 +1796,16 @@ function queuePanel(job, change, places, place) {
 
   if (job.blueprint) step('Get the blueprint', ['blueprint'], tick('blueprint', 'Get the blueprint'), wishable(h('div', {}, getBlueprint(job.blueprint).map((line) => h('p', {}, line))),
     { typeId: job.blueprint.typeId, name: job.blueprint.name }, { typeId: job.blueprint.fromId, name: job.blueprint.from }));
-  const toBuy = job.buying.filter((b) => b.buy > 0);
+  const oreMix = job.withOre, usesOre = Boolean(oreMix?.ore?.ores.length);
+  const toBuy = job.buying.filter((b) => b.buy > 0), list = usesOre ? oreMix.shopping : toBuy;
   step(toBuy.length ? 'Buy what you’re missing' : 'Gather the materials', ['buy'], tick('buy', 'Buy what you’re missing'),
-    h('div', { class: 'step-line' }, h('p', { class: !toBuy.length && 'good' }, toBuy.length ? [`${plural(toBuy.length, 'material')} for ${isk(toBuy.reduce((sum, b) => sum + (b.total ?? 0), 0))} ISK, `, volumeToBuy(toBuy), ' to ship.'] : at ? `Everything this takes is at ${at}${job.apart ? ` and ${job.reactLocation}` : ''}.` : 'You have everything this takes.'),
-      toBuy.length > 0 && copyButton('shopping list', multibuy(toBuy), 'Copy for Multibuy')),
-    fold(`queue-buy/${job.id}`, h('span', {}, `All materials (${job.buying.length})`), `${isk(job.buying.reduce((sum, b) => sum + b.heldCost + (b.total ?? 0), 0))}${job.useStock ? ' with what you have' : ''}`, buyTable(job.buying, at, job.apart && job.reactLocation, job.useStock, places)));
+    h('div', { class: 'step-line' }, h('p', { class: !toBuy.length && 'good' }, toBuy.length ? [`${plural(list.length, usesOre ? 'ore or other material' : 'material', usesOre ? 'ores and other materials' : undefined)} for ${isk(list.reduce((sum, b) => sum + (b.total ?? 0), 0))} ISK, `, volumeToBuy(list), ' to ship.'] : at ? `Everything this takes is at ${at}${job.apart ? ` and ${job.reactLocation}` : ''}.` : 'You have everything this takes.'),
+      toBuy.length > 0 && copyButton('shopping list', multibuy(list), 'Copy for Multibuy')),
+    usesOre && fold(`queue-with-ore/${job.id}`, h('span', {}, `What to buy with ore (${list.length})`), isk(list.reduce((sum, b) => sum + (b.total ?? 0), 0)), buyList(list)),
+    oreMix && oreNote(oreMix.ore, true, `queue-ore/${job.id}`),
+    fold(`queue-buy/${job.id}`, h('span', {}, `All materials${usesOre ? ' without ore' : ''} (${job.buying.length})`), `${isk(job.buying.reduce((sum, b) => sum + b.heldCost + (b.total ?? 0), 0))}${job.useStock ? ' with what you have' : ''}`, buyTable(job.buying, at, job.apart && job.reactLocation, job.useStock, places)));
+  if (usesOre || job.oreSaved > 0) step('Reprocess the ore', ['reprocess'], tick('reprocess', 'Reprocess the ore'),
+    h('p', {}, `Bring the minerals it gives to ${at ?? 'where you build'}${job.apart && job.makes.some((m) => m.kind === 'reaction') ? ` and ${job.reactLocation}` : ''}.`));
   const away = job.finished ? [] : toBuy.filter((b) => b.elsewhere.length);
   /** The step to move things between where the reactions are run and where it is built */
   const transport = (to) => {
@@ -1855,7 +1865,9 @@ function queuePanel(job, change, places, place) {
     h('div', { class: 'job-body', id: `job-${job.id}` }, h('div', { class: 'job-fields' }, placeField('Build at', at, `Where to build ${job.name}`, 'Anywhere', (location) => change(job.id, { location })),
       b.kind !== 'reaction' && (job.reactLocation !== null || job.parts.some((p) => p.kind === 'reaction')) && placeField('React at', job.reactLocation, `Where to run the reactions for ${job.name}`, 'Where it is built', (reactLocation) => change(job.id, { reactLocation })),
       shippingField(job.costs.shipping, job.name, (shipping) => change(job.id, { shipping })),
-      stockField(job.useStock, job.name, 'Uses what you have toward this build, so it isn’t on the list to buy. It still counts as a cost, at what it costs to buy or, if that is less, to make. Without it, everything is bought, and what you bought or made for this build is kept from the others.', (useStock) => change(job.id, { useStock }))),
+      stockField(job.useStock, job.name, 'Uses what you have toward this build, so it isn’t on the list to buy. It still counts as a cost, at what it costs to buy or, if that is less, to make. Without it, everything is bought, and what you bought or made for this build is kept from the others.', (useStock) => change(job.id, { useStock })),
+      h('label', { class: 'check', title: has('buy') || job.finished ? 'The materials for this job are ticked as bought. Untick that step to change this.' : 'Buys compressed ore to reprocess when that costs less than the minerals. The box at the top of the page sets this for every job.' },
+        h('input', { type: 'checkbox', checked: job.useOre, disabled: has('buy') || job.finished, 'aria-label': `Use compressed ores for ${job.name}`, onchange: (e) => change(job.id, { useOre: e.target.checked }) }), 'Use Compressed Ores')),
     h('p', { class: 'quiet small' }, feesFor(job)),
     lackingPrints(job),
     !job.placeKnown && !job.finished && h('p', { class: 'caution' }, `You have nothing at “${at}” right now, so everything is on the list to buy. If you do, check the name.`),
@@ -1870,7 +1882,7 @@ function queuePanel(job, change, places, place) {
       ['End product volume', b.volume === null ? '–' : cubic(b.volume)]].map(([label, value]) => h('div', {}, h('dt', {}, label), h('dd', {}, value)))),
     h('div', { class: 'breakdown' }, parts, hint,
       fold(`queue-cost/${job.id}`, h('span', {}, 'What the cost is made of'), isk(job.total), sumList([['Materials, including those you have', isk(job.costs.materials)], ['Job fees', isk(job.costs.fees)],
-        ...[['Copying blueprints to invent from, on average', job.costs.copying], ['Invention, on average', job.costs.invention], ['Blueprint copies from public contracts', job.costs.contracts], ['Shipping', job.costs.shipping]]
+        ...[['Copying blueprints to invent from, on average', job.costs.copying], ['Invention, on average', job.costs.invention], ['Blueprint copies from public contracts', job.costs.contracts], ['Shipping', job.costs.shipping], ['Saved with compressed ore', -job.oreSaved]]
           .filter(([, cost]) => cost).map(([label, cost]) => [label, isk(cost)])])),
       fold(`queue/${job.id}`, h('span', {}, 'Steps'), job.finished ? 'Finished' : `${count} of ${steps.length} done`, h('ol', { class: 'steps' }, steps)))));
   folder.draw();
@@ -1895,6 +1907,10 @@ async function showQueue(place) {
     if (me && unticked.length) sayUnticked(unticked);
     refreshMenu();
   };
+  const changeAll = async (useOre) => {
+    try { await api('/queue', { method: 'PUT', body: JSON.stringify({ useOre }) }); } catch (err) { if (me) notify(err.message); }
+    try { await showQueue(true); } catch (err) { if (me && !(err instanceof LeftPage)) notify(err.message); }
+  };
   buildFolds.keep(jobs);
   const before = place && notePlace();
   fill(main,
@@ -1903,11 +1919,10 @@ async function showQueue(place) {
     !jobs.length ? h('div', { class: 'empty' }, 'No jobs yet. Press “Add to build queue” on an item’s page, or “Add to queue” next to a blueprint under ', h('a', { href: '#assets', onclick: () => { assetView = 'blueprints'; } }, 'Assets'), '.') : [
       h('div', { class: 'filters' },
         select('Whose materials and blueprints', ownerOptions(), owner, (v) => { owner = v; assetFilter.location = ''; show(); }),
-        Object.keys(QUEUE_SWITCHES).map(queueSwitch),
+        Object.keys(QUEUE_SWITCHES).map(queueSwitch), oreSwitch(jobs, changeAll),
         traderSelect()),
       unreadNote({ station, from, unread }),
-      shoppingPanel(shopping, 'queue-shopping'),
-      orePanel(data.ore, shopping),
+      shoppingPanel(shopping, 'queue-shopping', oreNote(data.ore, data.oreUsed, 'queue-ore')),
       foldAll(buildFolds, jobs, () => showQueue(true)),
       jobs.map((job) => queuePanel(job, change, built, market)),
       placeList(built),
@@ -2254,8 +2269,50 @@ function readProblems({ logins, waiting, errors, reading }, noun) {
   ];
 }
 
+const SLOT_KINDS = { manufacturing: 'Manufacturing', science: 'Science', reaction: 'Reactions' };
+
+/** How many more jobs each character can start. draw() keeps it current as jobs finish. */
+function slotList(characters, now) {
+  const isReady = (j) => j.status === 'ready' || (j.status === 'active' && j.endsAt <= now());
+  /** free is null when the skills or jobs aren't known */
+  const count = (c, kind) => {
+    const { total, jobs } = c.slots[kind];
+    const running = jobs.filter((j) => j.status === 'active' && !isReady(j));
+    return { total, free: total === null || !c.jobsKnown ? null : Math.max(0, total - jobs.length), ready: jobs.filter(isReady).length,
+      next: running.length ? Math.min(...running.map((j) => j.endsAt)) : null };
+  };
+  const cell = ({ total, free, ready, next }) => {
+    if (free === null) return h('td', {}, h('span', { class: 'quiet' }, '–'), total !== null && h('small', {}, `${plural(total, 'slot')} in all`));
+    const soon = ready ? `${whole.format(ready)} ready to deliver` : !free && next !== null && `next in ${jobTimeLeft(next - now())}`;
+    return h('td', {}, h('strong', { class: free ? 'good' : 'quiet' }, whole.format(free)), ` of ${whole.format(total)}`, soon && h('small', {}, soon));
+  };
+  const kinds = Object.keys(SLOT_KINDS), body = h('tbody');
+  let shown;
+  const draw = () => {
+    const counts = characters.map((c) => kinds.map((kind) => count(c, kind)));
+    const state = JSON.stringify(counts.flat().map((n) => [n.free, n.ready, !n.free && n.next !== null && jobTimeLeft(n.next - now())]));
+    if (state === shown) return;
+    shown = state;
+    // Characters that aren't known yet can't be added up.
+    const known = counts.filter((row) => row.every((n) => n.free !== null));
+    const sum = (i, key) => known.reduce((n, row) => n + row[i][key], 0);
+    fill(body, characters.map((c, i) => h('tr', {}, h('td', {}, c.name,
+      c.slots.manufacturing.total === null && h('small', {}, 'Skills not known yet'),
+      !c.jobsKnown && h('small', {}, 'Jobs not read yet'),
+      c.corporationUnread && h('small', { title: 'The app can’t see the jobs of this corporation until a director connects it. Jobs this character started for it also take slots.' }, 'Without corporation jobs')),
+    counts[i].map(cell))),
+    known.length > 1 && h('tr', {}, h('td', {}, h('strong', {}, 'Total'), known.length < characters.length && h('small', {}, 'Of the characters above that are known')), kinds.map((_, i) => h('td', {}, h('strong', {}, whole.format(sum(i, 'free'))), ` of ${whole.format(sum(i, 'total'))}`))));
+  };
+  draw();
+  const logins = me.demo ? [] : characters.filter((c) => c.needsLogin);
+  return { draw, el: h('section', { class: 'slots' }, h('h2', {}, 'Free job slots'),
+    h('div', { class: 'scroll' }, h('table', {}, headRow('Character', ...Object.values(SLOT_KINDS)), body)),
+    logins.map((c) => h('p', { class: 'small' }, `The app can’t read the skills of ${c.name} yet, so it can’t count its slots. `, loginLink(me.characters.find((m) => m.id === c.id)))),
+    h('p', { class: 'quiet small' }, 'Science is research, copying and invention. A finished job keeps its slot until you deliver it.')) };
+}
+
 async function showJobs() {
-  const { rows, problems } = await forThisPage(api(`/jobs?owner=${owner}`));
+  const { rows, slots, problems } = await forThisPage(api(`/jobs?owner=${owner}`));
   const now = () => Date.now() + clock.ahead;
   const status = (r) => r.status === 'active' && r.endsAt <= now() ? 'ready' : r.status;
   const owners = new Map(ownerOptions());
@@ -2325,11 +2382,13 @@ async function showJobs() {
   const refilter = () => { grid.filter(matches()); drawTotal(); drawTiles(); };
   drawTotal();
   drawTiles();
+  const slotTable = slotList(slots, now);
 
   fill(main,
     h('h1', {}, 'Jobs'),
     h('p', { class: 'quiet' }, 'Industry jobs that are running, paused, or done and waiting to be delivered in game.'),
     problems && readProblems(problems, 'jobs'),
+    slotTable.el,
     h('div', { class: 'tiles', role: 'group', 'aria-label': 'Running jobs by activity' }, tiles.map((t) => t.el)),
     h('div', { class: 'filters' },
       h('input', { type: 'search', placeholder: 'Search items, locations or people', 'aria-label': 'Search items, locations or people', value: jobFilter.text,
@@ -2341,6 +2400,7 @@ async function showJobs() {
     !me.corporations.length && h('p', { class: 'quiet small' }, 'Corporation jobs show here once a Director or the CEO connects the corporation, or a director approves you. ', h('a', { href: '#characters' }, 'Go to Characters')));
 
   tickPage = () => {
+    slotTable.draw();
     // A job finished: its status, the counts and maybe the filters change.
     if (readyOnes() !== ready) return refilter();
     for (const el of grid.box.querySelectorAll('[data-ends]')) {

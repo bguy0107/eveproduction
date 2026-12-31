@@ -100,6 +100,41 @@ function cheapest(columns, dear) {
   return taken.map((n, j) => Math.max(0, n / scale[j]));
 }
 
+/** Prices for buying on top of what else is bought. others: Map(type -> units) of that, which gets the cheapest orders */
+export const onTopOf = (others, { steps, supply }) => ({
+  steps(typeId) {
+    let first = others.get(typeId) ?? 0;
+    return !first ? steps(typeId) : steps(typeId).map((s) => { const n = Math.min(first, s.units); first -= n; return { ...s, units: s.units - n }; }).filter((s) => s.units > 0);
+  },
+  supply(typeId, units = 1) {
+    const first = others.get(typeId) ?? 0, all = supply(typeId, first + units);
+    if (!first || all.each === null) return all;
+    const before = supply(typeId, first);
+    return { each: (all.each * (first + units) - before.each * first) / units, atJita: all.atJita - before.atJita, short: all.short - before.short };
+  },
+});
+
+/**
+ * A shopping list with compressed ore in it where that is cheaper: { shopping, ore }.
+ * @param forOre   from shoppingList(), of the jobs that may use ore
+ * @param shopping the same for all jobs. What the others take of a mineral is still bought as it is, and comes first at the cheapest orders.
+ * @param instead  gives oreInstead() for a list, and prices from the calculator
+ */
+export function withOre(forOre, shopping, instead, supply) {
+  const wanted = new Map(forOre.map((b) => [b.typeId, b.buy])), others = new Map(shopping.map((b) => [b.typeId, b.buy - (wanted.get(b.typeId) ?? 0)]));
+  const ore = instead(forOre, others);
+  if (!ore?.ores.length) return { shopping, ore };
+  const left = new Map(ore.minerals.map((b) => [b.typeId, b.buy])), replaced = new Set(ore.replaces);
+  const rest = shopping.map((b) => {
+    if (!replaced.has(b.typeId)) return b;
+    const buy = others.get(b.typeId) + (left.get(b.typeId) ?? 0);
+    if (!buy) return null;
+    const priced = supply(b.typeId, buy);
+    return { ...b, ...priced, buy, volume: b.volume === null ? null : b.volume / b.buy * buy, total: priced.each * buy };
+  }).filter(Boolean);
+  return { ore, shopping: [...ore.ores, ...rest].sort((a, b) => (b.total ?? Infinity) - (a.total ?? Infinity) || a.name.localeCompare(b.name)) };
+}
+
 /**
  * The cheapest mix of compressed ore and minerals that covers the minerals on a shopping list.
  * @param shopping from shoppingList()

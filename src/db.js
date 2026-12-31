@@ -151,7 +151,9 @@ CREATE TABLE IF NOT EXISTS build_queue (
   id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   blueprint_id INTEGER NOT NULL, item_id INTEGER, me INTEGER, te INTEGER, copy_runs INTEGER, runs INTEGER NOT NULL,
   choices TEXT NOT NULL DEFAULT '{}', done TEXT NOT NULL DEFAULT '[]', added_at INTEGER NOT NULL,
-  location TEXT, shipping REAL NOT NULL DEFAULT 0, react_location TEXT, use_stock INTEGER NOT NULL DEFAULT 1);
+  location TEXT, shipping REAL NOT NULL DEFAULT 0, react_location TEXT, use_stock INTEGER NOT NULL DEFAULT 1,
+  -- Whether it buys compressed ore when that is cheaper than minerals, and what that saved when its materials were ticked as bought
+  use_ore INTEGER NOT NULL DEFAULT 0, ore_saved REAL);
 CREATE INDEX IF NOT EXISTS build_queue_user ON build_queue (user_id);
 -- What people plan to invent, one line per job. source_id is the blueprint or relic it is invented from, and runs the number of attempts.
 -- decryptor is the item, 0 for none, and empty for the one that makes the item cheapest. location and copy_location are like location and react_location above.
@@ -246,7 +248,7 @@ export function openDb(file) {
     ['market_books', 'status', 'TEXT'], ['market_books', 'quiet', 'INTEGER'],
     ['characters', 'order_limit', 'INTEGER'],
     ['characters', 'accounting', 'INTEGER'], ['characters', 'broker_relations', 'INTEGER'],
-    ['build_queue', 'location', 'TEXT'], ['build_queue', 'shipping', 'REAL NOT NULL DEFAULT 0'], ['build_queue', 'react_location', 'TEXT'], ['build_queue', 'use_stock', 'INTEGER NOT NULL DEFAULT 1'],
+    ['build_queue', 'location', 'TEXT'], ['build_queue', 'shipping', 'REAL NOT NULL DEFAULT 0'], ['build_queue', 'react_location', 'TEXT'], ['build_queue', 'use_stock', 'INTEGER NOT NULL DEFAULT 1'], ['build_queue', 'use_ore', 'INTEGER NOT NULL DEFAULT 0'], ['build_queue', 'ore_saved', 'REAL'],
     ['characters', 'skill_levels', 'TEXT'], ['characters', 'state_standing', 'REAL'], ['characters', 'navy_standing', 'REAL'], ['characters', 'hub_standings', 'TEXT'],
     ['hub_sales', 'average', 'REAL'], ['finished_jobs', 'me', 'INTEGER'], ['finished_jobs', 'licensed_runs', 'INTEGER']];
   for (const [table, column, type] of added) {

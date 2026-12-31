@@ -1226,6 +1226,29 @@ test('the jobs page lists personal and corporation jobs with their status', asyn
   assert.deepEqual([jobWaits.length, jobWaits.filter((ms) => ms === 0).length], [3, 1]);
 });
 
+test('the jobs page counts the slots of each character, with the jobs they started for their corporation', async (t) => {
+  const { db, browser } = await startApp(t);
+  const director = browser(), member = browser();
+  await member.signIn('2-basic');
+  const slotsOf = async (who) => (await who.get('/jobs')).slots.map((c) => [c.name, c.jobsKnown, c.corporationUnread, c.needsLogin, ...Object.values(c.slots).map((s) => [s.total, s.jobs.length])]);
+  // Nobody has connected the corporation. Without any of the skills there is one slot of each kind.
+  assert.deepEqual(await slotsOf(member), [['Member', true, true, false, [1, 1], [1, 1], [1, 0]]]);
+  const before = (await member.get('/me')).jobsVersion;
+  await director.signIn('1-corp');
+  // Both corporation jobs, a reaction and a paused research job, are the member's, who can't see them in the list.
+  assert.deepEqual(await slotsOf(member), [['Member', true, false, false, [1, 1], [1, 2], [1, 1]]]);
+  assert.notEqual((await member.get('/me')).jobsVersion, before);
+  const levels = { 3387: 5, 24625: 4, 3406: 5, 24624: 5, 45748: 3 };
+  db.prepare('UPDATE characters SET skill_levels = ? WHERE id = 2').run(JSON.stringify(levels));
+  assert.deepEqual((await slotsOf(member))[0].slice(4), [[10, 1], [11, 2], [4, 1]]);
+  // The same job under both owners takes one slot
+  db.exec(`INSERT INTO jobs SELECT 'char:2', job_id, activity_id, blueprint_type_id, product_type_id, runs, licensed_runs, probability, status, starts_at, ends_at, location_id, installer_id
+    FROM jobs WHERE job_id = 11`);
+  assert.deepEqual((await slotsOf(member))[0].slice(4), [[10, 1], [11, 2], [4, 1]]);
+  db.exec("UPDATE characters SET skill_levels = NULL, scopes = '' WHERE id = 2; DELETE FROM job_reads WHERE owner = 'char:2'");
+  assert.deepEqual((await slotsOf(member))[0].slice(1, 5), [false, false, true, [null, 1]]);
+});
+
 test('corporation jobs are only for directors and people they approve', async (t) => {
   const { browser } = await startApp(t);
   const director = browser(), member = browser();
@@ -2251,6 +2274,7 @@ test('the Build Queue offers compressed ore for the minerals it still has to buy
   assert.equal((await settings({ oreStructure: 'tatara', oreRig: 't2', oreSecurity: 'null', oreTax: 0, oreSkill: 5 })).status, 200);
   const { shopping, ore } = await pilot.get('/queue');
   assert.ok(ore.saved > 0 && ore.ores.length > 0);
+  assert.ok(shopping.every((b) => !b.gives)); // nobody asked to use it yet
   assert.equal(ore.refiner, null);
   const minerals = shopping.filter((b) => ore.replaces.includes(b.typeId)).reduce((sum, b) => sum + b.total, 0);
   assert.ok(Math.abs(ore.before - minerals) < 0.01); // both count the full amount
@@ -2262,4 +2286,55 @@ test('the Build Queue offers compressed ore for the minerals it still has to buy
   // Ore nobody sells at the hub someone buys at doesn't count, though Jita has it
   db.prepare('UPDATE hub_prices SET sell = NULL WHERE type_id > 62000').run();
   assert.deepEqual((await pilot.get('/queue?station=60008494')).ore.ores, []);
+});
+
+test('a job or the whole queue can use compressed ore, which changes what to buy and the cost', async (t) => {
+  const { db, browser } = await startApp(t);
+  seedSampleOrders(db);
+  const pilot = browser();
+  await pilot.signIn('1-basic');
+  const add = () => pilot.send('/api/queue', { method: 'POST', body: JSON.stringify({ blueprintId: 691 }) });
+  const put = async (path, body) => (await pilot.send(`/api${path}`, { method: 'PUT', body: JSON.stringify(body) })).status;
+  await put('/settings', { characterOre: false, oreStructure: 'tatara', oreRig: 't2', oreSecurity: 'null', oreTax: 1, oreSkill: 5 });
+  await add(); await add();
+  const near = (a, b) => assert.ok(Math.abs(a - b) < 0.01, `${a} is not ${b}`);
+  const before = await pilot.get('/queue'), [one, two] = before.jobs;
+  assert.deepEqual([one.useOre, two.useOre, before.oreUsed], [false, false, false]);
+
+  // One job by itself: the other one still buys minerals, and they share a list
+  assert.equal(await put(`/queue/${one.id}`, { useOre: true }), 200);
+  let now = await pilot.get('/queue');
+  assert.deepEqual(now.jobs.map((j) => j.useOre), [true, false]);
+  near(now.jobs[0].total, one.total - now.jobs[0].oreSaved);
+  assert.ok(now.jobs[0].oreSaved > 0 && now.jobs[0].profit > one.profit);
+  near(now.jobs[1].total, two.total);
+  assert.ok(now.shopping.some((b) => b.gives));
+  /** Whether the list covers every mineral of the list without ore */
+  const covers = (list) => { for (const b of before.shopping) assert.ok(list.reduce((sum, x) => sum + (x.typeId === b.typeId ? x.buy : x.gives?.find((g) => g.typeId === b.typeId)?.units ?? 0), 0) >= b.buy, b.name); };
+  covers(now.shopping);
+  assert.ok(now.shopping.find((b) => b.typeId === 34).buy >= two.buying.find((b) => b.typeId === 34).buy);
+  const sum = (list) => list.reduce((n, b) => n + b.total, 0);
+  near(sum(now.shopping) + now.ore.tax, sum(before.shopping) - now.ore.saved);
+
+  // The whole queue overrides each job, both ways, and a new job goes along
+  assert.equal(await put('/queue', { useOre: true }), 200);
+  await add();
+  now = await pilot.get('/queue');
+  assert.deepEqual(now.jobs.map((j) => j.useOre), [true, true, true]);
+  covers(now.shopping);
+  assert.equal(await put('/queue', { useOre: 'yes' }), 400);
+
+  // Once bought, a job keeps what it saved, whatever ore costs later, and the box no longer changes it
+  const { oreSaved, total } = now.jobs[0];
+  assert.equal(await put(`/queue/${one.id}`, { step: 'buy', isDone: true, oreSaved: 1e15 }), 200);
+  assert.equal(await put(`/queue/${one.id}`, { useOre: false }), 400);
+  assert.equal(await put('/queue', { useOre: false }), 200);
+  now = await pilot.get('/queue');
+  assert.deepEqual(now.jobs.map((j) => j.useOre), [true, false, false]);
+  near(now.jobs[0].oreSaved, oreSaved);
+  near(now.jobs[0].total, total);
+  assert.ok(now.shopping.every((b) => !b.gives));
+  assert.equal(await put(`/queue/${one.id}`, { step: 'reprocess', isDone: true }), 200);
+  await put(`/queue/${one.id}`, { step: 'buy', isDone: false });
+  assert.deepEqual((await pilot.get('/queue')).jobs[0].done, []); // there may be other ore to buy now
 });

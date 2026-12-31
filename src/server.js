@@ -25,10 +25,11 @@ import { marginRows, tradeMargin } from './margins.js';
 import { ownedUnits, searchItems, SHORTEST_SEARCH } from './search.js';
 import { copyStock, inventionJobs, techTwoCopies } from './invention.js';
 import { addInvention, changeInvention, copiesThere, inventedFrom, inventionPlacesToFill, planInventions, queuedInventions, readyToMove, removeInvention, unfinishedInventions, withCopies } from './invention-queue.js';
-import { bestRefiner, oreInstead } from './ore.js';
-import { addToQueue, changeJob, createStock, defaultPlaces, materialsOf, needMore, placeNamed, placesToFill, planQueue, QueueError, queuedJobs, removeJob, shoppingList, stepChecks, unfinishedJobs } from './queue.js';
+import { bestRefiner, onTopOf, oreInstead, withOre } from './ore.js';
+import { addToQueue, changeJob, createStock, defaultPlaces, materialsOf, needMore, placeNamed, placesToFill, planQueue, QueueError, queuedJobs, removeJob, shoppingList, stepChecks, unfinishedJobs, useOreInAll } from './queue.js';
 import { addWish, changeWish, clearWishes, removeWish, WishError, wishes, wishRows } from './wishlist.js';
 import { JOBS, jobRows, jobWaits } from './jobs.js';
+import { jobSlots } from './slots.js';
 import { contractDetails, contractRows, CONTRACTS, openContracts } from './contracts.js';
 import { comparedOrders, itemsOrdered, orderCounts, orderOpened, orderRows, ORDERS } from './orders.js';
 import { WALLETS } from './wallets.js';
@@ -301,7 +302,8 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
       pricesIn: schedule.msUntil(PRICE_JOB),
       jobsIn: schedule.msUntil(INDUSTRY_JOB),
       jobWaits: jobWaits(db, visibleOwners(req.user.id), Date.now()),
-      jobsVersion: readsVersion(db, JOBS, visibleOwners(req.user.id)),
+      // Slots also depend on skills, and on corporation jobs that someone started but may not see in the list.
+      jobsVersion: `${readsVersion(db, JOBS, visible)}/${sha256(JSON.stringify(jobSlots(db, accounts.userCharacters(req.user.id))))}`,
       queuedJobs: unfinishedJobs(db, req.user.id),
       queuedInventions: unfinishedInventions(db, req.user.id),
       // Of both queues, because they share what someone has
@@ -482,6 +484,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
   api.get('/jobs', (req, res) => {
     res.json({
       rows: jobRows(db, staticData(), ownersFor(req), Date.now()),
+      slots: jobSlots(db, accounts.userCharacters(req.user.id)),
       problems: config.demo ? null : readProblems(db, JOBS, accounts, req.user.id),
     });
   });
@@ -692,15 +695,16 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     return [...builds, ...inventions].map((j) => asked.data.types.get(j.build.typeId).name);
   }
 
-  /** What compressed ore could stand in for the minerals on a shopping list, bought where materials come from */
-  function oreFor(req, { data, prices: jita, settings }, { supply }, calculator, shopping) {
+  /** Gives what puts compressed ore on a shopping list: (the list of the jobs that may use it, the list of all jobs) -> { shopping, ore } */
+  function oreFor(req, { data, prices: jita, settings }, { supply: forSale }, { supply }) {
+    const refiner = bestRefiner(data, settings, accounts.userCharacters(req.user.id));
     /** What is for sale where materials come from. Hauling ore from Jita as well isn't what someone means who buys somewhere else. */
     const steps = (typeId) => {
-      const { each, atJita } = calculator.supply(typeId);
+      const { each, atJita } = supply(typeId);
       if (each === null || atJita) return [];
-      return settings.materialPrice === 'sell' ? supply.steps(typeId) ?? [] : [{ price: each, units: Infinity }];
+      return settings.materialPrice === 'sell' ? forSale.steps(typeId) ?? [] : [{ price: each, units: Infinity }];
     };
-    return oreInstead(data, settings, bestRefiner(data, settings, accounts.userCharacters(req.user.id)), shopping, { steps, supply: calculator.supply }, jita.adjusted);
+    return (forOre, shopping) => withOre(forOre, shopping, (list, others) => oreInstead(data, settings, refiner, list, onTopOf(others, { steps, supply }), jita.adjusted), supply);
   }
 
   const placesFromSettings = (req, data, places) => defaultPlaces(data, settingsOf(req.user, data.systems), places);
@@ -717,16 +721,22 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     const { planned, inventions, places, calculator } = planFor(req, asked, bases);
     const sales = !planned.length ? null : station === JITA ? await salesFor(asked, 30) : hubSales(asked, station, prices, hubPeriodsFor(req, station).period);
     const checks = stepChecks(data, [...planned, ...inventions], stacksOf(db, ownersFor(req), materialsOf(planned))), withChecks = (steps) => steps.map((s) => ({ ...s, check: checks.get(s) ?? null }));
+    const mix = oreFor(req, asked, bases, calculator), usesOre = (j) => j.useOre && !j.finished && !j.done.includes('buy');
     const jobs = planned.map((plan) => {
       const { result, ...job } = plan;
+      // For this job by itself. Once its materials are bought, it keeps what ore saved then.
+      const list = usesOre(job) ? shoppingList([job], calculator) : null, own = list && mix(list, list);
+      if (own) job.oreSaved = own.ore?.ores.length ? own.ore.saved : 0;
+      if (job.total !== null) job.total -= job.oreSaved;
       const buildCost = job.total === null ? null : job.total / result.units;
       const { name, jita, estimate, usualPrice, profit, margin, dailyVolume } = saleFigures(data,
         { ...result, buildCost, ...calculator.profitAt(result.jita, buildCost) }, calculator, sales);
-      return { ...job, final: checks.get(job.build) ?? null, makes: withChecks(job.makes), moves: withChecks(job.moves), typeId: result.productId, name, units: result.units, buildCost, jita, estimate, usualPrice, profit, margin, dailyVolume };
+      return { ...job, withOre: own, final: checks.get(job.build) ?? null, makes: withChecks(job.makes), moves: withChecks(job.moves), typeId: result.productId, name, units: result.units, buildCost, jita, estimate, usualPrice, profit, margin, dailyVolume };
     });
     const shopping = shoppingList(jobs, calculator);
-    const ore = oreFor(req, asked, bases, calculator, shopping);
-    await sendPacked(req, res, { ...picked, borrowed: atJita(jobs, shopping), unticked, jobs, shopping, ore, places: Object.fromEntries(places), facilities: calculator.facilities });
+    // Without any job that uses ore, this only tells what it would save.
+    const forOre = jobs.filter(usesOre), mixed = mix(forOre.length ? shoppingList(forOre, calculator) : shopping, shopping);
+    await sendPacked(req, res, { ...picked, borrowed: atJita(jobs, shopping), unticked, jobs, shopping: forOre.length ? mixed.shopping : shopping, ore: mixed.ore, oreUsed: forOre.length > 0, places: Object.fromEntries(places), facilities: calculator.facilities });
   });
 
   api.post('/queue', (req, res) => {
@@ -736,8 +746,25 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     res.json(changeQueue(() => addToQueue(db, data, req.user.id, blueprints, { itemId, blueprintId }, { settings: settingsOf(req.user, data.systems), places, defaults: placesFromSettings(req, data, places), now: Date.now() })));
   });
 
+  /** What ore saves a job right now, to keep once its materials are ticked as bought. From then on it has them, so it can't be worked out any more. */
+  function oreSavedOn(req, id) {
+    const asked = context(req), bases = placesFor(req, asked), { planned, calculator } = planFor(req, asked, bases), job = planned.find((j) => j.id === id);
+    if (!job?.useOre) return null;
+    if (job.done.includes('buy')) return job.oreSaved;
+    const list = shoppingList([job], calculator), { ore } = oreFor(req, asked, bases, calculator)(list, list);
+    return ore?.ores.length ? ore.saved : null;
+  }
+
+  api.put('/queue', (req, res) => {
+    const { useOre } = req.body ?? {};
+    if (typeof useOre !== 'boolean') throw new HttpError(400, 'That isn’t something to change for the whole queue.');
+    useOreInAll(db, req.user.id, useOre);
+    res.json({ ok: true });
+  });
+
   api.put('/queue/:id', (req, res) => {
-    const what = req.body ?? {}, id = Number(req.params.id), { places } = buildPlaces(req, staticData());
+    const { oreSaved, ...what } = req.body ?? {}, id = Number(req.params.id), { places } = buildPlaces(req, staticData());
+    if (what.step === 'buy' && what.isDone) what.oreSaved = oreSavedOn(req, id);
     const change = () => changeQueue(() => changeJob(db, req.user.id, id, places, what));
     const matters = ['runs', 'part', 'location', 'reactLocation', 'useStock'].some((key) => what[key] !== undefined);
     res.json({ ok: true, unticked: matters ? untickBought(req, change) : (change(), []) });
