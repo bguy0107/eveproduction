@@ -43,7 +43,7 @@ test('days with a gap are filled in, but not those before the app first ran unle
   assert.deepEqual(daysToFill(db, null, at(DAY + 1, 0.2)), [DAY - 1, DAY - 3]); // the last copies aren't out yet
   saveReplay(db, { day: DAY, sold: new Map(), minutes: 1000 });
   assert.deepEqual(daysToFill(db, null, now), [DAY - 1, DAY - 3]); // not again
-  assert.equal(daysToFill(db, null, at(DAY + 100, 12)).length, 14);
+  assert.equal(daysToFill(db, null, at(DAY + 500, 12)).length, 365);
 });
 
 test('filling in replaces what was counted, unless that covers more', () => {
@@ -84,6 +84,27 @@ test('a copy that cannot be read is skipped, several in a row stop it, and unfin
   assert.equal(left.at(-1), 0);
   assert.deepEqual({ ...minutesOf(db, DAY) }, { minutes: 1440, filled: 1 });
   assert.equal(filler.filling(), null);
+});
+
+test('each day takes its own turn, new gaps go first, and a day that fails does not hold up the others', async () => {
+  const db = openDb(':memory:');
+  watch(db, DAY - 2, 0, 5);
+  let time = at(DAY + 1, 1);
+  let broken = DAY;
+  const order = [];
+  const opened = [];
+  const reader = { day: null, listReplay: async (day) => { order.push(day); if (day === broken) throw new Error('down'); reader.day = day; return [{ at: at(day, 23.75) }]; },
+    readReplay: async () => {}, close: async () => opened.push('closed'), saveReplay: async () => saveReplay(db, { day: reader.day, sold: new Map(), minutes: 1440 }) };
+  const filler = createGapFiller({ db, wanted: null, now: () => time, log: () => {}, gapMs: 0, openReader: () => reader });
+  await assert.rejects(filler.run(), /down/);
+  let turns = 0;
+  const inTurn = async (job) => { turns++; await job(); if (turns === 1) time = at(DAY + 2, 1); };
+  broken = null;
+  assert.equal(await filler.run(undefined, inTurn), 4);
+  assert.deepEqual(order, [DAY, DAY - 1, DAY + 1, DAY - 2, DAY]);
+  assert.equal(turns, 4);
+  assert.equal(opened.length, 5);
+  assert.deepEqual(filler.pending(), []);
 });
 
 test('the integrity covers yesterday and today, and says what happens to each gap', () => {

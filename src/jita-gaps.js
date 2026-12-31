@@ -10,7 +10,8 @@ const COMPLETE_MINUTES = 23 * 60;
 // EVE Ref has a copy every 30 minutes, but sometimes skips a few.
 const REPLAY_GAP_MS = 2.5 * 3600_000;
 // One day is a download of about 350 MB. After a longer outage than this, only the newest days are filled in.
-const MOST_DAYS = 14;
+const MOST_DAYS = 365;
+const FILES_A_DAY = 50;
 const MAX_FAILURES = 3;
 const SHOWN_DAYS = 7;
 
@@ -78,6 +79,7 @@ export function saveReplay(db, { day, sold, minutes }) {
 export function createGapFiller({ db, wanted, contact, dbFile, now = Date.now, log = console.log, gapMs = 250,
   openReader = () => createArchiveReader({ contact, dbFile }) }) {
   let filling = null;
+  const failed = new Set();
 
   async function fillDay(reader, day, onFile) {
     const files = await reader.listReplay(day);
@@ -107,22 +109,37 @@ export function createGapFiller({ db, wanted, contact, dbFile, now = Date.now, l
     /** The day being filled in right now, or null. */
     filling: () => filling,
     pending: () => daysToFill(db, wanted, now()),
-    /** onFile is told how many files are left after each. Answers how many days were filled in. */
-    async run(onFile = () => {}) {
-      const days = daysToFill(db, wanted, now());
-      if (!days.length) return 0;
-      log(`Filling in Jita sales for ${days.length} day${days.length > 1 ? 's' : ''} that weren't watched all the way.`);
-      const reader = openReader();
+    /**
+     * onFile is told how many files are left after each. Answers how many days were filled in. inTurn runs one day's
+     * work: many days take hours, so other loads get a turn in between.
+     */
+    async run(onFile = () => {}, inTurn = (job) => job()) {
+      const tried = new Set();
+      // Asked again for each day, so that a new gap goes before older ones. A day that failed before goes last.
+      const waiting = () => {
+        const days = daysToFill(db, wanted, now()).filter((day) => !tried.has(day));
+        return [...days.filter((day) => !failed.has(day)), ...days.filter((day) => failed.has(day))];
+      };
+      const count = waiting().length;
+      if (count) log(`Filling in Jita sales for ${count} day${count > 1 ? 's' : ''} that weren't watched all the way.`);
       let filled = 0;
-      try {
-        for (const [i, day] of days.entries()) {
+      for (let days = waiting(); days.length; days = waiting()) {
+        const [day] = days;
+        tried.add(day);
+        await inTurn(async () => {
+          const reader = openReader();
           filling = day;
-          const later = (days.length - i - 1) * 50;
-          if (await fillDay(reader, day, (left) => onFile(later + left))) filled++;
-        }
-      } finally {
-        filling = null;
-        await reader.close();
+          try {
+            if (await fillDay(reader, day, (left) => onFile((days.length - 1) * FILES_A_DAY + left))) filled++;
+            failed.delete(day);
+          } catch (err) {
+            failed.add(day);
+            throw err;
+          } finally {
+            filling = null;
+            await reader.close();
+          }
+        });
       }
       return filled;
     },

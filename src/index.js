@@ -217,15 +217,13 @@ if (config.historyDays) {
 if (gaps) {
   repeat('Jita sales check', 3600_000, async () => {
     if (!gaps.pending().length) return;
-    await takeTurns(async () => {
-      const load = progress.start('sales');
-      try {
-        const count = await gaps.run(load.step);
-        if (count) console.log(`Filled in Jita sales for ${count} day${count > 1 ? 's' : ''}.`);
-      } finally {
-        load.end();
-      }
-    });
+    const load = progress.start('sales');
+    try {
+      const count = await gaps.run(load.step, takeTurns);
+      if (count) console.log(`Filled in Jita sales for ${count} day${count > 1 ? 's' : ''}.`);
+    } finally {
+      load.end();
+    }
   });
 }
 if (!demo) repeat('Jita history cleanup', 24 * 3600_000, () => dropOldJitaDays(db, config.jitaKeepDays));

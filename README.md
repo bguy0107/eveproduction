@@ -765,7 +765,7 @@ So everything catches up by itself:
 
 | Data | After the app was off |
 | --- | --- |
-| Jita units sold (estimate) | Filled in from EVE Ref, up to 14 days back. About 350 MB for each day |
+| Jita units sold (estimate) | Filled in from EVE Ref, up to a year back. About 350 MB for each day |
 | Jita sell and buy prices | Filled in from EVE Ref, up to 93 days back |
 | The Forge's sales and prices | Filled in from EVE and EVE Ref |
 | Current prices, assets, jobs, contracts and market orders | Read again when it starts |
@@ -781,7 +781,8 @@ shows "15 of 24 hours" with a day that isn't complete.
 - Any finished day with less than 23 hours is worked out again in full, once EVE Ref has all its copies. That is after 00:30
   EVE time, so hours missed today are filled in tomorrow.
 - It takes a few minutes and about 350 MB of download for each day, and up to about 600 MB of memory for the app meanwhile.
-- By default this covers the days since the app first ran, up to 14 days back. Longer outages keep a gap.
+- By default this covers the days since the app first ran, up to a year back. The newest go first, and other loads
+  get a turn after each day. A month offline takes about 10 GB and 2 to 3 hours.
 - `JITA_FILL_DAYS` in `.env` changes that. A number, such as `30`, covers that many days, also from before the app was installed: about
   10 GB for 30 days. `0` turns it off.
 - If EVE Ref can't be reached, the app tries again every hour. If EVE Ref itself missed part of a day, that part stays missing.
