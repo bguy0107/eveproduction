@@ -4,11 +4,11 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
 import { ROOT } from './config.js';
-import { getMeta } from './db.js';
+import { getMeta, transaction } from './db.js';
 import { copiesForSale } from './blueprint-copies.js';
 import { blueprintToBuy } from './blueprint-sales.js';
 import { loadMarket, topBuyOrders } from './market.js';
-import { createCalculator, readSettings } from './costs.js';
+import { createCalculator, readSettings, setupOf, setupValues } from './costs.js';
 import { bestBlueprints, blueprintPlaces, blueprintRows, buildableTypes, isListed, itemRows, readOwned, saleFigures, stacksOf } from './inventory.js';
 import {
   archiveProgress, availablePeriods, closestPeriod, compare, createSharedTrades, historyPending, overpriced, PERIODS, priceChanges, tradeReader, typesToFollow,
@@ -24,9 +24,9 @@ import { sellSupply } from './supply.js';
 import { marginRows, tradeMargin } from './margins.js';
 import { ownedUnits, searchItems, SHORTEST_SEARCH } from './search.js';
 import { copyStock, inventionJobs, techTwoCopies } from './invention.js';
-import { addInvention, changeInvention, copiesThere, inventedFrom, inventionPlacesToFill, planInventions, queuedInventions, readyToMove, removeInvention, unfinishedInventions, withCopies } from './invention-queue.js';
-import { bestRefiner, onTopOf, oreInstead, withOre } from './ore.js';
-import { addToQueue, changeJob, createStock, defaultPlaces, materialsOf, needMore, placeNamed, placesToFill, planQueue, QueueError, queuedJobs, removeJob, shoppingList, stepChecks, unfinishedJobs, useOreInAll } from './queue.js';
+import { addInvention, changeInvention, changeInventionSetup, copiesThere, inventedFrom, inventionPlacesToFill, planInventions, queuedInventions, readyToMove, removeInvention, unfinishedInventions, withCopies } from './invention-queue.js';
+import { bestRefiner, onTopOf, oreInstead, withOreAt } from './ore.js';
+import { addToQueue, changeJob, changeJobSetup, createStock, defaultPlaces, materialsOf, needMore, placeNamed, placesToFill, planQueue, QueueError, queuedJobs, removeJob, shoppingList, stepChecks, unfinishedJobs, useOreInAll } from './queue.js';
 import { addWish, changeWish, clearWishes, removeWish, WishError, wishes, wishRows } from './wishlist.js';
 import { JOBS, jobRows, jobWaits } from './jobs.js';
 import { jobSlots } from './slots.js';
@@ -286,12 +286,14 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     const traded = comparedOrders(db, visible, Date.now(), trader.id);
     // Not every change in a market matters, only those in how these orders compare.
     const versionOf = (list) => sha256(JSON.stringify(list.map((o) => [o.id, o.state, o.price, o.left, o.rival, o.ahead, o.smallFront, o.also])));
-    const { characterFees: fromCharacter, salesTax, brokerFee, skillLevels = null, sellStation, materialsStation } = pricingOf(req, null);
+    const { characterFees: fromCharacter, salesTax, brokerFee, skillLevels = null, sellStation, materialsStation, ...usual } = pricingOf(req, null);
     res.json({
       now: Date.now(),
       // What counts on every page. The characters below say what theirs come from.
       fees: { characterId: trader.id, defaultCharacter: defaultCharacter(req), fromCharacter, salesTax, brokerFee, skillsVersion: sha256(JSON.stringify(skillLevels)) },
       pagesVersion,
+      // The name of the default industry setup, when there are more to tell apart
+      setup: usual.setups.length > 1 ? setupOf(usual).name : null,
       demo: config.demo,
       sampleMarket: getMeta(db, 'sample_market') === '1',
       pricesAt: Number(getMeta(db, 'prices_at')) || null,
@@ -661,7 +663,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
 
   /** Plans both queues the way someone has the page set: whose things count, where they buy, and the boxes at the top. They share what someone has. */
   function planFor(req, asked, { calculatorWith }) {
-    const { data, holdings } = asked;
+    const { data, holdings, settings } = asked, valuesOf = (setup) => setupValues(settings, setup);
     // The plan itself decides which parts to make.
     const calculatorIn = (systems) => calculatorWith({ buildComponents: false, includeInvention: true, ...systems });
     const stock = createStock();
@@ -673,8 +675,8 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     const queue = queuedJobs(db, req.user.id);
     const { places, blueprints } = buildPlaces(req, data);
     let inventions = [];
-    const planned = planQueue(data, calculatorIn, queue, { stock, places, buyReactions: req.query.reactions === 'buy', optimal: req.query.optimal === '1', usable: holdings.blueprints, everything: blueprints,
-      reserve: (left) => { inventions = planInventions(data, calculatorIn, calculatorWith({}), queuedInventions(db, req.user.id), { ...left, places, blueprints: holdings.blueprints, copying }); } });
+    const planned = planQueue(data, calculatorIn, queue, { stock, places, setupValues: valuesOf, buyReactions: req.query.reactions === 'buy', optimal: req.query.optimal === '1', usable: holdings.blueprints, everything: blueprints,
+      reserve: (left) => { inventions = planInventions(data, calculatorIn, calculatorWith, queuedInventions(db, req.user.id), { ...left, setupValues: valuesOf, places, blueprints: holdings.blueprints, copying }); } });
     return { planned, inventions, places, calculator: calculatorIn({}) };
   }
 
@@ -695,26 +697,44 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     return [...builds, ...inventions].map((j) => asked.data.types.get(j.build.typeId).name);
   }
 
-  /** Gives what puts compressed ore on a shopping list: (the list of the jobs that may use it, the list of all jobs) -> { shopping, ore } */
-  function oreFor(req, { data, prices: jita, settings }, { supply: forSale }, { supply }) {
-    const refiner = bestRefiner(data, settings, accounts.userCharacters(req.user.id));
+  /** Gives what puts compressed ore on a shopping list: (the jobs that may use it, the list of all jobs) -> { shopping, ore }. Each job's ore is reprocessed where its industry setup says. */
+  function oreFor(req, { data, prices: jita, settings }, { supply: forSale }, calculator) {
+    const { supply } = calculator;
+    const characters = accounts.userCharacters(req.user.id);
     /** What is for sale where materials come from. Hauling ore from Jita as well isn't what someone means who buys somewhere else. */
     const steps = (typeId) => {
       const { each, atJita } = supply(typeId);
       if (each === null || atJita) return [];
       return settings.materialPrice === 'sell' ? forSale.steps(typeId) ?? [] : [{ price: each, units: Infinity }];
     };
-    return (forOre, shopping) => withOre(forOre, shopping, (list, others) => oreInstead(data, settings, refiner, list, onTopOf(others, { steps, supply }), jita.adjusted), supply);
+    return (jobs, shopping) => withOreAt([...Map.groupBy(jobs, (j) => setupOf(settings, j.setup).id)].map(([setup, theirs]) => {
+      const there = { ...settings, ...setupValues(settings, setup) }, refiner = bestRefiner(data, there, characters);
+      return { forOre: shoppingList(theirs, calculator), instead: (list, others) => oreInstead(data, there, refiner, list, onTopOf(others, { steps, supply }), jita.adjusted) };
+    }), shopping, supply);
   }
 
-  const placesFromSettings = (req, data, places) => defaultPlaces(data, settingsOf(req.user, data.systems), places);
+  /** Gives the places jobs start with in an industry setup, the default one without an id */
+  const placesFromSettings = (req, data, places) => {
+    const settings = settingsOf(req.user, data.systems), known = new Map();
+    return (id) => {
+      const setup = setupOf(settings, id);
+      if (!known.has(setup.id)) known.set(setup.id, defaultPlaces(data, setup, places));
+      return known.get(setup.id);
+    };
+  };
+  /** The id of a setup that is still in someone's settings */
+  function setupAsked(settings, id) {
+    if (!settings.setups.some((s) => s.id === id)) throw new HttpError(400, 'This industry setup is no longer in your settings.');
+    return id;
+  }
+  const setupNames = (settings) => settings.setups.map(({ id, name }) => ({ id, name }));
 
   /** What counts at Jita prices, all of it or a part, anywhere on a queue's page */
   const atJita = (jobs, shopping) => [...new Set([...shopping, ...jobs.flatMap((j) => [...j.buying, ...j.parts ?? []])].filter((b) => b.atJita > 0).map((b) => b.typeId))];
 
   api.get('/queue', async (req, res) => {
     const asked = context(req);
-    const { data } = asked, bases = placesFor(req, asked);
+    const { data, settings } = asked, bases = placesFor(req, asked);
     const fillIn = placesToFill(db, data, req.user.id, placesFromSettings(req, data, buildPlaces(req, data).places));
     const unticked = fillIn ? untickBought(req, fillIn, asked, bases) : [];
     const { station, prices, picked } = bases;
@@ -725,25 +745,25 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     const jobs = planned.map((plan) => {
       const { result, ...job } = plan;
       // For this job by itself. Once its materials are bought, it keeps what ore saved then.
-      const list = usesOre(job) ? shoppingList([job], calculator) : null, own = list && mix(list, list);
+      const own = usesOre(job) ? mix([job], shoppingList([job], calculator)) : null, setup = setupOf(settings, job.setup);
       if (own) job.oreSaved = own.ore?.ores.length ? own.ore.saved : 0;
       if (job.total !== null) job.total -= job.oreSaved;
       const buildCost = job.total === null ? null : job.total / result.units;
       const { name, jita, estimate, usualPrice, profit, margin, dailyVolume } = saleFigures(data,
         { ...result, buildCost, ...calculator.profitAt(result.jita, buildCost) }, calculator, sales);
-      return { ...job, withOre: own, final: checks.get(job.build) ?? null, makes: withChecks(job.makes), moves: withChecks(job.moves), typeId: result.productId, name, units: result.units, buildCost, jita, estimate, usualPrice, profit, margin, dailyVolume };
+      return { ...job, setup: setup.id, orePlace: setup.orePlace || null, withOre: own, final: checks.get(job.build) ?? null, makes: withChecks(job.makes), moves: withChecks(job.moves), typeId: result.productId, name, units: result.units, buildCost, jita, estimate, usualPrice, profit, margin, dailyVolume };
     });
     const shopping = shoppingList(jobs, calculator);
     // Without any job that uses ore, this only tells what it would save.
-    const forOre = jobs.filter(usesOre), mixed = mix(forOre.length ? shoppingList(forOre, calculator) : shopping, shopping);
-    await sendPacked(req, res, { ...picked, borrowed: atJita(jobs, shopping), unticked, jobs, shopping: forOre.length ? mixed.shopping : shopping, ore: mixed.ore, oreUsed: forOre.length > 0, places: Object.fromEntries(places), facilities: calculator.facilities });
+    const forOre = jobs.filter(usesOre), mixed = mix(forOre.length ? forOre : jobs, shopping);
+    await sendPacked(req, res, { ...picked, borrowed: atJita(jobs, shopping), unticked, jobs, shopping: forOre.length ? mixed.shopping : shopping, ore: mixed.ore, oreUsed: forOre.length > 0, setups: setupNames(settings), places: Object.fromEntries(places), facilities: calculator.facilities });
   });
 
   api.post('/queue', (req, res) => {
     const data = staticData();
     const { itemId, blueprintId } = req.body ?? {};
     const { places, blueprints } = buildPlaces(req, data);
-    res.json(changeQueue(() => addToQueue(db, data, req.user.id, blueprints, { itemId, blueprintId }, { settings: settingsOf(req.user, data.systems), places, defaults: placesFromSettings(req, data, places), now: Date.now() })));
+    res.json(changeQueue(() => addToQueue(db, data, req.user.id, blueprints, { itemId, blueprintId }, { settings: settingsOf(req.user, data.systems), places, defaults: placesFromSettings(req, data, places)(), now: Date.now() })));
   });
 
   /** What ore saves a job right now, to keep once its materials are ticked as bought. From then on it has them, so it can't be worked out any more. */
@@ -751,7 +771,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     const asked = context(req), bases = placesFor(req, asked), { planned, calculator } = planFor(req, asked, bases), job = planned.find((j) => j.id === id);
     if (!job?.useOre) return null;
     if (job.done.includes('buy')) return job.oreSaved;
-    const list = shoppingList([job], calculator), { ore } = oreFor(req, asked, bases, calculator)(list, list);
+    const { ore } = oreFor(req, asked, bases, calculator)([job], shoppingList([job], calculator));
     return ore?.ores.length ? ore.saved : null;
   }
 
@@ -763,7 +783,12 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
   });
 
   api.put('/queue/:id', (req, res) => {
-    const { oreSaved, ...what } = req.body ?? {}, id = Number(req.params.id), { places } = buildPlaces(req, staticData());
+    const { oreSaved, setup, ...what } = req.body ?? {}, id = Number(req.params.id), data = staticData(), { places, blueprints } = buildPlaces(req, data);
+    if (setup !== undefined) {
+      const asked = setupAsked(settingsOf(req.user, data.systems), setup), printAt = (itemId) => places.get(blueprints.find((b) => b.item_id === itemId)?.location);
+      const move = () => changeQueue(() => changeJobSetup(db, data, req.user.id, id, asked, placesFromSettings(req, data, places)(asked), printAt));
+      return res.json({ ok: true, unticked: untickBought(req, move) });
+    }
     if (what.step === 'buy' && what.isDone) what.oreSaved = oreSavedOn(req, id);
     const change = () => changeQueue(() => changeJob(db, req.user.id, id, places, what));
     const matters = ['runs', 'part', 'location', 'reactLocation', 'useStock'].some((key) => what[key] !== undefined);
@@ -791,14 +816,14 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
       const { result, build, makes, moves, reactAt, reactsAt, ...job } = plan;
       const { jita, estimate, usualPrice, profit, margin, dailyVolume } = saleFigures(data,
         { ...result, buildCost: job.buildCost, ...calculator.profitAt(result.jita, job.buildCost) }, calculator, sales);
-      return { ...job, final: withCopies(plan, checks.get(build) ?? null, inventions, blueprints), readyToMove: readyToMove(plan, blueprints), copiesThere: copiesThere(plan, blueprints), jita, estimate, usualPrice, profit, margin, dailyVolume,
+      return { ...job, setup: setupOf(settings, job.setup).id, final: withCopies(plan, checks.get(build) ?? null, inventions, blueprints), readyToMove: readyToMove(plan, blueprints), copiesThere: copiesThere(plan, blueprints), jita, estimate, usualPrice, profit, margin, dailyVolume,
         // A build job for the same blueprint has inventing it as its first step, with a shopping list of its own.
         alsoBuilt: planned.some((j) => !j.finished && !j.done.includes('blueprint') && j.blueprintId === job.blueprintId && j.blueprint?.source === 'invention'),
         // One of the copies this job may have made, to build with
         copyId: job.finished ? blueprints.find((b) => b.type_id === job.blueprintId && b.runs !== -1 && !queued.has(b.item_id))?.item_id ?? null : null };
     });
     const shopping = shoppingList(jobs, calculator);
-    await sendPacked(req, res, { ...picked, borrowed: atJita(jobs, shopping), unticked, jobs, shopping, places: Object.fromEntries(places), facilities: calculator.facilities,
+    await sendPacked(req, res, { ...picked, borrowed: atJita(jobs, shopping), unticked, jobs, shopping, setups: setupNames(settings), places: Object.fromEntries(places), facilities: calculator.facilities,
       inventionSkill: settings.inventionSkill, inventor: settings.inventor ?? null });
   });
 
@@ -806,11 +831,16 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     const data = staticData(), { blueprintId, sourceId, itemId } = req.body ?? {};
     const { places } = buildPlaces(req, data);
     res.json(changeQueue(() => addInvention(db, data, req.user.id, readOwned(db, visibleOwners(req.user.id)), { blueprintId, sourceId, itemId },
-      { places, defaults: placesFromSettings(req, data, places), now: Date.now() })));
+      { places, defaults: placesFromSettings(req, data, places)(), setup: settingsOf(req.user, data.systems).defaultSetup, now: Date.now() })));
   });
 
   api.put('/invention-queue/:id', (req, res) => {
-    const data = staticData(), what = req.body ?? {}, { places } = buildPlaces(req, data);
+    const data = staticData(), { setup, ...what } = req.body ?? {}, { places, blueprints } = buildPlaces(req, data);
+    if (setup !== undefined) {
+      const asked = setupAsked(settingsOf(req.user, data.systems), setup), originalAt = (typeId) => places.get(blueprints.find((b) => b.type_id === typeId && b.runs === -1)?.location);
+      const move = () => changeQueue(() => changeInventionSetup(db, req.user.id, Number(req.params.id), asked, placesFromSettings(req, data, places)(asked), originalAt));
+      return res.json({ ok: true, unticked: untickBought(req, move) });
+    }
     const change = () => changeQueue(() => changeInvention(db, data, req.user.id, Number(req.params.id), places, what));
     const matters = ['runs', 'decryptor', 'sourceId', 'location', 'copyLocation', 'useStock'].some((key) => what[key] !== undefined);
     res.json({ ok: true, unticked: matters ? untickBought(req, change) : (change(), []) });
@@ -1015,34 +1045,59 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     const settings = settingsOf(req.user, systems), { places } = buildPlaces(req, data);
     res.json({
       ...settings,
+      setups: settings.setups.map((setup) => setupForPage(data, setup, places)),
       places: [...new Set(places.values())].sort((a, b) => a.localeCompare(b)),
-      // What new jobs in the build queue get while no place is filled in
-      onlyPlaces: defaultPlaces(data, { ...settings, buildPlace: '', reactPlace: '', inventPlace: '', copyPlace: '' }, places),
       tradeCharacter: defaultCharacter(req),
-      buildSystem: systems.get(settings.buildSystemId)?.name,
-      reactionSystem: systems.get(settings.reactionSystemId)?.name,
       // Helps to recognize a hangar, also when its name isn't known
       hangarCounts: Object.fromEntries(hangarCounts(db, corporationOwners(req.user.id))),
     });
   });
 
-  api.put('/settings', (req, res) => {
-    const { systems } = staticData();
-    const input = { ...req.body };
-    for (const kind of ['build', 'reaction']) {
-      const typed = String(input[`${kind}System`] ?? '').trim();
-      if (!typed) continue;
-      input[`${kind}SystemId`] = systemNamed(typed).id;
+  const SYSTEMS_TYPED = ['build', 'reaction', 'science'], PLACES_TYPED = ['buildPlace', 'reactPlace', 'inventPlace', 'copyPlace', 'orePlace'];
+  /** An industry setup with the names of its systems, and what jobs get while it has no place filled in */
+  const setupForPage = (data, setup, places) => ({ ...setup, ...Object.fromEntries(SYSTEMS_TYPED.map((kind) => [`${kind}System`, data.systems.get(setup[`${kind}SystemId`])?.name])),
+    onlyPlaces: defaultPlaces(data, { ...setup, buildPlace: '', reactPlace: '', inventPlace: '', copyPlace: '' }, places) });
+
+  /** Turns the names of systems and places someone typed into the ids and full names to save */
+  function readTyped(input, places) {
+    const out = { ...input };
+    for (const kind of SYSTEMS_TYPED) {
+      const typed = String(out[`${kind}System`] ?? '').trim();
+      if (typed) out[`${kind}SystemId`] = systemNamed(typed).id;
     }
-    const { places } = buildPlaces(req, staticData());
-    for (const key of ['buildPlace', 'reactPlace', 'inventPlace', 'copyPlace']) if (input[key] !== undefined) input[key] = changeQueue(() => placeNamed(input[key], places)) ?? '';
+    for (const key of PLACES_TYPED) if (out[key] !== undefined) out[key] = changeQueue(() => placeNamed(out[key], places)) ?? '';
+    return out;
+  }
+
+  api.put('/settings', (req, res) => {
+    const data = staticData(), { systems } = data, { places } = buildPlaces(req, data), before = settingsOf(req.user, systems);
+    const input = readTyped(req.body ?? {}, places);
+    if (Array.isArray(input.setups)) {
+      // The page numbers new setups below 0. They get a number that no setup has or had until now, so no job is taken for one of theirs.
+      let last = Math.max(...before.setups.map((s) => s.id));
+      input.setups = input.setups.map((setup) => {
+        const id = before.setups.some((s) => s.id === setup?.id) ? setup.id : ++last;
+        if (setup?.id === req.body.defaultSetup) input.defaultSetup = id;
+        try { return { ...readTyped(setup ?? {}, places), id }; } catch (err) {
+          throw err instanceof HttpError ? new HttpError(err.status, `In the industry setup “${setup?.name}”: ${err.message}`) : err;
+        }
+      });
+    }
     let settings;
     try { settings = readSettings(input, systems); } catch (err) { throw new HttpError(400, err.message); }
     if (settings.tradeCharacter !== 'none' && !accounts.userCharacters(req.user.id).some((c) => String(c.id) === settings.tradeCharacter)) {
       throw new HttpError(400, 'That isn’t one of your characters.');
     }
-    db.prepare('UPDATE users SET settings = ? WHERE id = ?').run(JSON.stringify(settings), req.user.id);
-    res.json({ ok: true, ...Object.fromEntries(['buildPlace', 'reactPlace', 'inventPlace', 'copyPlace'].map((key) => [key, settings[key]])) });
+    transaction(db, () => {
+      db.prepare('UPDATE users SET settings = ? WHERE id = ?').run(JSON.stringify(settings), req.user.id);
+      const ids = settings.setups.map((s) => s.id);
+      for (const table of ['build_queue', 'invention_queue']) {
+        // Jobs from before there were setups stay with the one that was the default until now, and those of a removed one go to the new default.
+        db.prepare(`UPDATE ${table} SET setup = ? WHERE user_id = ? AND setup IS NULL`).run(before.defaultSetup, req.user.id);
+        db.prepare(`UPDATE ${table} SET setup = ? WHERE user_id = ? AND setup NOT IN (${ids.map(() => '?').join(', ')})`).run(settings.defaultSetup, req.user.id, ...ids);
+      }
+    });
+    res.json({ ok: true, setups: settings.setups.map((setup) => setupForPage(data, setup, places)), defaultSetup: settings.defaultSetup });
   });
 
   api.get('/systems', (req, res) => {

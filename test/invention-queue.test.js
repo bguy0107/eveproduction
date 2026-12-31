@@ -26,7 +26,7 @@ function plan(inventions, { blueprints = [], stock = [], builds = [], copying = 
   for (const [id, units, place = HERE] of stock) have.add(id, place, units);
   let planned;
   const built = planQueue(data, calculatorIn, builds, { stock: have, places: PLACES, everything: blueprints, usable: blueprints,
-    reserve: (left) => { planned = planInventions(data, calculatorIn, calculatorIn({}), inventions, { ...left, places: PLACES, blueprints, copying }); } });
+    reserve: (left) => { planned = planInventions(data, calculatorIn, calculatorIn, inventions, { ...left, places: PLACES, blueprints, copying }); } });
   return { jobs: planned, built, calculator: calculatorIn({}) };
 }
 const bought = (job, id) => { const { held, buy } = job.buying.find((b) => b.typeId === id); return [held, buy]; };

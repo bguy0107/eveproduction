@@ -764,7 +764,7 @@ const verdictCell = (row) => {
 };
 
 const assumptions = (f, lead = 'Building in', prices = `Jita prices from ${time(me.pricesAt)}`) => h('p', { class: 'quiet small' },
-  `${lead} ${f.manufacturing.system} (cost index ${(f.manufacturing.index * 100).toFixed(2)}%), reactions in ${f.reaction.system} (${(f.reaction.index * 100).toFixed(2)}%). ${prices}. `,
+  `${me.setup ? `Industry setup “${me.setup}”: ` : ''}${me.setup && lead === 'Building in' ? 'building in' : lead} ${f.manufacturing.system} (cost index ${(f.manufacturing.index * 100).toFixed(2)}%), reactions in ${f.reaction.system} (${(f.reaction.index * 100).toFixed(2)}%). ${prices}. `,
   h('a', { href: '#settings' }, 'Change settings'));
 
 /** How much more or less everything in a row is worth than it was at the start of the period. */
@@ -1590,6 +1590,9 @@ const foldAll = (folds, jobs, redraw) => jobs.length > 1 && h('div', { class: 'f
 /** The fields at the top of a job. onchange gets what was typed */
 const placeField = (label, value, about, placeholder, onchange) => h('label', { class: 'check build-at' }, label, h('input', { type: 'text', list: 'build-places', value: value ?? '', 'data-saved': value ?? '', placeholder, maxLength: 200, autocomplete: 'off', 'aria-label': about,
   onchange: (e) => onchange(e.target.value) }));
+/** Picks the industry setup of a job. Nothing to pick while there is only one. */
+const setupField = (setups, job, onchange) => setups.length > 1 && h('label', { class: 'check', title: 'Moves this job to the stations of that setup, and counts with its structures, rigs and taxes.' }, 'Setup',
+  select(`Industry setup for ${job.name}`, setups.map((x) => [String(x.id), x.name]), String(job.setup), (v) => onchange({ setup: Number(v) })));
 function shippingField(cost, name, onchange) {
   const shipping = cost ? whole.format(cost) : '';
   return h('label', { class: 'check', title: 'For the whole job, however many runs. You can type 25,000,000 or 25m' }, 'Shipping cost', h('input', { type: 'text', class: 'shipping-cost', value: shipping, 'data-saved': shipping, placeholder: '0', maxLength: 30, autocomplete: 'off', 'aria-label': `Shipping cost of ${name} in ISK`,
@@ -1611,7 +1614,7 @@ const buyNote = (b, units) => b.gives ? `${percentOf(b.share)} gives ${unitsOf(b
 function oreNote(ore, used, key) {
   if (!ore?.yields) return used && h('p', { class: 'quiet small' }, 'No compressed ore for these minerals is for sale where materials come from.');
   const [low, high] = ore.yields.map(percentOf);
-  const whose = h('p', { class: 'quiet small' }, `Reprocessing gives ${low === high ? low : `${low} to ${high}, depending on the ore`}, with ${ore.refiner ? `the skills of ${ore.refiner}` : 'the skill level'} and the structure in your `, h('a', { href: '#settings' }, 'Settings'), '.');
+  const whose = h('p', { class: 'quiet small' }, `Reprocessing gives ${low === high ? low : `${low} to ${high}, depending on the ore`}, with ${ore.refiner ? `the skills of ${ore.refiner}` : 'the skill level'} and where your `, h('a', { href: '#settings' }, 'Settings'), ' say you reprocess it.');
   if (!ore.ores.length) return used && [h('p', { class: 'small' }, 'The minerals cost less than compressed ore right now, so they are bought as they are.'), whose];
   if (!used) return h('p', { class: 'advice small' }, `With “Use Compressed Ores” on, this would cost about ${isk(ore.saved)} less.`);
   return fold(key, h('span', {}, 'Compressed ore'), h('span', { class: 'good' }, `Saves ${isk(ore.saved)} (${percentOf(ore.saved / ore.before)})`), [
@@ -1784,8 +1787,8 @@ function transportList({ materials, check }, places) {
     : h('table', {}, headRow('Item', 'To move', 'Volume'), h('tbody', {}, materials.map((m) => h('tr', {}, h('td', {}, itemCell(m)), h('td', {}, whole.format(m.quantity)), volume(m))))));
 }
 
-/** place: what to call the station it is sold at */
-function queuePanel(job, change, places, place) {
+/** place: what to call the station it is sold at. setups: the industry setups to pick from */
+function queuePanel(job, change, places, place, setups) {
   const at = job.location;
   const has = (step) => job.done.includes(step);
   const tick = (step, label) => h('input', { type: 'checkbox', 'aria-label': `Done: ${label}`, checked: has(step), onchange: (e) => change(job.id, { step, isDone: e.target.checked }) });
@@ -1808,7 +1811,7 @@ function queuePanel(job, change, places, place) {
     oreMix && oreNote(oreMix.ore, true, `queue-ore/${job.id}`),
     fold(`queue-buy/${job.id}`, h('span', {}, `All materials${usesOre ? ' without ore' : ''} (${job.buying.length})`), `${isk(job.buying.reduce((sum, b) => sum + b.heldCost + (b.total ?? 0), 0))}${job.useStock ? ' with what you have' : ''}`, buyTable(job.buying, at, job.apart && job.reactLocation, job.useStock, places)));
   if (usesOre || job.oreSaved > 0) step('Reprocess the ore', ['reprocess'], tick('reprocess', 'Reprocess the ore'),
-    h('p', {}, `Bring the minerals it gives to ${at ?? 'where you build'}${job.apart && job.makes.some((m) => m.kind === 'reaction') ? ` and ${job.reactLocation}` : ''}.`));
+    h('p', {}, `${job.orePlace ? `Reprocess it at ${job.orePlace}. ` : ''}Bring the minerals it gives to ${at ?? 'where you build'}${job.apart && job.makes.some((m) => m.kind === 'reaction') ? ` and ${job.reactLocation}` : ''}.`));
   const away = job.finished ? [] : toBuy.filter((b) => b.elsewhere.length);
   /** The step to move things between where the reactions are run and where it is built */
   const transport = (to) => {
@@ -1865,7 +1868,7 @@ function queuePanel(job, change, places, place) {
         h('span', {}, plural(b.runs, 'run')), h('span', {}, money(job.profit === null ? null : job.profit * job.units), ' profit'), h('strong', { class: job.finished && 'good' }, done)),
       h('div', { class: 'in-game' }, h('label', { class: 'check' }, 'Runs', runs),
         h('button', { type: 'button', 'aria-label': `Remove ${job.name} from the build queue`, onclick: () => change(job.id, null) }, 'Remove'))), job, !job.print && { typeId: job.blueprintId, name: 'its blueprint' }),
-    h('div', { class: 'job-body', id: `job-${job.id}` }, h('div', { class: 'job-fields' }, placeField('Build at', at, `Where to build ${job.name}`, 'Anywhere', (location) => change(job.id, { location })),
+    h('div', { class: 'job-body', id: `job-${job.id}` }, h('div', { class: 'job-fields' }, setupField(setups, job, (what) => change(job.id, what)), placeField('Build at', at, `Where to build ${job.name}`, 'Anywhere', (location) => change(job.id, { location })),
       b.kind !== 'reaction' && (job.reactLocation !== null || job.parts.some((p) => p.kind === 'reaction')) && placeField('React at', job.reactLocation, `Where to run the reactions for ${job.name}`, 'Where it is built', (reactLocation) => change(job.id, { reactLocation })),
       shippingField(job.costs.shipping, job.name, (shipping) => change(job.id, { shipping })),
       stockField(job.useStock, job.name, 'Uses what you have toward this build, so it isn’t on the list to buy. It still counts as a cost, at what it costs to buy or, if that is less, to make. Without it, everything is bought, and what you bought or made for this build is kept from the others.', (useStock) => change(job.id, { useStock })),
@@ -1927,12 +1930,12 @@ async function showQueue(place) {
       unreadNote({ station, from, unread }),
       shoppingPanel(shopping, 'queue-shopping', oreNote(data.ore, data.oreUsed, 'queue-ore')),
       foldAll(buildFolds, jobs, () => showQueue(true)),
-      jobs.map((job) => queuePanel(job, change, built, market)),
+      jobs.map((job) => queuePanel(job, change, built, market, data.setups)),
       placeList(built),
       h('p', { class: 'quiet small' }, 'The copied shopping lists can be pasted into Multibuy in the game. Making a part counts whole runs, so what is left over from the last one is part of its cost. “Making costs” is what making a part adds to this job, so it is less when something it takes is made anyway. With “Optimal Profit” on, parts are compared as if you had every blueprint and nothing in your hangars. Without it, parts whose blueprint you don’t have are bought, unless you choose to make them.'),
-      h('p', { class: 'quiet small' }, 'Materials only count when they are at the place a job is built, or anywhere if you leave that empty, together with what your running jobs there will make. Job fees are for the system of that place. The structure, rigs and facility tax come from your settings, and so does the system for reactions that make parts, or for jobs without a place. Jobs whose materials you ticked as bought get them first, then the Invention Queue, and then jobs higher in the queue. A job with “Use Items Already In Hangar” off uses none of them, and what you bought or made for it is kept from the others. The volume to ship is only for what is still to buy, with ships packaged. The shipping cost you fill in is for the whole job, and is part of its cost, profit and margin. What you have still counts as a cost: what it costs to buy or, if that is less, to make, and never more than what it saves the job. Times leave out skills, structures and rigs, which make jobs faster.'),
+      h('p', { class: 'quiet small' }, 'Materials only count when they are at the place a job is built, or anywhere if you leave that empty, together with what your running jobs there will make. Job fees are for the system of that place. The structure, rigs and facility tax come from the job’s industry setup in your settings, and so does the system for reactions that make parts, or for jobs without a place. Jobs whose materials you ticked as bought get them first, then the Invention Queue, and then jobs higher in the queue. A job with “Use Items Already In Hangar” off uses none of them, and what you bought or made for it is kept from the others. The volume to ship is only for what is still to buy, with ships packaged. The shipping cost you fill in is for the whole job, and is part of its cost, profit and margin. What you have still counts as a cost: what it costs to buy or, if that is less, to make, and never more than what it saves the job. Times leave out skills, structures and rigs, which make jobs faster.'),
       h('p', { class: 'quiet small' }, `${materialsNote(data, from)} Sold per day is for all of ${station.region}.`),
-      feesNote(data, station.short, data.standingsKnown), assumptions(facilities, 'In your settings: building in', pricesFrom({ station, from }))]);
+      feesNote(data, station.short, data.standingsKnown), assumptions(facilities, me.setup ? 'the default for new jobs, building in' : 'In your settings: building in', pricesFrom({ station, from }))]);
   if (before) restorePlace(before);
   if (data.unticked.length) sayUnticked(data.unticked); // the places from Settings were filled in
 }
@@ -1980,7 +1983,7 @@ function originalNote({ original, relic, source, finished, copiesAt, lacking }, 
     cautionSign(), original ? ` Tech I original is at ${where}` : ' No Tech I original');
 }
 
-function inventionPanel(job, change, places, place) {
+function inventionPanel(job, change, places, place, setups) {
   const id = `invent-${job.id}`, at = job.location, { copies } = job;
   const has = (step) => job.done.includes(step);
   const steps = [];
@@ -2027,7 +2030,7 @@ function inventionPanel(job, change, places, place) {
         onchange: (e) => change(job.id, { runs: Number(e.target.value) }) })),
         h('button', { type: 'button', 'aria-label': `Remove ${job.name} from the invention queue`, onclick: () => change(job.id, null) }, 'Remove'))),
     { typeId: job.blueprintId, name: job.name }, { typeId: job.sourceId, name: job.source }),
-    h('div', { class: 'job-body', id: `job-${job.id}` }, h('div', { class: 'job-fields' },
+    h('div', { class: 'job-body', id: `job-${job.id}` }, h('div', { class: 'job-fields' }, setupField(setups, job, (what) => change(job.id, what)),
       placeField('Invent at', at, `Where to invent ${job.name}`, 'Anywhere', (location) => change(job.id, { location })),
       !job.relic && placeField('Copy at', job.copyLocation, `Where to copy the ${job.source}`, 'Where it is invented', (copyLocation) => change(job.id, { copyLocation })),
       job.sources.length > 1 && h('label', { class: 'check' }, 'Invent from', select(`What to invent ${job.name} from`, job.sources.map((s) => [String(s.typeId), s.name]), String(job.sourceId), (v) => change(job.id, { sourceId: Number(v) }))),
@@ -2086,12 +2089,12 @@ async function showInventionQueue(place) {
       unreadNote({ station, from, unread }),
       shoppingPanel(shopping, 'invention-shopping'),
       foldAll(inventionFolds, jobs, () => showInventionQueue(true)),
-      jobs.map((job) => inventionPanel(job, change, places, market)),
+      jobs.map((job) => inventionPanel(job, change, places, market, data.setups)),
       placeList(places),
       h('p', { class: 'quiet small' }, `The chance counts with ${data.inventor ? `the skills of ${data.inventor}` : `every invention skill at level ${data.inventionSkill}, from your settings`}. Invention is luck: what comes out is an average, so a job can give more or fewer copies. The best decryptor is the one that makes each item cheapest.`),
-      h('p', { class: 'quiet small' }, 'What you have only counts when it is at “Invent at”, or for copies at “Copy at” too, together with what your running jobs there will copy. This queue and the Build Queue never count the same item twice: jobs whose materials you ticked as bought get them first, then this queue, then the Build Queue. Structure and facility tax come from your settings. Times leave out skills, structures and rigs, which make jobs faster.'),
+      h('p', { class: 'quiet small' }, 'What you have only counts when it is at “Invent at”, or for copies at “Copy at” too, together with what your running jobs there will copy. This queue and the Build Queue never count the same item twice: jobs whose materials you ticked as bought get them first, then this queue, then the Build Queue. Structure and facility tax come from the job’s industry setup in your settings. Times leave out skills, structures and rigs, which make jobs faster.'),
       h('p', { class: 'quiet small' }, `${materialsNote(data, from)} Profit counts building with everything that comes out, by your settings, and leaves out the price of blueprint originals. Sold per day is for all of ${station.region}.`),
-      feesNote(data, station.short, data.standingsKnown), assumptions(data.facilities, 'In your settings: building in', pricesFrom({ station, from }))]);
+      feesNote(data, station.short, data.standingsKnown), assumptions(data.facilities, me.setup ? 'the default for new jobs, building in' : 'In your settings: building in', pricesFrom({ station, from }))]);
   if (before) restorePlace(before);
   if (data.unticked.length) sayUnticked(data.unticked);
 }
@@ -3262,10 +3265,10 @@ async function showSettings() {
   };
   const check = (key, label, note) => h('label', { class: 'field check' },
     h('input', { type: 'checkbox', name: key, checked: s[key] }), h('span', {}, label, note && h('small', { class: 'quiet' }, h('br'), note)));
-  const system = (key, label) => h('label', { class: 'field' }, label,
-    h('input', { name: key, value: s[key] ?? '', list: 'systems', autocomplete: 'off', required: true, oninput: suggestSystems(systems) }));
-  const place = (key, label, only, note) => h('label', { class: 'field' }, label,
-    h('input', { name: key, value: s[key], list: 'my-places', autocomplete: 'off', maxLength: 200, placeholder: only ?? '' }), h('small', {}, note));
+  const system = (key, label, note) => h('label', { class: 'field' }, label,
+    h('input', { name: key, value: s[key] ?? '', list: 'systems', autocomplete: 'off', required: true, oninput: suggestSystems(systems) }), note && h('small', {}, note));
+  const place = (key, label, note) => h('label', { class: 'field' }, label,
+    h('input', { name: key, value: s[key], list: 'my-places', autocomplete: 'off', maxLength: 200 }), h('small', {}, note));
   const feesOf = h('div', { role: 'status' });
   const usualTrader = select('Default trade character', [['none', 'None (remember the last one picked)'], ...me.characters.map((c) => [String(c.id), c.name])], s.tradeCharacter, () => drawFees());
   usualTrader.name = 'tradeCharacter';
@@ -3282,23 +3285,75 @@ async function showSettings() {
   const stations = me.stations.map((x) => [String(x.id), x.name]);
   const rigs = [['none', 'No material rig'], ['t1', 'Tech I (2%)'], ['t2', 'Tech II (2.4%)']];
 
+  // The fields of an industry setup are there once, and show the one picked at the top. Nothing is saved until the button at the bottom.
+  let { setups, defaultSetup } = s, shown = setups.find((x) => x.id === defaultSetup), added = 0;
+  const setupPicker = h('select', { 'aria-label': 'Industry setup to show', onchange: () => {
+    if (!filledIn()) { setupPicker.value = shown.id; return; }
+    keepSetup();
+    showSetup(Number(setupPicker.value));
+  } });
+  const setupName = h('input', { required: true, maxLength: 50, autocomplete: 'off', oninput: () => { shown.name = setupName.value; drawSetups(); } });
+  const isDefault = h('input', { type: 'checkbox', onchange: () => { defaultSetup = shown.id; drawSetups(); } });
+  const removeSetup = h('button', { type: 'button', onclick: () => {
+    setups = setups.filter((x) => x !== shown);
+    if (defaultSetup === shown.id) defaultSetup = setups[0].id;
+    showSetup(defaultSetup);
+  } }, 'Remove this setup');
+  const addSetup = h('button', { type: 'button', onclick: () => {
+    if (!filledIn()) return;
+    keepSetup();
+    const taken = new Set(setups.map((x) => x.name.trim().toLowerCase()));
+    let n = 2;
+    while (taken.has(`setup ${n}`)) n++;
+    // The places are those of another part of space, so only the kinds of structures, rigs and taxes come along.
+    const setup = { ...shown, id: --added, name: `Setup ${n}`, buildPlace: '', inventPlace: '', copyPlace: '', reactPlace: '', orePlace: '', onlyPlaces: {} };
+    setups = [...setups, setup];
+    showSetup(setup.id);
+    setupName.select();
+  } }, 'Add a setup');
+  const setupFields = h('div', { class: 'setup-fields' });
+  const ownFields = () => [...setupFields.querySelectorAll('[name]')];
+  const valueOf = (el) => el.type === 'checkbox' ? el.checked : el.type === 'number' ? Number(el.value) : el.value;
+  /** The browser only checks the setup that is shown when saving, so this checks each before another one is */
+  const filledIn = () => [setupName, ...ownFields()].every((el) => el.reportValidity());
+  function keepSetup() { for (const el of ownFields()) shown[el.name] = valueOf(el); }
+  function drawSetups() {
+    fill(setupPicker, ...setups.map((x) => h('option', { value: x.id }, `${x.name || 'No name'}${x.id === defaultSetup && setups.length > 1 ? ' (default)' : ''}`)));
+    setupPicker.value = shown.id;
+    isDefault.checked = shown.id === defaultSetup;
+    isDefault.disabled = isDefault.checked; // another one has to be picked instead
+    removeSetup.disabled = setups.length === 1;
+  }
+  /** The system and tax only matter when they aren't those of manufacturing */
+  function drawScience() { const apart = setupFields.querySelector('[name=scienceStructure]').value !== 'same'; for (const key of ['scienceSystem', 'scienceTax']) { const el = setupFields.querySelector(`[name=${key}]`); el.required = apart; el.closest('label').hidden = !apart; } }
+  function showSetup(id) {
+    shown = setups.find((x) => x.id === id);
+    setupName.value = shown.name;
+    for (const el of ownFields()) el.value = shown[el.name] ?? '';
+    for (const [key, only] of [['buildPlace', 'build'], ['reactPlace', 'react'], ['inventPlace', 'invent']]) setupFields.querySelector(`[name=${key}]`).placeholder = shown.onlyPlaces[only] ?? '';
+    drawScience();
+    drawSetups();
+  }
+
   const form = h('form', { onsubmit: async (e) => {
     e.preventDefault();
-    const body = {};
+    keepSetup();
+    const body = { setups: setups.map(({ onlyPlaces, ...x }) => x), defaultSetup };
     for (const el of form.elements) {
-      if (!el.name) continue;
-      body[el.name] = el.type === 'checkbox' ? el.checked : el.type === 'number' ? Number(el.value) : el.value;
+      if (el.name && !setupFields.contains(el)) body[el.name] = valueOf(el);
     }
     status.className = 'small';
     try {
       const saved = await api('/settings', { method: 'PUT', body: JSON.stringify(body) });
-      for (const key of ['buildPlace', 'reactPlace', 'inventPlace', 'copyPlace']) form.elements[key].value = saved[key]; // the full names
+      const at = setups.indexOf(shown);
+      ({ setups, defaultSetup } = saved); // with the full names of places, and the numbers of new setups
+      showSetup(setups[at].id);
       if (body.tradeCharacter !== s.tradeCharacter) for (const key of [TRADER, TRADER_INSTEAD]) localStorage.removeItem(key);
       s.tradeCharacter = body.tradeCharacter;
       kept.clear(); // every cost may be different now
       status.textContent = 'Saved. All pages now use these settings.';
       // The menu may count another hangar now. If this fails, the next round of the timers does it.
-      api('/me').then((m) => { setClock(m); drawTimers(); }).catch(() => {});
+      api('/me').then((m) => { me.setup = m.setup; setClock(m); drawTimers(); }).catch(() => {});
     } catch (err) { status.className = 'small bad'; status.textContent = err.message; }
   } },
   h('section', { class: 'panel' }, h('h2', {}, 'Prices'), h('div', { class: 'fields' },
@@ -3312,26 +3367,17 @@ async function showSettings() {
     number('salesTax', 'Sales tax (%)', '3.375 with Accounting V'),
     number('brokerFee', 'Broker fee (%)', 'Charged on your own sell and buy orders. 1.5 with Broker Relations V, before standings.'))),
   h('datalist', { id: 'my-places' }, s.places.map((name) => h('option', { value: name }))),
-  h('section', { class: 'panel' }, h('h2', {}, 'Manufacturing'), h('div', { class: 'fields' },
-    system('buildSystem', 'System'),
-    place('buildPlace', 'Station or structure', s.onlyPlaces.build, 'New jobs in the Build Queue start with this as Build at. Left empty, it is your only station in this system, or else where the blueprint is.'),
-    choice('structure', 'Structure', [['station', 'NPC station'], ['raitaru', 'Raitaru'], ['azbel', 'Azbel'], ['sotiyo', 'Sotiyo']]),
-    choice('rig', 'Material rig', rigs, 'Applied to everything you build, and stronger in low and null security. Ignored in an NPC station.'),
-    number('facilityTax', 'Facility tax (%)', '0.25 in NPC stations'),
+  h('section', { class: 'panel' }, h('h2', {}, 'Industry setups'),
+    h('p', { class: 'quiet' }, 'A setup is a group of stations you work from, such as one near Jita and one near Amarr. New jobs start with the default setup, and each job in the Build Queue and Invention Queue can use another one. All other pages count with the default.'),
+    h('div', { class: 'fields' }, h('label', { class: 'field' }, 'Setup to show', setupPicker), h('label', { class: 'field' }, 'Name', setupName),
+      h('label', { class: 'field check' }, isDefault, h('span', {}, 'Default setup'))),
+    h('div', { class: 'actions' }, addSetup, removeSetup, h('small', { class: 'quiet' }, 'A new one copies the structures, rigs and taxes shown here. Jobs of a removed one go to the default and keep their stations.')),
+    setupFields),
+  h('section', { class: 'panel' }, h('h2', {}, 'Jobs and blueprints'), h('div', { class: 'fields' },
     number('runs', 'Runs per job', 'Bigger jobs waste less to rounding. Capped by the blueprint.', 1),
-    number('defaultMe', 'ME for blueprints you don’t own', 'Invented blueprints use 2, and copies nobody sells as an original use 0.', 1))),
-  h('section', { class: 'panel' }, h('h2', {}, 'Reactions'), h('div', { class: 'fields' },
-    system('reactionSystem', 'System'),
-    place('reactPlace', 'Station or structure', s.onlyPlaces.react, 'New jobs in the Build Queue start with this as React at. Left empty, it is your only station in this system.'),
-    choice('reactionRig', 'Material rig', rigs),
-    number('reactionTax', 'Facility tax (%)'))),
-  h('section', { class: 'panel' }, h('h2', {}, 'Reprocessing'), h('p', { class: 'quiet' }, 'For the compressed ore the Build Queue compares with minerals.'), h('div', { class: 'fields' },
-    choice('oreStructure', 'Structure', [['station', 'NPC station'], ['athanor', 'Athanor'], ['tatara', 'Tatara'], ['other', 'Another structure']]),
-    choice('oreRig', 'Reprocessing rig', [['none', 'No rig'], ['t1', 'Tech I'], ['t2', 'Tech II']], 'Counts for every kind of ore. Ignored in an NPC station.'),
-    choice('oreSecurity', 'Security', [['high', 'High'], ['low', 'Low'], ['null', 'Null, or a wormhole']], 'Rigs work better in low and null security.'),
-    number('oreTax', 'Reprocessing tax (%)', '5 in NPC stations, and less with good standings. The owner of a structure sets it.'),
-    choice('oreImplant', 'Implant', [['none', 'None'], ['1', '1%'], ['2', '2%'], ['4', '4%']]),
-    check('characterOre', 'Use my best character’s skills', 'Whoever gets the most out of ore. Turn this off to use the level here instead. It also counts while the app doesn’t know any skills.'),
+    number('defaultMe', 'ME for blueprints you don’t own', 'Invented blueprints use 2, and copies nobody sells as an original use 0.', 1),
+    choice('oreImplant', 'Reprocessing implant', [['none', 'None'], ['1', '1%'], ['2', '2%'], ['4', '4%']]),
+    check('characterOre', 'Use my best character’s reprocessing skills', 'Whoever gets the most out of ore. Turn this off to use the level here instead. It also counts while the app doesn’t know any skills.'),
     number('oreSkill', 'Reprocessing skill level', 'Used for Reprocessing, Reprocessing Efficiency and the skills for each ore', 1))),
   h('section', { class: 'panel' }, h('h2', {}, 'Ready To Sell'), h('div', { class: 'fields' },
     choice('shipHangar', 'Corporation hangar', [['none', 'None'], ...[1, 2, 3, 4, 5, 6, 7].map((n) => {
@@ -3340,13 +3386,38 @@ async function showSettings() {
     })], ['Counted from the top, in the order the game lists them. The Ready To Sell page shows what is in it.',
       me.corporations.some((c) => c.director && !c.hangarNames) && [' ', h('a', { href: '/auth/login?corp=1' }, 'Sign in again'), ' with your director to see the names of the hangars.']]))),
   h('section', { class: 'panel' }, h('h2', {}, 'Components and invention'), h('div', { class: 'fields' },
-    place('inventPlace', 'Station or structure to invent at', s.onlyPlaces.invent, 'New jobs in the Invention Queue start with this as Invent at. Left empty, it is where you build.'),
-    place('copyPlace', 'Station or structure to copy at', 'Where you invent', 'And with this as Copy at. Left empty, blueprints are copied where you invent.'),
     check('buildComponents', 'Build components when it’s cheaper', 'Covers capital parts, Tech II components and reactions, all the way down.'),
     check('includeInvention', 'Include invention in Tech II and III costs', 'Averages in failed attempts, without decryptors.'),
     check('characterInvention', 'Use this character’s invention skills', 'The character you trade with. Turn this off to use the level here instead. It also counts while the app doesn’t know the character’s skills.'),
     number('inventionSkill', 'Invention skill level', 'Used for every skill an invention needs', 1))),
   h('div', { class: 'actions' }, h('button', { class: 'primary' }, 'Save settings'), status), systems);
+  const engineering = [['raitaru', 'Raitaru'], ['azbel', 'Azbel'], ['sotiyo', 'Sotiyo']];
+  fill(setupFields,
+    h('h3', {}, 'Manufacturing'), h('div', { class: 'fields' },
+      system('buildSystem', 'System'),
+      place('buildPlace', 'Station or structure', 'New jobs in the Build Queue start with this as Build at. Left empty, it is your only station in this system, or else where the blueprint is.'),
+      choice('structure', 'Structure', [['station', 'NPC station'], ...engineering]),
+      choice('rig', 'Material rig', rigs, 'Applied to everything you build, and stronger in low and null security. Ignored in an NPC station.'),
+      number('facilityTax', 'Facility tax (%)', '0.25 in NPC stations')),
+    h('h3', {}, 'Invention and copying'), h('div', { class: 'fields' },
+      choice('scienceStructure', 'Structure', [['same', 'Same as manufacturing'], ['station', 'NPC station, or a structure without a bonus'], ...engineering], 'Its system and tax count for these jobs too.'),
+      system('scienceSystem', 'System'),
+      number('scienceTax', 'Facility tax (%)', '0.25 in NPC stations'),
+      place('inventPlace', 'Station or structure to invent at', 'New jobs in the Invention Queue start with this as Invent at. Left empty, it is where you build, or your only station in the system you fill in here.'),
+      place('copyPlace', 'Station or structure to copy at', 'And with this as Copy at. Left empty, blueprints are copied where you invent.')),
+    h('h3', {}, 'Reactions'), h('div', { class: 'fields' },
+      system('reactionSystem', 'System'),
+      place('reactPlace', 'Station or structure', 'New jobs in the Build Queue start with this as React at. Left empty, it is your only station in this system.'),
+      choice('reactionRig', 'Material rig', rigs),
+      number('reactionTax', 'Facility tax (%)')),
+    h('h3', {}, 'Reprocessing'), h('p', { class: 'quiet small' }, 'For the compressed ore the Build Queue compares with minerals.'), h('div', { class: 'fields' },
+      place('orePlace', 'Station or structure', 'Shown at the step to reprocess ore. The fields next to it decide the yield.'),
+      choice('oreStructure', 'Structure', [['station', 'NPC station'], ['athanor', 'Athanor'], ['tatara', 'Tatara'], ['other', 'Another structure']]),
+      choice('oreRig', 'Reprocessing rig', [['none', 'No rig'], ['t1', 'Tech I'], ['t2', 'Tech II']], 'Counts for every kind of ore. Ignored in an NPC station.'),
+      choice('oreSecurity', 'Security', [['high', 'High'], ['low', 'Low'], ['null', 'Null, or a wormhole']], 'Rigs work better in low and null security.'),
+      number('oreTax', 'Reprocessing tax (%)', '5 in NPC stations, and less with good standings. The owner of a structure sets it.')));
+  setupFields.addEventListener('change', (e) => { if (e.target.name === 'scienceStructure') drawScience(); });
+  showSetup(defaultSetup);
   fill(main, h('h1', {}, 'Settings'), h('p', { class: 'quiet' }, 'These are yours alone. Corpmates have their own.'), form);
 }
 
