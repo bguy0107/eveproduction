@@ -4,6 +4,7 @@ import { isListed } from './inventory.js';
 import { FIRST_STRUCTURE_ID } from './names.js';
 import { createReader, noteRead } from './reads.js';
 import { saveStandings, saveSkills } from './fees.js';
+import { tradeMargin } from './margins.js';
 
 export const ORDERS = { table: 'order_reads', noun: 'market orders', role: 'Accountant, Trader or Director',
   characterScope: CHARACTER_ORDERS_SCOPE, corporationScope: CORPORATION_ORDERS_SCOPE };
@@ -280,7 +281,7 @@ export function createOrderSync({ db, esi, accounts, names, log = console.log })
  * state: best, tied, beaten, gone (not on the market any more), pending (not compared yet) or hidden (EVE won't show this market)
  */
 export function compareOrder(order, book, mine, now) {
-  const nothing = { rival: null, ahead: 0, unitsAhead: 0, smallFront: null, price: order.price, left: order.left, modifiedAt: order.issuedAt };
+  const nothing = { rival: null, ahead: 0, unitsAhead: 0, smallFront: null, market: null, price: order.price, left: order.left, modifiedAt: order.issuedAt };
   if (book && !book.orders) return { ...nothing, state: 'hidden' };
   const listed = book?.orders.find((o) => o.id === order.id);
   // Checked before the age of the prices, because an order that left never comes back.
@@ -295,8 +296,15 @@ export function compareOrder(order, book, mine, now) {
   const rival = rivals.length ? rivals.reduce((best, o) => (order.buy ? o.price > best : o.price < best) ? o.price : best, rivals[0].price) : null;
   return { state: better.length ? 'beaten' : rival === price ? 'tied' : 'best', rival, ahead: better.length,
     unitsAhead: better.reduce((sum, o) => sum + o.left, 0),
-    smallFront: better.length ? smallFront(listed ? competing : [...competing, { ...order, price, left }]) : null, price, left,
+    smallFront: better.length ? smallFront(listed ? competing : [...competing, { ...order, price, left }]) : null, market: bestPrices(book.orders), price, left,
     modifiedAt: Math.max(order.issuedAt, listed?.issuedAt ?? 0) };
+}
+
+/** The highest buy and lowest sell order for an item at a station, whoever's they are, or null without one of them. Like on the Margin Finder, buy orders with a minimum amount don't count. */
+function bestPrices(orders) {
+  const buys = orders.filter((o) => o.buy && o.min <= 1), sells = orders.filter((o) => !o.buy);
+  if (!buys.length || !sells.length) return null;
+  return { buy: buys.reduce((best, o) => Math.max(best, o.price), 0), sell: sells.reduce((best, o) => Math.min(best, o.price), Infinity) };
 }
 
 /**
@@ -378,13 +386,13 @@ export function orderCounts(db, characters, visible, now) {
 /** The items these orders buy or sell at one station. */
 export const itemsOrdered = (orders, stationId) => new Set(orders.filter((o) => o.locationId === stationId).map((o) => o.typeId));
 
-/** What the page lists for one character, with names. */
-export function orderRows(db, { types, systems }, visible, now, characterId) {
+/** What the page lists for one character, with names and what is left of trading each item there. feesAt(locationId): the fees that character pays */
+export function orderRows(db, { types, systems }, visible, now, characterId, feesAt) {
   const placeName = db.prepare('SELECT name FROM locations WHERE id = ?');
   const personName = db.prepare('SELECT name FROM character_names WHERE id = ?');
   return comparedOrders(db, visible, now, characterId).map(({ locationId, issuerId, ...o }) => {
     const type = types.get(o.typeId);
-    return { ...o, locationId, name: type?.name ?? `Type ${o.typeId}`, group: type?.group ?? null, hasPage: isListed(type), blueprint: type?.categoryId === 9,
+    return { ...o, locationId, margin: o.market && tradeMargin(o.market, feesAt(locationId)).margin, name: type?.name ?? `Type ${o.typeId}`, group: type?.group ?? null, hasPage: isListed(type), blueprint: type?.categoryId === 9,
       location: placeName.get(locationId)?.name ?? systems.get(locationId)?.name ?? null, issuer: issuerId && (personName.get(issuerId)?.name ?? null) };
   });
 }

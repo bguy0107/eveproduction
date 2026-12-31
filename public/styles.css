@@ -255,8 +255,12 @@ td .units { width: 5.5rem; padding: .2rem .5rem; text-align: right; }
 .toast { position: fixed; inset: auto auto 1.5rem 50%; translate: -50%; margin: 0; padding: .7rem 1.1rem; width: max-content; max-width: min(36rem, calc(100vw - 2rem)); color: var(--text); background: var(--panel); border: 1px solid var(--accent); border-radius: 8px; }
 /* The triangle is drawn inside, so it doesn't cut off the outline that shows the focus. */
 .sign { display: inline-block; width: 1.4rem; height: 1.25rem; vertical-align: middle; }
+.station .limit { width: 6.5rem; }
 .sign[tabindex] { cursor: help; }
 .sign::before { content: '!'; display: block; height: 100%; padding-top: .2rem; background: #f2c14e; color: #142124; clip-path: polygon(50% 0, 100% 100%, 0 100%); font-size: .85rem; font-weight: 800; line-height: 1.05rem; text-align: center; }
+/* Red with a white bar, so it can be told from the yellow one without its color too */
+.sign.stop { width: 1.25rem; }
+.sign.stop::before { content: ''; padding: 0; background: linear-gradient(#fff, #fff) center / 60% 20% no-repeat #d5383f; clip-path: polygon(30% 0, 70% 0, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0 70%, 0 30%); }
 .with-sign { display: flex; align-items: center; gap: .5rem; }
 .with-sign > .sign { flex: none; }
 .with-sign > .place { max-width: 10rem; }

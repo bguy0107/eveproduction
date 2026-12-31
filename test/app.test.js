@@ -1593,6 +1593,25 @@ test('items whose status stays the same are checked less often, until something 
   assert.equal(minutes(), 5);
 });
 
+test('market orders come with the margin between the best orders at their station, after fees', async (t) => {
+  const { db, browser } = await startApp(t);
+  const pilot = browser();
+  await pilot.signIn('1-corp');
+  const byId = async () => Object.fromEntries((await pilot.get('/orders')).rows.map((r) => [r.id, r]));
+  const { fees } = await pilot.get('/me');
+  const rows = await byId();
+  assert.deepEqual(rows[32].market, { buy: 4.2, sell: 5 }); // not the buy order with a large minimum
+  const cost = 4.2 * (1 + fees.brokerFee / 100);
+  assert.ok(Math.abs(rows[32].margin - ((5 * (1 - (fees.salesTax + fees.brokerFee) / 100) - cost) / cost) * 100) < 1e-9);
+  assert.deepEqual([rows[31].market, rows[31].margin], [null, null]); // nobody buys it there
+
+  // In a structure the standings with Jita's owner don't count
+  db.exec('UPDATE characters SET state_standing = 10, navy_standing = 10');
+  db.prepare('UPDATE market_books SET orders = ? WHERE location_id = ?').run(JSON.stringify([{ id: 33, buy: false, price: 5, left: 5, min: 1 }, { id: 97, buy: true, price: 4.2, left: 5, min: 1 }]), STRUCTURE);
+  const after = await byId();
+  assert.ok(after[32].margin > rows[32].margin && after[33].margin < after[32].margin);
+});
+
 test('a small order in front gets a sign when none of the five best has fewer units', () => {
   const now = Date.now();
   const front = (units, { buy = false, own = 1 } = {}) => {

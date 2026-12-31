@@ -2691,7 +2691,8 @@ const ORDER_NOTES = {
 // How long the server waits before it checks an order again that someone opened in the game
 const OPENED_WAIT_MS = 5 * 60_000;
 
-const orderFilter = { text: '', side: '', state: '', station: JITA_STATION };
+const MIN_ORDER_MARGIN = 'min-order-margin'; // kept in this browser
+const orderFilter = { text: '', side: '', state: '', station: JITA_STATION, minMargin: localStorage.getItem(MIN_ORDER_MARGIN) ?? '' };
 /** Several orders for one item, one of which has the best price: nothing to do there, so it is only listed when asked for. */
 const isSettled = (o) => o.state === 'best' && o.also.orders > 0;
 const orderSort = { key: 'state', down: false };
@@ -2702,6 +2703,17 @@ const smallFrontSign = (o) => withCard(h('span', { class: 'sign', tabIndex: 0, r
     [h('strong', {}, 'The order in front is small'), ''],
     ['Units in it', whole.format(o.smallFront.left)],
     ...o.smallFront.next.map((left, i) => [`Units in number ${i + 2}`, whole.format(left)]),
+  ].map(([label, value]) => h('tr', {}, h('td', {}, label), h('td', {}, value))))));
+
+/** Whether trading an item leaves less than the minimum margin someone filled in. */
+const lowMargin = (o) => orderFilter.minMargin !== '' && o.margin !== null && o.margin < Number(orderFilter.minMargin);
+const stopSign = (o) => withCard(h('span', { class: 'sign stop', tabIndex: 0, role: 'img', 'aria-label': `The margin of ${o.name} is below your minimum`, 'aria-describedby': 'hover-card' }),
+  () => h('table', {}, h('tbody', {}, [
+    [h('strong', {}, 'Below your minimum margin'), ''],
+    ['Lowest sell order', isk(o.market.sell)],
+    ['Highest buy order', isk(o.market.buy)],
+    ['Margin after fees', `${o.margin.toFixed(1)}%`],
+    ['Your minimum', `${Number(orderFilter.minMargin)}%`],
   ].map(([label, value]) => h('tr', {}, h('td', {}, label), h('td', {}, value))))));
 
 /** How many orders the character has open out of how many it can have, at all stations. */
@@ -2746,7 +2758,8 @@ async function showOrders() {
   const columns = [
     { key: 'name', label: 'Item', value: (o) => o.name, cell: (o) => o.hasPage ? itemCell(o, sideName(o), { whose: 'all' })
       : wishable(h('div', { class: 'item' }, itemPicture(o), h('div', {}, o.name, h('small', {}, sideName(o)))), o) },
-    { key: 'game', label: 'In game', text: true, cell: (o) => h('div', { class: 'with-sign' }, h('span', { class: 'sign-place' }, o.smallFront && smallFrontSign(o)),
+    { key: 'game', label: 'In game', text: true, cell: (o) => h('div', { class: 'with-sign' }, orderFilter.minMargin !== '' && h('span', { class: 'sign-place' }, lowMargin(o) && stopSign(o)),
+      h('span', { class: 'sign-place' }, o.smallFront && smallFrontSign(o)),
       marketButton(o.typeId, o.name, 'Open', { class: 'small', 'aria-label': `Open ${o.name} in the in-game market`, onclick: async (e) => {
         if (!await openMarket(e.currentTarget, o.typeId, o.name, notify, o.id) || o.state === 'hidden') return;
         Object.assign(o, { state: 'opened', smallFront: null, nextAt: Date.now() + clock.ahead + OPENED_WAIT_MS });
@@ -2799,7 +2812,13 @@ async function showOrders() {
 
   fill(main,
     h('div', { class: 'page-top' }, h('h1', {}, 'Market Orders'),
-      h('label', { class: 'station' }, 'Station', select('Station', stationOptions, orderFilter.station, (v) => { orderFilter.station = v; refilter(); })), refreshOrders),
+      h('label', { class: 'station' }, 'Station', select('Station', stationOptions, orderFilter.station, (v) => { orderFilter.station = v; refilter(); })),
+      h('label', { class: 'station', title: 'Items with a lower margin between the best buy and sell order get a stop sign' }, 'Minimum margin %',
+        h('input', { type: 'number', step: 'any', class: 'limit', placeholder: 'None', value: orderFilter.minMargin, oninput: (e) => {
+          orderFilter.minMargin = e.target.value;
+          localStorage.setItem(MIN_ORDER_MARGIN, e.target.value);
+          refilter();
+        } })), refreshOrders),
     h('p', { class: 'quiet' }, `The open orders of ${count.name}, and whether each one is the lowest sell or the highest buy order at its station.`),
     orderLimit(count),
     problems && readProblems(problems, 'market orders'),
@@ -2813,6 +2832,7 @@ async function showOrders() {
     total, grid.box,
     h('p', { class: 'quiet small' }, 'Only orders placed at the same station count, so a buy order from a nearby system that also reaches it doesn’t. Orders of your other characters and of corporations you can see here don’t count as competition. Of several for the same item, only the one with your best price is listed, and none once that is the lowest sell or highest buy. Pick the status Best price to see those too. The ISK totals count them all. Buy orders with a higher minimum amount than yours are left out.'),
     h('p', { class: 'quiet small' }, 'Each item is checked on its own, every 5 minutes at first. After its status has stayed the same for more than 2 checks, the wait doubles each time, up to 1 hour. It goes back to 5 minutes when the status changes, or when you place an order for the item or change your price. Opening this page, or pressing Refresh all orders, checks everything older than 5 minutes right away. EVE has nothing newer before that. After you press Open, an item says Pending Refresh until it is checked again about 5 minutes later. EVE updates the list of your own orders every 20 minutes, so a new order can take that long to show.'),
+    h('p', { class: 'quiet small' }, 'A red stop sign means that the item’s margin is below the minimum you fill in at the top. That is what is left when you buy at the highest buy order and sell at the lowest sell order at the station, with your own orders among them, after broker fees and sales tax. An item without a buy or a sell order there has no margin, so it gets no sign. ', feesFrom('each trade hub')),
     h('p', { class: 'quiet small' }, 'A yellow sign means that the order in front of yours is small, so it may sell out soon: it has no more units left than any other of the five best-priced orders at the station. Your own orders count among those five. Orders with this sign come after the others that are undercut or outbid, and the number in the menu leaves them out.'));
 
   tickPage = () => {

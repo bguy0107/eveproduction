@@ -601,6 +601,10 @@ Each order is compared with everyone else's orders for the same item at the same
 - **A yellow sign** left of the Open button means that the order in front of yours is small, so it may sell out soon: it has no more units
   left than any other of the five best-priced orders at the station. Your own orders count among those five.
   These orders come after the others that are undercut or outbid, and the number in the menu leaves them out.
+- **A red stop sign** means that the item's margin is below the **Minimum margin %** at the top of the page. The margin is what is left when you
+  buy at the highest buy order and sell at the lowest sell order at that station, after [your broker fees and sales tax](#trading-fees), as a share of
+  what buying costs. Your own orders count among those, and buy orders with a minimum amount don't. Outside the five trade hubs, standings
+  don't count in the broker fee. The browser remembers the minimum. Without one, no stop signs show.
 - **Buy orders placed elsewhere** don't count, even when their range reaches the station.
 - **Buy orders with a minimum amount** higher than yours don't count, because they don't take smaller sales.
 - **Player structures** only show their market to characters who can use it, which is what `esi-markets.structure_markets.v1` is for. If EVE

@@ -16,5 +16,7 @@ export const STATIONS = [
 ];
 
 export const JITA = STATIONS[0];
+/** Any other place. The app doesn't know who owns it, so standings don't count there. */
+export const ELSEWHERE = { owner: {}, faction: {} };
 /** The others. Their prices and sales are kept apart from Jita's, which every other page counts with. */
 export const HUBS = STATIONS.slice(1);

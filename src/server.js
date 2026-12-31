@@ -19,7 +19,7 @@ import { NotAllowedError } from './accounts.js';
 import { LoginExpiredError, loginScopes } from './sso.js';
 import { characterFees } from './fees.js';
 import { createHubTrades, hubPrices, hubPricesAt, materialPricesAt } from './hubs.js';
-import { JITA, STATIONS } from './stations.js';
+import { ELSEWHERE, JITA, STATIONS } from './stations.js';
 import { sellSupply } from './supply.js';
 import { marginRows, tradeMargin } from './margins.js';
 import { ownedUnits, searchItems, SHORTEST_SEARCH } from './search.js';
@@ -513,8 +513,13 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
       await atMost(OPENING_PATIENCE_MS, orders.opened(req.user.id).catch((err) => console.error(`Comparing market orders failed: ${err.message}`)));
     }
     const trader = tradingCharacter(req), visible = visibleOwners(req.user.id);
+    const fees = new Map();
+    const feesAt = (id) => {
+      if (!fees.has(id)) fees.set(id, pricingOf(req, null, STATIONS.find((s) => s.id === id) ?? ELSEWHERE));
+      return fees.get(id);
+    };
     res.json({
-      rows: orderRows(db, staticData(), visible, Date.now(), trader.id),
+      rows: orderRows(db, staticData(), visible, Date.now(), trader.id, feesAt),
       counts: orderCounts(db, [trader], visible, Date.now()),
       // EVE lists what a character placed for a corporation among its own orders too.
       problems: config.demo ? null : readProblems(db, ORDERS, accounts, req.user.id, 'personal', trader.id),
