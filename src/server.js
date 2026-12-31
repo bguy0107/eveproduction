@@ -34,6 +34,7 @@ import { comparedOrders, itemsOrdered, orderCounts, orderOpened, orderRows, ORDE
 import { WALLETS } from './wallets.js';
 import { colonyRows, extractorWaits, PLANETS } from './planets.js';
 import { topSold } from './trading.js';
+import { BUILD_DAYS, realBuilds } from './build-ledger.js';
 import { dashboard, GRAPH_DAYS, HOUR } from './totals.js';
 import { readProblems, readsVersion } from './reads.js';
 import { atMost } from './patience.js';
@@ -514,6 +515,27 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     });
   });
 
+  /** What everyone whose things this person can see built, with what it really cost and earned. */
+  function buildsOf(req) {
+    const data = staticData(), owners = visibleOwners(req.user.id);
+    const settings = pricingOf(req, data.systems), owned = bestBlueprints(readOwned(db, owners).blueprints);
+    const calculatorWith = (changes) => createCalculator(data, market(), { ...settings, ...changes }, owned);
+    return realBuilds(db, data, owners, Date.now(), { market: market(), settings, owned,
+      calculator: calculatorWith({}), stationCalculator: calculatorWith({ structure: 'station', rig: 'none' }) });
+  }
+
+  api.get('/build-ledger', async (req, res) => {
+    const { types } = staticData(), owners = ownersFor(req);
+    const { rows, ...more } = buildsOf(req);
+    const { salesTax, brokerFee, productPrice } = pricingOf(req, null);
+    const name = (id) => types.get(id)?.name ?? `Type ${id}`;
+    const problems = (kind) => config.demo ? null : readProblems(db, kind, accounts, req.user.id);
+    await sendPacked(req, res, { ...more, days: BUILD_DAYS, salesTax, brokerFee: productPrice === 'sell' ? brokerFee : 0,
+      rows: rows.filter((r) => owners.includes(r.owner)).map((r) => ({ ...r, name: name(r.typeId), hasPage: isListed(types.get(r.typeId)),
+        uses: r.uses.map((u) => ({ ...u, name: name(u.typeId) })) })),
+      problems: { jobs: problems(JOBS), wallets: problems(WALLETS) } });
+  });
+
   api.get('/dashboard', (req, res) => {
     const whose = ['corporation', 'personal'].includes(req.query.whose) ? req.query.whose : 'all';
     const owners = visibleOwners(req.user.id).filter((o) => whose === 'all' || o.startsWith('corp:') === (whose === 'corporation'));
@@ -522,9 +544,9 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     const data = staticData();
     const settings = pricingOf(req, data.systems);
     const { salesTax, brokerFee } = settings;
-    // Build costs count every blueprint this person can use, like on the pages that show everything.
-    const calculator = createCalculator(data, market(), settings, bestBlueprints(readOwned(db, visibleOwners(req.user.id)).blueprints));
-    const sold = topSold(db, data, owners, Date.now(), calculator, { salesTax, brokerFee });
+    // Materials count whoever bought them, also when the page only shows what the corporation built.
+    const buildCosts = new Map(buildsOf(req).rows.map((b) => [b.id, b.each]));
+    const sold = topSold(db, data, owners, Date.now(), buildCosts, { salesTax, brokerFee });
     for (const list of ['bought', 'built']) {
       sold[list] = sold[list].map((r) => {
         const type = data.types.get(r.typeId);

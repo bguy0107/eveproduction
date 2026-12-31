@@ -323,7 +323,7 @@ export function seedDemoAccount(db) {
     saveTransactions(db, owner, 1, mostTraded.flatMap(({ id, sell, buy }, i) => {
       const quantity = Math.max(1, Math.round(spent / (1 + (i * 7 + n) % 5) / buy));
       const line = { type_id: id, client_id: TRADER, location_id: JITA_4_4, journal_ref_id: -1 };
-      return [{ ...line, transaction_id: i * 2 + 1, date: at(-20 + i / 2), quantity, unit_price: buy, is_buy: true },
+      return [{ ...line, transaction_id: i * 2 + 1, date: at(-28 + i / 5), quantity, unit_price: buy, is_buy: true },
         { ...line, transaction_id: i * 2 + 2, date: at(-9 + i / 2), quantity: Math.ceil(quantity * 0.8), unit_price: sell * 0.99, is_buy: false }];
     }));
   });
@@ -333,10 +333,10 @@ export function seedDemoAccount(db) {
     .filter(Boolean).map((recipe) => ({ recipe, ...calculator.evaluate(recipe) })).filter((r) => r.profit > 0 && r.sell);
   [[`char:${PILOT}`, 30e6], [`corp:${CORPORATION}`, 700e6]].forEach(([owner, spent], n) => {
     db.prepare('DELETE FROM finished_jobs WHERE owner = ?').run(owner);
-    pays.forEach(({ recipe, sell, buildCost }, i) => {
+    pays.forEach(({ recipe, sell, buildCost, jobFee, runs: usual }, i) => {
       const runs = Math.ceil(spent / (1 + (i * 3 + n) % 4) / buildCost / recipe.productQuantity);
       const done = at(-21 + i / 2);
-      saveFinishedJobs(db, owner, [{ job_id: 1000 * (n + 1) + i, activity_id: 1, blueprint_type_id: recipe.blueprintId, product_type_id: recipe.productId, runs, status: 'delivered',
+      saveFinishedJobs(db, owner, [{ job_id: 1000 * (n + 1) + i, activity_id: 1, blueprint_type_id: recipe.blueprintId, product_type_id: recipe.productId, runs, status: 'delivered', cost: jobFee / usual * runs,
         installer_id: PILOT, facility_id: FACTORY, start_date: at(-24), end_date: done, completed_date: done }]);
       saveTransactions(db, owner, 1, [{ transaction_id: 1000 + i, type_id: recipe.productId, client_id: TRADER, location_id: JITA_4_4, journal_ref_id: -1,
         date: at(-6 + i / 4), quantity: runs * recipe.productQuantity, unit_price: sell, is_buy: false }]);

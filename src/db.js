@@ -135,7 +135,11 @@ CREATE TABLE IF NOT EXISTS jobs (
 CREATE TABLE IF NOT EXISTS finished_jobs (
   owner TEXT NOT NULL, job_id INTEGER NOT NULL, activity_id INTEGER NOT NULL, blueprint_id INTEGER, blueprint_type_id INTEGER NOT NULL,
   product_type_id INTEGER, runs INTEGER NOT NULL, successful_runs INTEGER, cost REAL, installer_id INTEGER, location_id INTEGER,
-  started_at INTEGER NOT NULL, finished_at INTEGER NOT NULL, PRIMARY KEY (owner, job_id));
+  started_at INTEGER NOT NULL, finished_at INTEGER NOT NULL,
+  -- The ME of the blueprint when the job was saved, empty when it wasn't known then, and for copying, how many runs each copy got
+  me INTEGER, licensed_runs INTEGER, PRIMARY KEY (owner, job_id));
+-- Every blueprint that was ever read. A copy is gone once its last run is used, but what was built with it still needs its ME.
+CREATE TABLE IF NOT EXISTS known_blueprints (item_id INTEGER PRIMARY KEY, me INTEGER NOT NULL, original INTEGER NOT NULL);
 -- When each owner's jobs were last read, and last differed from the time before
 CREATE TABLE IF NOT EXISTS job_reads (owner TEXT PRIMARY KEY, read_at INTEGER, changed_at INTEGER, error TEXT);
 
@@ -244,7 +248,7 @@ export function openDb(file) {
     ['characters', 'accounting', 'INTEGER'], ['characters', 'broker_relations', 'INTEGER'],
     ['build_queue', 'location', 'TEXT'], ['build_queue', 'shipping', 'REAL NOT NULL DEFAULT 0'], ['build_queue', 'react_location', 'TEXT'], ['build_queue', 'use_stock', 'INTEGER NOT NULL DEFAULT 1'],
     ['characters', 'skill_levels', 'TEXT'], ['characters', 'state_standing', 'REAL'], ['characters', 'navy_standing', 'REAL'], ['characters', 'hub_standings', 'TEXT'],
-    ['hub_sales', 'average', 'REAL']];
+    ['hub_sales', 'average', 'REAL'], ['finished_jobs', 'me', 'INTEGER'], ['finished_jobs', 'licensed_runs', 'INTEGER']];
   for (const [table, column, type] of added) {
     const columns = db.prepare('SELECT name FROM pragma_table_info(?)').all(table).map((c) => c.name);
     if (columns.includes(column)) continue;
@@ -254,6 +258,8 @@ export function openDb(file) {
     if (column === 'average') db.exec('DELETE FROM hub_files');
     if (column === 'hangar') db.exec('UPDATE corporations SET sync_after = 0');
   }
+  // Copies may be used up before the first reading after an update.
+  db.exec('INSERT OR IGNORE INTO known_blueprints SELECT item_id, me, runs = -1 FROM blueprints');
   db.exec('CREATE INDEX IF NOT EXISTS assets_hangar ON assets (hangar, owner)');
   return db;
 }

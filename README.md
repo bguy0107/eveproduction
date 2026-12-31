@@ -7,7 +7,7 @@ each item costs to build, and compares that with current Jita 4-4 prices.
   and a daily graph over 3 days, a week, a month, 3 months, 6 months or a year. Below them are the 10 items that earned the most from trading, and the 10 that did from building. Switch between corporation totals, personal totals, or both together.
 - **Assets**: every item you own and where it is (point at one kept in several places to see them all), how its value moved over a period you pick, and whether it's cheaper
   to build or buy right now. Blueprints are under What To Build.
-- **Production**: a part of the menu that folds, with Jobs, What To Build and Build Queue. While it is folded, their counts show next to its name.
+- **Production**: a part of the menu that folds, with Jobs, What To Build, Build Queue and Build Ledger. While it is folded, their counts show next to its name.
 - **Jobs**: the industry jobs of your characters and corporation that are running, paused or ready to deliver. The menu shows
   how many are ready, and tiles at the top count the running ones by activity.
 - **What To Build**: profit on every item in the game that can be built, how many runs your materials already cover for the
@@ -15,6 +15,8 @@ each item costs to build, and compares that with current Jita 4-4 prices.
   to 3 years. Only time frames this server has the data for are listed, so longer ones turn up as its history grows.
 - **Build Queue**: the jobs you plan to run. Add a blueprint from an item's page, or from **Blueprints** on the Assets page, and get every step it
   takes, whether to make or buy each component and reaction, and a shopping list to paste into the game's Multibuy.
+- **Build Ledger**: what each finished build cost with the prices you paid and the fee EVE charged, and what it earned once sold. It is an estimate, because EVE doesn't
+  say which materials went into which job.
 - **Market**: a part of the menu that folds, with Margin Finder, Market Orders and Market Research. While it is folded, the count of Market Orders shows next to its name.
 - **Margin Finder**: every item with a buy and a sell order at the trade hub you pick (Jita 4-4, Amarr, Dodixie, Rens or Hek) that sells at least once a day, highest margin first, after
   broker fees and sales tax. It starts with margins from 30% to 100%, items that sold 10 or more a day over the last 7 days,
@@ -498,8 +500,8 @@ The app notes every character's and corporation's totals once an hour, and compa
   item that wasn't sold yet, up to a year back, and the unit decides which list the sale counts for. Units on record as neither bought nor built are left out.
   Materials you buy to build with aren't told apart from ones you trade.
   - Bought units cost what you paid. The broker fee counts for both the purchase and the sale.
-  - Built units come from delivered industry jobs, as far back as EVE still lists them on the first reading. They count at what building one costs today, from
-    current Jita prices and each person's Settings, because EVE doesn't tell what the materials cost. Items without a known build cost are left out.
+  - Built units come from delivered industry jobs, as far back as EVE still lists them on the first reading. They count at the
+    [real cost](#build-ledger) of the job that made them. Items without a known build cost are left out.
   - Broker fees and sales tax are [those of the character you trade with](#trading-fees) today, not what EVE charged.
   - Corporation counts what the corporation bought, built and sold itself. When characters build and the corporation sells, pick Both together.
 - **Transactions:** the app also saves every line of each wallet's journal and every market sale and purchase, once an hour. EVE only keeps
@@ -513,6 +515,23 @@ The same people can see the corporation's totals who can see its assets.
 Jobs are read every 20 minutes, and at once when you press "Check for updates" under Characters. A job counts as ready to
 deliver as soon as its time is up, without waiting for that. It leaves the list once it is delivered in game and the app has read the jobs again. Corporation jobs are those started
 for the corporation, by anyone in it. The same people can see them who can see its assets.
+
+## Build Ledger
+
+EVE doesn't say which materials went into which job, or which unit was sold, so every figure on this page is an **estimate**. The app replays the past year and takes the oldest first:
+each job uses up the oldest materials you had, and each sale sells the oldest unit.
+
+- **Materials** cost what you paid for them on the market. Parts and reactions you made yourself cost what their own job did. Jobs that still run have used their materials too.
+- **On record** says how much of a build's cost comes from purchases, fees and earlier jobs the app knows. The rest is material from before the app was installed, or that was mined, looted or bought by
+  contract. It counts at the Jita price of the day the job started, or today's when the app doesn't have that one. EVE keeps about a month of purchases, so on a new server the first builds are the roughest.
+- **Job fee** is what EVE charged. Press the arrow next to a build for its fee and everything that went in.
+- **How much material** a job took isn't in EVE's data either. It follows from the ME of the blueprint, and the structure and rig from Settings. Jobs in stations count without those two. For a
+  copy that was used up before the app saw it, the ME is a guess, and the build says so.
+- **Blueprint copies** cost what copying or inventing them did, with failed attempts paid by the next copies that worked. EVE doesn't say which decryptor was used, so neither its price nor its extra runs count. Copies that aren't on record
+  count at [what getting one costs now](#how-costs-are-worked-out).
+- **Real profit** covers the units that are sold, after [sales tax and broker fee](#trading-fees) at today's rates. Purchases only include a broker fee when Settings says you buy materials with your own buy orders.
+- **Whose builds** only picks which builds show. Purchases and sales of all characters and corporations you can see always count together, so it doesn't matter who bought the materials.
+- **Not counted:** sales by contract, and hauling.
 
 ## Contracts
 
@@ -738,6 +757,7 @@ With [Node.js](https://nodejs.org) 22.13 or newer you can also run it without Do
 | `src/sync.js`, `src/jobs.js`, `src/contracts.js` | Reads assets and blueprints, industry jobs, and contracts |
 | `src/planets.js` | Reads planetary colonies, and when each extractor stops |
 | `src/orders.js` | Reads market orders and compares them with the others at the same station |
+| `src/build-ledger.js` | What finished builds really cost and earned, oldest materials first |
 | `src/shipping.js` | What is waiting in the hangar for the market |
 | `src/courier.js` | Values cargo with Janice and gets PushX's price for moving it |
 | `src/reads.js` | What jobs, contracts, market orders, wallets and colonies share: who to read them for, and what stands in the way |
