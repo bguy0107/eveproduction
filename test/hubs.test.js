@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { dropOldHubSales } from '../src/cleanup.js';
 import { openDb } from '../src/db.js';
 import { parseSales } from '../src/archive.js';
 import { toDate, toDay } from '../src/history.js';
@@ -60,12 +61,29 @@ test('a database without average prices at the hubs reads those sales again', (t
   db.close();
 });
 
+test('sales that were kept by day are moved to be kept by item', (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'hubs-')), file = path.join(dir, 'app.sqlite');
+  t.after(() => rmSync(dir, { recursive: true }));
+  let db = openDb(file);
+  db.exec(`DROP TABLE hub_sales; CREATE TABLE hub_sales (region_id INTEGER, day INTEGER, type_id INTEGER, volume INTEGER NOT NULL, average REAL,
+    PRIMARY KEY (region_id, day, type_id)) WITHOUT ROWID; INSERT INTO hub_sales VALUES (10000043, 7, 34, 5, 1.5), (10000043, 8, 34, 6, 2.5);
+    INSERT INTO hub_files VALUES (10000043, 7, 1)`);
+  db.close();
+  for (let n = 0; n < 2; n++) {
+    db = openDb(file);
+    assert.deepEqual(db.prepare('SELECT * FROM hub_sales').all().map((r) => ({ ...r })), [{ region_id: 10000043, type_id: 34, day: 7, volume: 5, average: 1.5 },
+      { region_id: 10000043, type_id: 34, day: 8, volume: 6, average: 2.5 }]);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM hub_files').get().n, 1);
+    db.close();
+  }
+});
+
 test('a usual price is known for items traded on enough days, and tells which asking prices are far above it', async () => {
   const db = openDb(':memory:');
   const rows = (typeId, days, average) => Array.from({ length: days }, (_, i) => ({ regionId: AMARR.regionId, typeId, day: SETTLED - i, volume: 1, average }));
   await saveHubSales(db, [{ day: SETTLED, total: 1, rows: [...rows(1, 5, 100), ...rows(2, 4, 100), ...rows(3, 5, 100)] }], 0);
   const prices = new Map([[1, { sell: 1001 }], [2, { sell: 1001 }], [3, { sell: 1000 }]]);
-  assert.deepEqual([...createHubTrades(db).overpriced(AMARR.regionId, prices)], [[1, 100]]);
+  assert.deepEqual([...await createHubTrades(db).overpriced(AMARR.regionId, prices)], [[1, 100]]);
 });
 
 test('hub sales fill in, resume after a failure, and old days go', async () => {
@@ -87,13 +105,14 @@ test('hub sales fill in, resume after a failure, and old days go', async () => {
   assert.deepEqual(asked, [0, 1, 1, 2, 3].map((n) => toDate(SETTLED - n)));
   assert.deepEqual(trades.span(AMARR.regionId, 4).periods, [1, 3]);
   // A day without sales counts as zero
-  assert.deepEqual([...trades.traded(AMARR.regionId, 3)].map(([id, t]) => [id, t.dailyVolume]), [[34, 10], [35, 3]]);
+  assert.deepEqual([...await trades.traded(AMARR.regionId, 3)].map(([id, t]) => [id, t.dailyVolume]), [[34, 10], [35, 3]]);
   // Short periods are compared with the same number of days before
-  assert.deepEqual([...trades.traded(AMARR.regionId, 1)], [[34, { dailyVolume: 10, average: 6, changePct: (6 / 5 - 1) * 100 }], [35, { dailyVolume: 9, average: 1, changePct: null }]]);
+  assert.deepEqual([...await trades.traded(AMARR.regionId, 1)], [[34, { dailyVolume: 10, average: 6, changePct: (6 / 5 - 1) * 100 }], [35, { dailyVolume: 9, average: 1, changePct: null }]]);
   assert.equal(await run(), 0);
   totals[toDate(SETTLED)] = 4; // the file grew
   assert.equal(missingHubDays(db, totals, 4, NOW).length, 1);
   await run(NOW + 86_400_000);
-  assert.equal(db.prepare('SELECT MIN(day) AS day FROM hub_sales').get().day, SETTLED - 2);
-  assert.deepEqual([...createHubTrades(openDb(':memory:')).traded(AMARR.regionId, 7)], []);
+  await dropOldHubSales(db, 4, NOW, 0);
+  for (const table of ['hub_sales', 'hub_files']) assert.equal(db.prepare(`SELECT MIN(day) AS day FROM ${table}`).get().day, SETTLED - 1, table);
+  assert.deepEqual([...await createHubTrades(openDb(':memory:')).traded(AMARR.regionId, 7)], []);
 });

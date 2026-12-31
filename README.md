@@ -64,7 +64,7 @@ It runs in Docker. You need Docker with the Compose plugin, version 2.24 or newe
 | Assets, jobs, contracts, market orders, wallets and colonies | EVE, for each signed-in character and corporation | Every few minutes to an hour | At sign-in |
 | Prices at Jita and the other trade hubs | EVE | Every 30 minutes (`MARKET_REFRESH_MINUTES`) | Minutes |
 | Sales and average prices in The Forge | EVE for the last year, [EVE Ref](https://everef.net) for up to 3 years | Once a day | [About 2 hours, 600 MB](#the-first-load-takes-a-while) |
-| Sales at the other trade hubs, by region | EVE Ref | Once a day | 90 days, a few minutes |
+| Sales in the regions of the other trade hubs | EVE Ref for up to 3 years | Once a day | About 40 minutes, 600 MB |
 | [Best Jita IV-4 prices of past days](#jita-iv-4-prices-and-sales) | EVE Ref | Once a day | 93 days, 10 minutes or more, 500 MB |
 | [Units sold in Jita IV-4 (estimate)](#jita-iv-4-prices-and-sales) | Worked out from the Jita orders, read from EVE. EVE Ref for hours the app missed | Every 30 minutes | [A year, 1 to 2 days, 125 GB](#how-missed-hours-are-filled-in) |
 | Blueprint copies for sale in contracts | EVE Ref | Every hour, about 6 MB | A minute or so |
@@ -101,7 +101,7 @@ It needs Linux with Docker and the Compose plugin, version 2.24 or newer. The si
 **Estimates, not measured:**
 
 - **Data:** the downloads above add up to about 40 GB a month. The first loads add about 125 GB, once.
-- **Disk:** the database starts at around 600 to 800 MB with three years of history, and levels off at [about 3 GB](#how-long-data-is-kept). The rest is for Docker's images,
+- **Disk:** the database starts at around 1.3 to 1.5 GB with three years of history, and levels off at [about 4 GB](#how-long-data-is-kept). The rest is for Docker's images,
   copies made while updating, and [backups](#update-and-back-up), which are each as large as the database.
 - **Time:** the year of Jita sales takes 26 to 30 hours at the speed above. A slower or shared processor needs longer, and with a single core
   the pages can be slow until it is done.
@@ -124,10 +124,10 @@ Once a day, the app deletes downloaded market data older than its limit:
 | Sales and prices in The Forge | 5 years. `HISTORY_DAYS` above 1825 keeps more | About 1.2 GB |
 | Jita IV-4 prices | 5 years, or `JITA_HISTORY_DAYS` | About 1.2 GB |
 | Jita IV-4 sales (estimate) | 5 years, or `JITA_HISTORY_DAYS` | About 0.3 GB |
-| Sales at the other trade hubs | 90 days | Small |
+| Sales and prices in the regions of the other trade hubs | 5 years. `HISTORY_DAYS` above 1825 keeps more | About 1.2 GB |
 | **Your own data**: wallets, market orders, jobs, contracts, builds and net worth | Not affected by this limit | Depends on how much you do |
 
-So the database grows to about 1.5 GB after a year and 2 GB after two, and levels off at **about 3 GB**. These are calculated by filling a database with
+So the database grows to about 2.5 GB after a year and 3 GB after two, and levels off at **about 4 GB**. These are calculated by filling a database with
 one real day of data over and over, so yours can differ. SQLite uses deleted space again, so the file stops growing but doesn't get
 smaller.
 
@@ -344,7 +344,7 @@ invent it from, the row shows its NPC price and how many units pay for it. The p
 **Sell at** and **Materials from** pick two of the trade hubs. They start on the default stations from Settings, which are Jita 4-4 for both until you change them. Materials follow the station you sell at until you pick another
 one for them. The price, broker fee, sales and price change of the finished item are those where you sell, and materials, datacores included, count at the
 prices where you buy them. A material nobody trades there counts at Jita prices, and so does what is missing when there is too little for sale. The build cost says how many materials that goes for. Moving
-things between stations isn't included. Outside The Forge, sales and price changes go back 90 days. An item's page
+things between stations isn't included. Outside The Forge, longer time frames turn up as the older sales of those regions load. An item's page
 and the Build Queue have the same two lists. The browser remembers what you pick for all three, so an item you open or queue from this list costs and sells for the same there.
 **Use my defaults** goes back to the stations from Settings, and so does changing those.
 
@@ -404,7 +404,8 @@ The margin is what is left when you buy with a buy order at the highest buy pric
 - **Open** opens the item's market window in the game. Until you close it, the middle of the page shows how many are sold per day, the lowest sell price at the station, and the average number of units
   left in the ten highest buy orders at the station, without the three largest, read from EVE at that moment. With fewer than six orders, it leaves out only the largest, and with one or two, none. Orders that only take a larger minimum amount are left out.
 - **Blueprints** aren't listed, because the app keeps no sales history for them.
-- **Sales outside The Forge** go back 90 days and are 2 to 3 days older, because they only come from EVE Ref. The first load is 90 small files and took about 3 minutes in a test.
+- **Sales outside The Forge** are 2 to 3 days older, because they only come from EVE Ref. They go back as far as `HISTORY_DAYS`, three years unless you change it. The first load takes about 40 minutes, newest
+  days first. That is an estimate: 90 days took about 3 minutes in a test.
 - With `HISTORY_DAYS=0`, only items people here own or could build have a sales history in Jita, so only those are listed, and the other stations list nothing.
 
 ## Market Signals

@@ -23,7 +23,7 @@ import { namePlaces } from './blueprint-copies.js';
 import { createArchiveReader, createHistory, importArchives, tradedTypes, typesToFollow } from './history.js';
 import { createGapFiller } from './jita-gaps.js';
 import { importJitaDays, JITA_DAYS } from './jita-history.js';
-import { dropOldHistory, dropOldJitaDays } from './cleanup.js';
+import { dropOldHistory, dropOldHubSales, dropOldJitaDays } from './cleanup.js';
 import { importHubSales, updateHubPrices } from './hubs.js';
 import { createSalesTracker, loadReading, saveSales } from './jita-sales.js';
 import { seedDemoAccount, seedSampleMarket, seedSampleOrders } from './demo.js';
@@ -231,6 +231,7 @@ if (!demo) {
   repeat('Old market data cleanup', 24 * 3600_000, async () => {
     await dropOldJitaDays(db, config.jitaKeepDays);
     await dropOldHistory(db, config.historyKeepDays);
+    await dropOldHubSales(db, config.historyKeepDays);
   });
 }
 // Looks for new or outdated items often. Each one is only downloaded once a day.

@@ -1,5 +1,5 @@
 import { getMeta, setMeta, transaction } from './db.js';
-import { ARCHIVE_SETTLE_DAYS, createArchiveReader, lastPublishedDay, median, PERIODS, STRAY_ASK_FACTOR, toDate, toDay, USUAL_DAYS, USUAL_MIN_TRADES, writeSlowly } from './history.js';
+import { ARCHIVE_SETTLE_DAYS, createArchiveReader, inPortions, lastPublishedDay, median, PERIODS, STRAY_ASK_FACTOR, toDate, toDay, USUAL_DAYS, USUAL_MIN_TRADES, writeSlowly } from './history.js';
 import { createOrderBook } from './market.js';
 import { HUBS } from './stations.js';
 import { saveSellOrders } from './supply.js';
@@ -87,14 +87,14 @@ export function missingHubDays(db, totals, wanted, now) {
 export async function saveHubSales(db, files, gapMs) {
   const add = db.prepare('INSERT OR REPLACE INTO hub_sales VALUES (?, ?, ?, ?, ?)');
   await writeSlowly(db, files.flatMap((f) => f.rows), (r) => add.run(r.regionId, r.day, r.typeId, r.volume, r.average), gapMs,
-    (a, b) => a.regionId - b.regionId || a.day - b.day || a.typeId - b.typeId);
+    (a, b) => a.regionId - b.regionId || a.typeId - b.typeId || a.day - b.day);
   transaction(db, () => {
     const done = db.prepare('INSERT OR REPLACE INTO hub_files VALUES (?, ?, ?)');
     for (const { day, total } of files) for (const id of REGION_IDS) done.run(id, day, total);
   });
 }
 
-/** Fills in the days of sales we don't have yet, and drops those too old to be shown. Safe to stop and run again. */
+/** Fills in the days of sales we don't have yet. Safe to stop and run again. */
 export async function importHubSales(db, { typeIds, wanted, contact, dbFile, now = Date.now, gapMs = 250,
   reader = createArchiveReader({ contact, dbFile }), onDay = () => {} }) {
   let unsaved = 0;
@@ -113,10 +113,6 @@ export async function importHubSales(db, { typeIds, wanted, contact, dbFile, now
     } finally {
       if (unsaved) await reader.saveHubs();
     }
-    const oldest = lastPublishedDay(now()) - ARCHIVE_SETTLE_DAYS - wanted;
-    for (const id of REGION_IDS) {
-      for (const table of ['hub_sales', 'hub_files']) db.prepare(`DELETE FROM ${table} WHERE region_id = ? AND day <= ?`).run(id, oldest);
-    }
     return files.length;
   } finally {
     await reader.close();
@@ -127,21 +123,27 @@ export async function importHubSales(db, { typeIds, wanted, contact, dbFile, now
 export function regionDailySales(db, regionId, typeIds, period) {
   const { newest } = db.prepare('SELECT MAX(day) AS newest FROM hub_files WHERE region_id = ?').get(regionId);
   const { days } = db.prepare('SELECT COUNT(*) AS days FROM hub_files WHERE region_id = ? AND day > ?').get(regionId, newest - period);
-  // Named one by one, because the table is kept by region, day and item.
-  const inPeriod = JSON.stringify(Array.from({ length: period }, (_, i) => newest - i));
-  const sold = days ? new Map(db.prepare(`SELECT type_id, SUM(volume) AS volume FROM hub_sales WHERE region_id = ? AND day IN (SELECT value FROM json_each(?))
-    AND type_id IN (SELECT value FROM json_each(?)) GROUP BY type_id`).all(regionId, inPeriod, JSON.stringify(typeIds)).map((r) => [r.type_id, r.volume / days])) : null;
+  const sold = days ? new Map(db.prepare(`SELECT type_id, SUM(volume) AS volume FROM hub_sales WHERE region_id = ? AND type_id IN (SELECT value FROM json_each(?))
+    AND day > ? GROUP BY type_id`).all(regionId, JSON.stringify(typeIds), newest - period).map((r) => [r.type_id, r.volume / days])) : null;
   return new Map(typeIds.map((id) => [id, sold && (sold.get(id) ?? 0)]));
 }
 
 /** Reads how much each item sells in a hub's region. The archives change about once a day, so each answer is kept until they do. */
 export function createHubTrades(db) {
-  const kept = new Map(); // what was worked out -> { version, value }
+  const kept = new Map(); // what was worked out -> { version, value }, the value a promise
+  /** The items that ever sold in a region. Goes from one item to the next, because reading all their days takes long. */
+  const typesIn = (regionId) => db.prepare(`WITH RECURSIVE t (id) AS (SELECT MIN(type_id) FROM hub_sales WHERE region_id = ?1
+    UNION ALL SELECT (SELECT MIN(type_id) FROM hub_sales WHERE region_id = ?1 AND type_id > t.id) FROM t WHERE t.id IS NOT NULL)
+    SELECT id FROM t WHERE id IS NOT NULL`).all(regionId).map((r) => r.id);
   const files = (regionId) => db.prepare(`SELECT MIN(day) AS oldest, MAX(day) AS newest, COUNT(*) AS days, TOTAL(total) AS size
     FROM hub_files WHERE region_id = ?`).get(regionId);
   function once(key, { newest, days, size }, work) {
     const version = `${newest}/${days}/${size}`;
-    if (kept.get(key)?.version !== version) kept.set(key, { version, value: work() });
+    if (kept.get(key)?.version !== version) {
+      const value = work();
+      kept.set(key, { version, value });
+      value.catch(() => { if (kept.get(key)?.value === value) kept.delete(key); });
+    }
     return kept.get(key).value;
   }
 
@@ -168,14 +170,14 @@ export function createHubTrades(db) {
       const short = period <= 7;
       const recent = short ? start : known.newest - 6;
       const base = short ? [start - period, start - 1] : [start, known.newest];
-      const rows = db.prepare(`SELECT type_id, SUM(volume) FILTER (WHERE day >= ?1) AS volume,
+      const read = db.prepare(`SELECT type_id, SUM(volume) FILTER (WHERE day >= ?1) AS volume,
           SUM(average * volume) FILTER (WHERE day >= ?1) / SUM(volume) FILTER (WHERE day >= ?1) AS average,
           SUM(average * volume) FILTER (WHERE day >= ?2) / SUM(volume) FILTER (WHERE day >= ?2) AS recent,
           SUM(average * volume) FILTER (WHERE day BETWEEN ?3 AND ?4) / SUM(volume) FILTER (WHERE day BETWEEN ?3 AND ?4) AS base
-        FROM hub_sales WHERE region_id = ?5 AND day BETWEEN ?6 AND ?7 AND volume > 0 GROUP BY type_id`)
-        .all(start, recent, ...base, regionId, Math.min(start, base[0]), known.newest);
-      return new Map(rows.filter((r) => r.volume).map((r) => [r.type_id, { dailyVolume: r.volume / days, average: r.average,
-        changePct: r.recent && r.base ? (r.recent / r.base - 1) * 100 : null }]));
+        FROM hub_sales WHERE region_id = ?5 AND type_id IN (SELECT value FROM json_each(?8)) AND day BETWEEN ?6 AND ?7 AND volume > 0 GROUP BY type_id`);
+      return inPortions(typesIn(regionId), (ids) => read.all(start, recent, ...base, regionId, Math.min(start, base[0]), known.newest, JSON.stringify(ids))
+        .filter((r) => r.volume).map((r) => [r.type_id, { dailyVolume: r.volume / days, average: r.average,
+          changePct: r.recent && r.base ? (r.recent / r.base - 1) * 100 : null }]));
     });
   }
 
@@ -183,14 +185,16 @@ export function createHubTrades(db) {
   function usual(regionId) {
     const known = files(regionId);
     return once(`${regionId}/usual`, known, () => {
-      const rows = db.prepare('SELECT type_id, average FROM hub_sales WHERE region_id = ? AND day > ? AND volume > 0 AND average IS NOT NULL').all(regionId, known.newest - USUAL_DAYS);
-      return new Map([...Map.groupBy(rows, (r) => r.type_id)].filter(([, days]) => days.length >= USUAL_MIN_TRADES)
-        .map(([id, days]) => [id, median(days.map((d) => d.average))]));
+      const read = db.prepare('SELECT average FROM hub_sales WHERE region_id = ? AND type_id = ? AND day > ? AND volume > 0 AND average IS NOT NULL');
+      return inPortions(typesIn(regionId), (ids) => ids.flatMap((id) => {
+        const days = read.all(regionId, id, known.newest - USUAL_DAYS);
+        return days.length >= USUAL_MIN_TRADES ? [[id, median(days.map((d) => d.average))]] : [];
+      }));
     });
   }
 
   /** The usual price of items whose lowest sell price at a hub is far above anything people pay. The rest are left out. */
-  const overpriced = (regionId, prices) => new Map([...usual(regionId)].filter(([id, price]) => prices.get(id)?.sell > price * STRAY_ASK_FACTOR));
+  const overpriced = async (regionId, prices) => new Map([...await usual(regionId)].filter(([id, price]) => prices.get(id)?.sell > price * STRAY_ASK_FACTOR));
 
   /**
    * How far the average sale price of a few items in a region moved over each period, in percent: type -> [{ period, changePct }]. Each end

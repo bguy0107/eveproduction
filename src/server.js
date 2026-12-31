@@ -420,8 +420,8 @@ export function createServer({ db, config, gaps = null, esi, sso, accounts, sync
   }
 
   /** The same for a trade hub besides Jita, by the sales in its region. */
-  function hubSales({ data, owned }, { regionId }, prices, period) {
-    const known = hubTrades.traded(regionId, period), usualPrices = hubTrades.overpriced(regionId, prices);
+  async function hubSales({ data, owned }, { regionId }, prices, period) {
+    const known = await hubTrades.traded(regionId, period), usualPrices = await hubTrades.overpriced(regionId, prices);
     if (!hubTrades.span(regionId).periods.length) return { traded: known, usualPrices }; // nothing is known yet, so nothing is left out
     const makes = new Set([...buildableTypes(data), ...[...owned.keys()].map((id) => data.recipes.get(id)?.productId).filter(Boolean)]);
     const traded = new Map([...makes].map((id) => [id, known.get(id) ?? { dailyVolume: 0 }]));
@@ -461,9 +461,9 @@ export function createServer({ db, config, gaps = null, esi, sso, accounts, sync
   }
 
   /** How many of one item are sold a day in the region of a trade hub besides Jita, or null while nothing is known. */
-  function regionSales(req, station, typeId) {
+  async function regionSales(req, station, typeId) {
     const { periods, period } = hubPeriodsFor(req, station);
-    return periods.length ? { period, dailyVolume: hubTrades.traded(station.regionId, period).get(typeId)?.dailyVolume ?? 0 } : null;
+    return periods.length ? { period, dailyVolume: (await hubTrades.traded(station.regionId, period)).get(typeId)?.dailyVolume ?? 0 } : null;
   }
 
   api.get('/blueprints', async (req, res) => {
@@ -472,7 +472,7 @@ export function createServer({ db, config, gaps = null, esi, sso, accounts, sync
     const { station, prices, picked, calculatorWith } = placesFor(req, asked);
     const calculator = calculatorWith({});
     const span = station === JITA ? periodsFor(req, data, 30) : hubPeriodsFor(req, station);
-    const sales = station === JITA ? await salesFor(asked, span.period) : hubSales(asked, station, prices, span.period);
+    const sales = station === JITA ? await salesFor(asked, span.period) : await hubSales(asked, station, prices, span.period);
     const mine = usableBlueprints(req), { unsold } = market();
     const toBuy = (typeId) => {
       const found = blueprintToBuy(data, typeId, mine, unsold), type = data.types.get(found?.typeId);
@@ -510,7 +510,7 @@ export function createServer({ db, config, gaps = null, esi, sso, accounts, sync
       return send(span, await sharedTrades.compare(data, span.period, Date.now(), { everything: true }));
     }
     const span = hubPeriodsFor(req, station);
-    await send(span, hubTrades.traded(station.regionId, span.period));
+    await send(span, await hubTrades.traded(station.regionId, span.period));
   });
 
   api.get('/signals', async (req, res) => {
@@ -683,7 +683,7 @@ export function createServer({ db, config, gaps = null, esi, sso, accounts, sync
     const { station, prices, picked, calculatorWith } = placesFor(req, asked);
     const calculator = calculatorWith({});
     const span = station === JITA ? periodsFor(req, data, 30) : hubPeriodsFor(req, station);
-    const sales = station === JITA ? await salesFor(asked, span.period) : hubSales(asked, station, prices, span.period);
+    const sales = station === JITA ? await salesFor(asked, span.period) : await hubSales(asked, station, prices, span.period);
     const copies = techTwoCopies(data, holdings.blueprints);
     const stock = copyStock(data, calculator, copies, sales);
     await sendPacked(req, res, {
@@ -801,7 +801,7 @@ export function createServer({ db, config, gaps = null, esi, sso, accounts, sync
     const unticked = fillIn ? untickBought(req, fillIn, asked, bases) : [];
     const { station, prices, picked } = bases;
     const { planned, inventions, places, calculator } = planFor(req, asked, bases);
-    const sales = !planned.length ? null : station === JITA ? await salesFor(asked, 30) : hubSales(asked, station, prices, hubPeriodsFor(req, station).period);
+    const sales = !planned.length ? null : station === JITA ? await salesFor(asked, 30) : await hubSales(asked, station, prices, hubPeriodsFor(req, station).period);
     const checks = stepChecks(data, [...planned, ...inventions], stacksOf(db, ownersFor(req), materialsOf(planned))), withChecks = (steps) => steps.map((s) => ({ ...s, check: checks.get(s) ?? null }));
     const mix = oreFor(req, asked, bases, calculator), usesOre = (j) => j.useOre && !j.finished && !j.done.includes('buy');
     const finishes = finishesOf(req, data, planned, inventions);
@@ -872,7 +872,7 @@ export function createServer({ db, config, gaps = null, esi, sso, accounts, sync
     const unticked = fillIn ? untickBought(req, fillIn, asked, bases) : [];
     const { station, prices, picked } = bases;
     const { planned, inventions, places, calculator } = planFor(req, asked, bases);
-    const sales = !inventions.length ? null : station === JITA ? await salesFor(asked, 30) : hubSales(asked, station, prices, hubPeriodsFor(req, station).period);
+    const sales = !inventions.length ? null : station === JITA ? await salesFor(asked, 30) : await hubSales(asked, station, prices, hubPeriodsFor(req, station).period);
     const checks = stepChecks(data, [...inventions, ...planned], stacksOf(db, ownersFor(req), materialsOf(inventions)));
     const queued = new Set(queuedJobs(db, req.user.id).map((j) => j.item_id));
     const finishes = finishesOf(req, data, planned, inventions);
@@ -968,7 +968,7 @@ export function createServer({ db, config, gaps = null, esi, sso, accounts, sync
     const station = stationOf(req), now = Date.now(), jita = market();
     const prices = station === JITA ? jita.prices : hubPrices(db, station.id);
     const held = ownedUnits(db, visibleOwners(req.user.id), rows);
-    const usualPrices = station === JITA ? overpriced(db, [...held.keys()], now, prices) : hubTrades.overpriced(station.regionId, prices);
+    const usualPrices = station === JITA ? overpriced(db, [...held.keys()], now, prices) : await hubTrades.overpriced(station.regionId, prices);
     // Jita's are those next to the name on an item's page. The app has no older prices of the other stations, only of sales in their regions.
     const regional = station === JITA ? null : hubTrades.changes(station.regionId, rows.map((r) => r.typeId), RESEARCH_PERIODS);
     await sendPacked(req, res, { total, shortest: SHORTEST_SEARCH, station: station.id, rows: rows.map((r) => {
@@ -978,7 +978,7 @@ export function createServer({ db, config, gaps = null, esi, sso, accounts, sync
     }) });
   });
 
-  api.get('/items/:typeId', (req, res) => {
+  api.get('/items/:typeId', async (req, res) => {
     const asked = context(req);
     const { data, holdings } = asked;
     const { station, prices, fees, picked, calculatorWith } = placesFor(req, asked);
@@ -996,7 +996,7 @@ export function createServer({ db, config, gaps = null, esi, sso, accounts, sync
     // As in the Margin Finder. The margin is missing when either kind of order is.
     const trade = { buy, sell, ...(buy && sell && tradeMargin({ buy, sell }, fees)) };
     // The page has a history of its own for Jita.
-    const shared = { ...picked, name: name(typeId), onMarket, changes, trade, held: stock.get(typeId) ?? 0, sales: station === JITA ? null : regionSales(req, station, typeId) };
+    const shared = { ...picked, name: name(typeId), onMarket, changes, trade, held: stock.get(typeId) ?? 0, sales: station === JITA ? null : await regionSales(req, station, typeId) };
     if (!result || result.blueprint.source === 'none') {
       return res.json({ kind: null, ...shared, ...calculator.jitaPrice(typeId) });
     }
