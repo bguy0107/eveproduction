@@ -309,24 +309,24 @@ function bestPrices(orders) {
 
 /**
  * Whether the best-priced of these orders has no more units left than each of the next ones, so it may sell out soon.
- * Gives { left, next: [units in each of the next orders] }, or null when it isn't that small. Someone's own orders count among the next ones.
+ * Gives { left, next: [{ id, left }, …] }, all in units left, or null when it isn't that small. Someone's own orders count among the next ones.
  */
 export function smallFront(orders) {
   // At the same price, the older order goes first.
-  const [front, ...next] = [...orders].sort((a, b) => (a.buy ? b.price - a.price : a.price - b.price) || a.id - b.id).slice(0, TOP_ORDERS).map((o) => o.left);
-  return next.length && next.every((left) => front <= left) ? { left: front, next } : null;
+  const [front, ...next] = [...orders].sort((a, b) => (a.buy ? b.price - a.price : a.price - b.price) || a.id - b.id).slice(0, TOP_ORDERS).map(({ id, left }) => ({ id, left }));
+  return next.length && next.every((o) => front.left <= o.left) ? { left: front.left, next } : null;
 }
 
 /**
  * Of several orders for one item at one place, only the one with the best price is listed, whether or not others beat it.
- * The sell orders and the buy orders each count on their own. Orders that can't be compared all stay. also: { orders, isk } is what the order that stays stands for besides itself
+ * The sell orders and the buy orders each count on their own. Orders that can't be compared all stay. also: { orders, ids, left, isk } is what the order that stays stands for besides itself
  */
 export function leaveOutCovered(orders) {
   const groups = Map.groupBy(orders, (o) => `${o.locationId}/${o.typeId}/${o.buy}`);
   return [...groups.values()].flatMap((same) => {
     const [first, ...others] = [...same].sort((a, b) => (a.buy ? b.price - a.price : a.price - b.price) || a.issuedAt - b.issuedAt);
     if (!['best', 'tied', 'beaten'].includes(first.state)) return same;
-    return [{ ...first, also: { orders: others.length, isk: others.reduce((sum, o) => sum + o.left * o.price, 0) } }];
+    return [{ ...first, also: { orders: others.length, ids: others.map((o) => o.id), left: others.reduce((sum, o) => sum + o.left, 0), isk: others.reduce((sum, o) => sum + o.left * o.price, 0) } }];
   });
 }
 

@@ -1630,7 +1630,8 @@ test('a small order in front gets a sign when none of the five best has fewer un
   const front = (units, { buy = false, own = 1 } = {}) => {
     const orders = units.map((left, i) => ({ id: i + 1, buy, price: buy ? 100 - i : 100 + i, left, min: 1 }));
     const order = { ...orders[own], issuedAt: now - 3600_000 };
-    return compareOrder(order, { read_at: now, orders: [...orders].reverse() }, new Set([order.id]), now).smallFront;
+    const small = compareOrder(order, { read_at: now, orders: [...orders].reverse() }, new Set([order.id]), now).smallFront;
+    return small && { left: small.left, next: small.next.map((o) => o.left) };
   };
   assert.deepEqual(front([3, 10, 8, 3, 20]), { left: 3, next: [10, 8, 3, 20] }); // equal counts too
   assert.equal(front([3, 10, 8, 2, 20]), null);
@@ -1675,6 +1676,8 @@ test('with several orders for one item, the best one covers the others of its ki
   assert.deepEqual(kept(order(1, true, 9, 'beaten'), order(2, true, 8, 'beaten')), [1]);
   assert.deepEqual(kept(order(1, false, 9, 'beaten'), order(2, false, 5, 'tied')), [2]);
   assert.deepEqual(kept(order(1, false, 9, 'hidden'), order(2, false, 5, 'hidden')), [1, 2]);
+  assert.deepEqual(leaveOutCovered([order(1, false, 9, 'beaten', { left: 4 }), order(2, false, 8, 'beaten'), order(3, false, 10, 'beaten', { left: 2 })])[0].also,
+    { orders: 2, ids: [1, 3], left: 6, isk: 56 });
 });
 
 test('Ready To Sell lists the structures with items in the chosen corporation hangar', async (t) => {

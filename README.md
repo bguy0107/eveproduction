@@ -615,6 +615,7 @@ Each order is compared with everyone else's orders for the same item at the same
   list, unless you pick the status "Best price". The ISK totals count all of them.
 - **A yellow sign** left of the Open button means that the order in front of yours is small, so it may sell out soon: it has no more units
   left than any other of the five best-priced orders at the station. Your own orders count among those five.
+  Point at it for the units left in your orders, in the best order and in each of the other four.
   These orders come after the others that are undercut or outbid, and the number in the menu leaves them out.
 - **A red stop sign** means that the item's margin is below the **Minimum margin %** at the top of the page. The margin is what is left when you
   buy at the highest buy order and sell at the lowest sell order at that station, after [your broker fees and sales tax](#trading-fees), as a share of

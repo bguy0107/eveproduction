@@ -2752,11 +2752,15 @@ const orderSort = { key: 'state', down: false };
 
 /** Warns that the order in front is so small that it may sell out before a new price is worth it. */
 const smallFrontSign = (o) => withCard(h('span', { class: 'sign', tabIndex: 0, role: 'img', 'aria-label': `The order in front of yours for ${o.name} is small`, 'aria-describedby': 'hover-card' }),
-  () => h('table', {}, h('tbody', {}, [
-    [h('strong', {}, 'The order in front is small'), ''],
-    ['Units in it', whole.format(o.smallFront.left)],
-    ...o.smallFront.next.map((left, i) => [`Units in number ${i + 2}`, whole.format(left)]),
-  ].map(([label, value]) => h('tr', {}, h('td', {}, label), h('td', {}, value))))));
+  () => {
+    const own = [o.id, ...o.also.ids];
+    return h('table', {}, h('tbody', {}, [
+      [h('strong', {}, 'The order in front is small'), h('strong', {}, 'Units left')],
+      [own.length > 1 ? `Your ${own.length} orders together` : 'Your order', whole.format(o.left + o.also.left)],
+      [`Best ${o.buy ? 'buy' : 'sell'} order`, whole.format(o.smallFront.left)],
+      ...o.smallFront.next.map(({ id, left }, i) => [`${['2nd', '3rd', '4th', '5th'][i]} best order${own.includes(id) ? ' (yours)' : ''}`, whole.format(left)]),
+    ].map(([label, value]) => h('tr', {}, h('td', {}, label), h('td', {}, value)))));
+  });
 
 /** Whether trading an item leaves less than the minimum margin someone filled in. */
 const lowMargin = (o) => orderFilter.minMargin !== '' && o.margin !== null && o.margin < Number(orderFilter.minMargin);
