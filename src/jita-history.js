@@ -99,23 +99,6 @@ export async function importJitaDays(db, { typeIds, wanted = JITA_DAYS, contact,
   }
 }
 
-const TYPES_PER_DELETE = 500;
-
-/** Deletes Jita prices and sales from more than `keepDays` days ago, a few items at a time so the pages can go on. */
-export async function dropOldJitaDays(db, keepDays, now = Date.now(), gapMs = 20) {
-  if (keepDays === Infinity) return;
-  const before = Math.floor(now / DAY_MS) - keepDays;
-  for (const table of ['jita_days', 'jita_sales']) {
-    const last = db.prepare(`SELECT MAX(type_id) AS id FROM ${table}`).get().id ?? 0;
-    const drop = db.prepare(`DELETE FROM ${table} WHERE type_id BETWEEN ? AND ? AND day < ?`);
-    for (let id = 0; id <= last; id += TYPES_PER_DELETE) {
-      drop.run(id, id + TYPES_PER_DELETE - 1, before);
-      await new Promise((r) => setTimeout(r, gapMs));
-    }
-  }
-  for (const table of ['jita_files', 'jita_sales_days']) db.prepare(`DELETE FROM ${table} WHERE day < ?`).run(before);
-}
-
 /**
  * What one item cost in Jita 4-4, and about how many were sold there, day by day and per period. Covers the same days as
  * The Forge's history, so the two can be compared.

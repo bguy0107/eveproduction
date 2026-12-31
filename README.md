@@ -101,7 +101,7 @@ It needs Linux with Docker and the Compose plugin, version 2.24 or newer. The si
 **Estimates, not measured:**
 
 - **Data:** the downloads above add up to about 40 GB a month. The first loads add about 125 GB, once.
-- **Disk:** the database starts at around 600 MB with three years of history, and grows by a few hundred MB a year. The rest is for Docker's images,
+- **Disk:** the database starts at around 600 to 800 MB with three years of history, and levels off at [about 3 GB](#how-long-data-is-kept). The rest is for Docker's images,
   copies made while updating, and [backups](#update-and-back-up), which are each as large as the database.
 - **Time:** the year of Jita sales takes 26 to 30 hours at the speed above. A slower or shared processor needs longer, and with a single core
   the pages can be slow until it is done.
@@ -114,6 +114,24 @@ It needs Linux with Docker and the Compose plugin, version 2.24 or newer. The si
   History" at the top. It turns off all filling in: the past year isn't loaded, and hours the app misses later stay missing too. That 1 GB is
   enough then is an estimate, from the 460 MB of normal use.
 - `MARKET_REFRESH_MINUTES=60` halves the data for prices. They are then up to an hour old, and the estimate of Jita sales is less exact.
+
+## How long data is kept
+
+Once a day, the app deletes downloaded market data older than its limit:
+
+| Data | Kept for | Size at the limit |
+| --- | --- | --- |
+| Sales and prices in The Forge | 5 years. `HISTORY_DAYS` above 1825 keeps more | About 1.2 GB |
+| Jita IV-4 prices | 5 years, or `JITA_HISTORY_DAYS` | About 1.2 GB |
+| Jita IV-4 sales (estimate) | 5 years, or `JITA_HISTORY_DAYS` | About 0.3 GB |
+| Sales at the other trade hubs | 90 days | Small |
+| **Your own data**: wallets, market orders, jobs, contracts, builds and net worth | Not affected by this limit | Depends on how much you do |
+
+So the database grows to about 1.5 GB after a year and 2 GB after two, and levels off at **about 3 GB**. These are calculated by filling a database with
+one real day of data over and over, so yours can differ. SQLite uses deleted space again, so the file stops growing but doesn't get
+smaller.
+
+Deleted Jita sales can only be loaded again as far back as `JITA_FILL_DAYS`, which is a year unless you change it.
 
 ## Data limitations
 
@@ -894,8 +912,7 @@ until it is filled in. The same goes for when EVE can't be reached.
 **Moving to another server.** The estimates only exist in the app's database, so take a [backup](#update-and-back-up) along.
 Otherwise the new server loads the past year again, and anything older is lost.
 
-Jita figures are kept forever and take a few hundred MB a year. To limit that, set `JITA_HISTORY_DAYS` in `.env`.
-Deleted sales from more than a year ago can't be loaded again, unless `JITA_FILL_DAYS` is higher.
+Jita figures are [kept for five years](#how-long-data-is-kept).
 
 ### The first load takes a while
 
@@ -923,7 +940,7 @@ at most the last 10 days again. After that, only
 new and corrected days are read. A value change that is still blank then means the item didn't sell on enough days around
 the start or the end of the time frame.
 
-Nothing is deleted, so your history keeps growing. `HISTORY_DAYS` in `.env` sets how far back to fill in, and EVE Ref's
+Days stay until they are [five years old](#how-long-data-is-kept). `HISTORY_DAYS` in `.env` sets how far back to fill in, and EVE Ref's
 files start in February 2022.
 
 ## What the costs leave out
@@ -964,6 +981,7 @@ With [Node.js](https://nodejs.org) 22.13 or newer you can also run it without Do
 | `src/blueprint-copies.js` | Blueprint copies in public contracts, from EVE Ref |
 | `src/history.js`, `src/archive*.js` | Market history from EVE and EVE Ref |
 | `src/jita-history.js`, `src/jita-sales.js`, `src/jita-gaps.js` | Daily Jita prices from EVE Ref, the sales estimate, and filling in what it missed |
+| `src/cleanup.js` | Deletes market data older than the limit |
 | `src/progress.js` | How long running loads will still take, for the warning at the top |
 | `src/fees.js` | Sales tax and broker fee from a character's skills and standings |
 | `src/margins.js` | What is left between a station's buy and sell orders after fees |

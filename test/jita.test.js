@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { openDb } from '../src/db.js';
 import { saveHistory, toDate, toDay } from '../src/history.js';
-import { dropOldJitaDays, importJitaDays, jitaChanges, jitaItem, missingJitaDays, parseOrders, saveJitaDays } from '../src/jita-history.js';
+import { importJitaDays, jitaChanges, jitaItem, missingJitaDays, parseOrders, saveJitaDays } from '../src/jita-history.js';
 import { createSalesTracker, loadReading, nextEstimateAt, saveSales } from '../src/jita-sales.js';
 
 const NOW = Date.parse('2026-12-27T12:00:00Z');
@@ -163,16 +163,6 @@ test('the expected date of the next estimate follows from what was watched', () 
   saveSales(db, { from: at('29T20:00'), to: at('29T22:00'), sold: new Map() });
   assert.equal(nextEstimateAt(db, at('30T07:00'), true), at('30T11:05'));
   assert.equal(nextEstimateAt(db, at('30T12:00'), true), at('31T11:05'));
-});
-
-test('nothing is deleted unless a limit is set', async () => {
-  const db = openDb(':memory:');
-  await saveJitaDays(db, [END, END - 400].map((day) => ({ day, rows: [{ typeId: 70_000, sell: 1, buy: 1 }] })), 0);
-  const left = () => ['jita_days', 'jita_files'].map((t) => db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get().n);
-  await dropOldJitaDays(db, Infinity, NOW, 0);
-  assert.deepEqual(left(), [2, 2]);
-  await dropOldJitaDays(db, 365, NOW, 0);
-  assert.deepEqual(left(), [1, 1]);
 });
 
 /** The changes over 3, 7 and 30 days, given the daily sell prices, newest first. */

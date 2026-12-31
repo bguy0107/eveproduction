@@ -2,6 +2,9 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
+// Downloaded market data older than this is deleted, unless the settings ask for more: five years.
+export const KEEP_DAYS = 1825;
+
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 const minutes = (value, fallback, min) => {
@@ -32,10 +35,12 @@ export function loadConfig({ demo = false } = {}) {
     assetRefreshMs: minutes(env.ASSET_REFRESH_MINUTES, 60, 60),
     // How far back to fill in market history from EVE Ref's archives. 0 turns that off.
     historyDays: demo ? 0 : Math.min(Math.max(Number(env.HISTORY_DAYS ?? 1095) || 0, 0), 3650),
+    // Loading reads a few weeks more than asked for, and those must not be deleted and read again every day.
+    historyKeepDays: Math.max(KEEP_DAYS, (Number(env.HISTORY_DAYS) || 0) + 60),
     // How far back to keep sales at the other trade hubs. Three years of four more regions would take hundreds of MB.
     hubDays: demo ? 14 : Math.min(90, Number(env.HISTORY_DAYS ?? 1095) || 0),
-    // How many days of Jita prices and sales to keep. Left empty, nothing is deleted.
-    jitaKeepDays: Math.max(Math.floor(Number(env.JITA_HISTORY_DAYS)) || 0, 0) || Infinity,
+    // How many days of Jita prices and sales to keep.
+    jitaKeepDays: Math.max(Math.floor(Number(env.JITA_HISTORY_DAYS)) || 0, 0) || KEEP_DAYS,
     // How many past days of Jita sales to have. Null, for those who don't load history, only fills in what was missed
     // since the app first ran.
     jitaFillDays: /^\d+$/.test(env.JITA_FILL_DAYS?.trim() ?? '') ? Number(env.JITA_FILL_DAYS)
