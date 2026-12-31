@@ -27,6 +27,7 @@ import { addInvention, changeInvention, copiesThere, inventedFrom, inventionPlac
 import { addToQueue, changeJob, createStock, defaultPlaces, materialsOf, needMore, placeNamed, placesToFill, planQueue, QueueError, queuedJobs, removeJob, shoppingList, stepChecks, unfinishedJobs } from './queue.js';
 import { addWish, changeWish, clearWishes, removeWish, WishError, wishes, wishRows } from './wishlist.js';
 import { JOBS, jobRows, jobWaits } from './jobs.js';
+import { jobSlots } from './slots.js';
 import { contractDetails, contractRows, CONTRACTS, openContracts } from './contracts.js';
 import { comparedOrders, itemsOrdered, orderCounts, orderOpened, orderRows, ORDERS } from './orders.js';
 import { WALLETS } from './wallets.js';
@@ -292,7 +293,8 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
       pricesIn: schedule.msUntil(PRICE_JOB),
       jobsIn: schedule.msUntil(INDUSTRY_JOB),
       jobWaits: jobWaits(db, visibleOwners(req.user.id), Date.now()),
-      jobsVersion: readsVersion(db, JOBS, visibleOwners(req.user.id)),
+      // Slots also depend on skills, and on corporation jobs that someone started but may not see in the list.
+      jobsVersion: `${readsVersion(db, JOBS, visible)}/${sha256(JSON.stringify(jobSlots(db, accounts.userCharacters(req.user.id))))}`,
       queuedJobs: unfinishedJobs(db, req.user.id),
       queuedInventions: unfinishedInventions(db, req.user.id),
       // Of both queues, because they share what someone has
@@ -473,6 +475,7 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
   api.get('/jobs', (req, res) => {
     res.json({
       rows: jobRows(db, staticData(), ownersFor(req), Date.now()),
+      slots: jobSlots(db, accounts.userCharacters(req.user.id)),
       problems: config.demo ? null : readProblems(db, JOBS, accounts, req.user.id),
     });
   });
