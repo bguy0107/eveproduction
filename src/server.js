@@ -23,7 +23,7 @@ import { createHubTrades, hubPrices, hubPricesAt, materialPricesAt } from './hub
 import { ELSEWHERE, JITA, STATIONS } from './stations.js';
 import { sellSupply } from './supply.js';
 import { marginRows, tradeMargin } from './margins.js';
-import { createSignals, MIN_SOLD, NEAR_PCT, SALES_DAYS, STEADY_PCT } from './signals.js';
+import { createSignals, hubYear, MIN_SOLD, NEAR_PCT, SALES_DAYS, STEADY_PCT } from './signals.js';
 import { ownedUnits, searchItems, SHORTEST_SEARCH } from './search.js';
 import { copyStock, inventionJobs, techTwoCopies } from './invention.js';
 import { addInvention, changeInvention, changeInventionSetup, copiesThere, inventedFrom, inventionPlacesToFill, planInventions, queuedInventions, readyToMove, removeInvention, unfinishedInventions, withCopies } from './invention-queue.js';
@@ -191,6 +191,14 @@ export function createServer({ db, config, gaps = null, esi, sso, accounts, sync
     if (supplies.get(id)?.key !== key) supplies.set(id, { key, supply: sellSupply(db, id, averages) });
     return supplies.get(id).supply;
   }
+  // And their best prices
+  const hubBest = new Map();
+  function bestPricesAt(station) {
+    if (station === JITA) return market().prices;
+    const readAt = hubPricesAt(db, station.id);
+    if (hubBest.get(station.id)?.readAt !== readAt) hubBest.set(station.id, { readAt, prices: hubPrices(db, station.id) });
+    return hubBest.get(station.id).prices;
+  }
   const staticData = () => {
     const data = getStaticData();
     if (!data?.types.size) throw new HttpError(503, 'Still downloading EVE data. Try again in a minute.');
@@ -300,8 +308,10 @@ export function createServer({ db, config, gaps = null, esi, sso, accounts, sync
     const orderFees = feesAt(req);
     // Not every change in a market matters, only those in how these orders compare.
     const versionOf = (list) => sha256(JSON.stringify(list.map((o) => [o.id, o.state, o.price, o.left, o.rival, o.ahead, o.smallAhead, o.also])));
-    const listed = signals.count(getStaticData(), market().prices, Date.now());
     const { characterFees: fromCharacter, salesTax, brokerFee, skillLevels = null, sellStation, materialsStation, ...usual } = pricingOf(req, null);
+    // The count in the menu is about the station someone sells at by default.
+    const home = STATIONS.find((s) => String(s.id) === sellStation);
+    const listed = signals.count(home, getStaticData(), bestPricesAt(home), Date.now());
     res.json({
       now: Date.now(),
       // What counts on every page. The characters below say what theirs come from.
@@ -341,7 +351,7 @@ export function createServer({ db, config, gaps = null, esi, sso, accounts, sync
       marginsVersion: [getMeta(db, 'prices_at'), ...STATIONS.map((s) => [...itemsOrdered(compared, s.id)].sort((a, b) => a - b))].join('/'),
       // Null until it was worked out for the first time
       signals: listed.count,
-      signalsVersion: [getMeta(db, 'prices_at'), listed.at].join('/'),
+      signalsVersion: signals.version(),
       planetsIn: schedule.msUntil(PLANET_JOB),
       extractorWaits: extractorWaits(db, getStaticData()?.types ?? new Map(), characterOwners(req.user.id), Date.now()),
       planetsVersion: readsVersion(db, PLANETS, characterOwners(req.user.id)),
@@ -504,12 +514,15 @@ export function createServer({ db, config, gaps = null, esi, sso, accounts, sync
   });
 
   api.get('/signals', async (req, res) => {
-    const { data, prices } = context(req);
+    const data = staticData(), station = stationOf(req);
     const now = Date.now(), days = Math.min(config.historyDays, 365);
-    const found = await signals.rows(data, prices.prices, now);
+    const found = await signals.rows(station, data, bestPricesAt(station), now);
     await sendPacked(req, res, {
       nearPct: NEAR_PCT, steadyPct: STEADY_PCT, minSold: MIN_SOLD, salesDays: SALES_DAYS,
-      archive: days ? { ...archiveProgress(db, days, now), wanted: days } : null,
+      // How much of the year there is. For Jita null when this server doesn't load it for the whole market
+      archive: station !== JITA ? hubYear(db, station.regionId) : days ? { ...archiveProgress(db, days, now), wanted: days } : null,
+      // Whether this server ever gets a whole year
+      fillsYear: station === JITA || config.hubDays >= 365,
       rows: [...found].map(([typeId, { lastDay, ...signal }]) => {
         const { name, group } = data.types.get(typeId);
         return { typeId, name, group, ...signal, lastDay: toDate(lastDay) };

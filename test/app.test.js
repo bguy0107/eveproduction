@@ -351,6 +351,12 @@ test('Market Signals lists what is near its yearly low or high, and the menu cou
   const { rows } = await pilot.get('/signals');
   assert.ok(rows.length && rows.every((r) => ['low', 'high'].includes(r.status) && r.offPct <= 3 && r.dailyVolume >= 1));
   assert.equal((await pilot.get('/me')).signals, rows.length);
+  // Another station, which the menu counts once it is someone's default
+  const amarr = await pilot.get('/signals?station=60008494');
+  assert.deepEqual([amarr.rows, amarr.archive], [[], { days: 90, wanted: 365 }]);
+  await pilot.send('/api/settings', { method: 'PUT', body: JSON.stringify({ sellStation: '60008494' }) });
+  assert.equal((await pilot.get('/me')).signals, 0);
+  assert.equal((await pilot.send('/api/signals?station=1')).status, 400);
   const [{ typeId, lastDay, lastVolume, sell }] = rows;
   assert.equal(lastVolume, db.prepare("SELECT volume FROM history_days WHERE type_id = ? AND day = unixepoch(?) / 86400").get(typeId, lastDay).volume);
   assert.equal(sell, db.prepare('SELECT sell FROM prices WHERE type_id = ?').get(typeId).sell);

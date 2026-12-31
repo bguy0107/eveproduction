@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { openDb } from '../src/db.js';
 import { toDay } from '../src/history.js';
-import { createSignals, signalOf, withoutOdd, yearRange } from '../src/signals.js';
+import { HUBS, JITA } from '../src/stations.js';
+import { createSignals, hubYear, signalOf, withoutOdd, yearRange } from '../src/signals.js';
 
 const END = toDay('2026-12-25');
 const NOW = Date.parse('2026-12-27T12:00:00Z');
@@ -70,22 +71,39 @@ test('the list is worked out in the background, and again when a day is added', 
   const data = { types: new Map([type(1), type(2), type(4), type(3, { marketGroupId: null })]) };
   const signals = createSignals(db);
   const prices = new Map([[1, { sell: 102 }], [2, { sell: 167 }], [3, { sell: 100 }]]);
-  assert.equal(signals.count({ types: new Map() }, prices, NOW).count, null);
-  assert.equal(signals.count(data, prices, NOW).count, null); // started
-  assert.deepEqual([...(await signals.rows(data, prices, NOW)).keys()], [1]);
-  assert.deepEqual(signals.count(data, prices, NOW), { count: 1, at: NOW });
+  assert.equal(signals.count(JITA, { types: new Map() }, prices, NOW).count, null);
+  assert.equal(signals.count(JITA, data, prices, NOW).count, null); // started
+  assert.deepEqual([...(await signals.rows(JITA, data, prices, NOW)).keys()], [1]);
+  assert.deepEqual(signals.count(JITA, data, prices, NOW), { count: 1, at: NOW });
 
   // Three days at a new price count once today's price agrees
-  const risen = async (sell) => (await signals.rows(data, new Map([[4, { sell }]]), NOW)).get(4);
+  const risen = async (sell) => (await signals.rows(JITA, data, new Map([[4, { sell }]]), NOW)).get(4);
   assert.deepEqual((({ status, price, high }) => [status, price, high])(await risen(305)), ['high', 300, 300]);
   assert.equal((await risen(109)), undefined);
   // New prices count at once
-  assert.equal(signals.count(data, new Map([[1, { sell: 120 }]]), NOW).count, 0);
+  assert.equal(signals.count(JITA, data, new Map([[1, { sell: 120 }]]), NOW).count, 0);
 
   trade(2, [1, 2, 3].map((n) => ({ day: END + n, average: 165, volume: 5 })));
   for (const n of [1, 2, 3]) file.run(END + n);
   const later = NOW + 3 * 86_400_000;
-  assert.equal(signals.count(data, prices, later).count, 1); // still the old answer, while it reads
+  assert.equal(signals.count(JITA, data, prices, later).count, 1); // still the old answer, while it reads
   await new Promise((r) => setTimeout(r, 20));
-  assert.deepEqual(signals.count(data, prices, later + 1), { count: 2, at: later });
+  assert.deepEqual(signals.count(JITA, data, prices, later + 1), { count: 2, at: later });
+});
+
+test('another trade hub has the lows and highs of its own region', async () => {
+  const db = openDb(':memory:');
+  const [amarr, dodixie] = HUBS;
+  const add = db.prepare('INSERT INTO hub_sales (region_id, day, type_id, volume, average) VALUES (?, ?, 1, ?, ?)');
+  const file = db.prepare('INSERT INTO hub_files (region_id, day, total) VALUES (?, ?, 1)');
+  for (const d of year((ago) => ago > 100 ? 100 : 150)) { add.run(amarr.regionId, d.day, d.volume, d.average); file.run(amarr.regionId, d.day); }
+  for (const d of year(() => 100, () => 5, 90)) { add.run(dodixie.regionId, d.day, d.volume, d.average); file.run(dodixie.regionId, d.day); }
+  const data = { types: new Map([[1, { id: 1, name: 'Item', marketGroupId: 1, published: 1 }]]) };
+  const signals = createSignals(db), prices = new Map([[1, { sell: 101 }]]);
+  const { status, low, high, lastDay } = (await signals.rows(amarr, data, prices, NOW)).get(1);
+  assert.deepEqual([status, low, high, lastDay], ['low', 100, 150, END]);
+  assert.equal((await signals.rows(dodixie, data, prices, NOW)).size, 0); // 90 days are no year
+  assert.equal((await signals.rows(JITA, data, prices, NOW)).size, 0);
+  assert.deepEqual([hubYear(db, amarr.regionId), hubYear(db, dodixie.regionId)].map((y) => y.days), [365, 90]);
+  assert.equal(signals.count(amarr, data, prices, NOW).count, 1);
 });

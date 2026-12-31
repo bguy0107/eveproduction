@@ -345,7 +345,7 @@ let clock = null; // { page, shown, latest, ahead, prices, assets, loads, askedA
 /** Pages whose data has a timer of its own */
 const READ_FOR = { queue: 'queue', 'invention-queue': 'queue', wishlist: 'wishlist', jobs: 'jobs', contracts: 'contracts', contract: 'contracts', orders: 'orders', dashboard: 'dashboard', 'build-ledger': 'dashboard', margins: 'margins', signals: 'signals', planets: 'planets' };
 /** The stations picked on a page that has prices for several */
-const stationsOn = (page) => page === 'margins' ? [marginFilter.station] : page === 'research' ? [research.station] : ['blueprints', 'item', 'queue', 'invention-queue', 'bpc-stock'].includes(page) ? [pickedAt.station, pickedAt.materials] : [];
+const stationsOn = (page) => page === 'margins' ? [marginFilter.station] : page === 'research' ? [research.station] : page === 'signals' ? [signalStation()] : ['blueprints', 'item', 'queue', 'invention-queue', 'bpc-stock'].includes(page) ? [pickedAt.station, pickedAt.materials] : [];
 /** Tells whether the server has read anything since that the page shows. */
 const dataVersion = (m, page) => JSON.stringify([m.fees, stationsOn(page).map((id) => stationNamed(id, m).pricesAt), READ_FOR[page] ? m[`${READ_FOR[page]}Version`] : [m.pricesAt, [...m.characters, ...m.corporations].map((x) => [x.id, x.syncedAt])]]);
 
@@ -1345,22 +1345,24 @@ async function showMargins() {
 
 // ---- Market Signals ----
 
-const signalFilter = { text: '', status: '', sales: '1' };
+const signalFilter = { station: null, text: '', status: '', sales: '1' };
+/** The station picked there, or else the one from their settings */
+const signalStation = () => signalFilter.station ?? me.defaultStations.station;
 const SIGNALS = { low: 'Yearly Low', high: 'Yearly High' };
 const signalSort = { key: 'off', down: false };
 
 async function showSignals() {
-  const { rows, nearPct, steadyPct, minSold, salesDays, archive } = await pageData('/signals');
-  const station = stationNamed(JITA_STATION);
+  const station = stationNamed(signalStation()), inJita = signalStation() === JITA_STATION, place = inJita ? 'Jita' : station.short;
+  const { rows, nearPct, steadyPct, minSold, salesDays, archive, fillsYear } = await pageData(`/signals?station=${station.id}`);
   const salesSpan = `Average over ${periodName(salesDays)}, across ${station.region}`;
   const columns = [
     { key: 'name', label: 'Item', value: (r) => r.name, cell: (r) => itemCell(r, r.group) },
     { key: 'game', label: 'In game', text: true, cell: (r) => marketButton(r.typeId, r.name, 'Open', { class: 'small', 'aria-label': `Open ${r.name} in the in-game market`,
       onclick: (e) => openMarket(e.currentTarget, r.typeId, r.name, showSales(r.typeId, r.name, perDay(r.dailyVolume), salesSpan, station, r.sell)) }) },
     { key: 'status', label: 'Status', text: true, value: (r) => SIGNALS[r.status], cell: (r) => h('span', { class: `signal ${r.status}` }, SIGNALS[r.status]) },
-    { key: 'off', label: 'Distance', rising: true, help: 'How far the Jita price is from the yearly low or high in the Status column', value: (r) => Math.abs(r.offPct),
+    { key: 'off', label: 'Distance', rising: true, help: `How far the ${place} price is from the yearly low or high in the Status column`, value: (r) => Math.abs(r.offPct),
       cell: (r) => Math.abs(r.offPct) < 0.05 ? `At its ${r.status}` : `${Math.abs(r.offPct).toFixed(1)}% ${r.offPct > 0 ? 'above' : 'below'}` },
-    { key: 'sell', label: ['Jita price', station.pricesAt && h('small', {}, `at ${eveClock(station.pricesAt)}`)], help: `The lowest sell order in Jita 4-4 when the app last read it, ${time(station.pricesAt)}. Press Open for the price right now.`, value: (r) => r.sell, cell: (r) => isk(r.sell) },
+    { key: 'sell', label: [`${place} price`, station.pricesAt && h('small', {}, `at ${eveClock(station.pricesAt)}`)], help: `The lowest sell order in ${station.short} when the app last read it, ${time(station.pricesAt)}. Press Open for the price right now.`, value: (r) => r.sell, cell: (r) => isk(r.sell) },
     { key: 'price', label: 'Sold for', help: `What it sold for lately across ${station.region}: the middle one of the last three daily averages`, value: (r) => r.price, cell: (r) => isk(r.price) },
     { key: 'low', label: 'Yearly low', help: 'The least it sold for in the past year, as the middle one of three daily averages in a row, so one stray cheap sale isn’t a low', value: (r) => r.low, cell: (r) => isk(r.low) },
     { key: 'high', label: 'Yearly high', help: 'The most it sold for in the past year, counted the same way. Days with odd prices, far from what it usually sold for around then, aren’t counted', value: (r) => r.high, cell: (r) => isk(r.high) },
@@ -1372,8 +1374,12 @@ async function showSignals() {
   const matches = () => rows.filter((r) => (!signalFilter.status || r.status === signalFilter.status) && r.dailyVolume >= Number(signalFilter.sales) &&
     `${r.name} ${r.group}`.toLowerCase().includes(signalFilter.text.toLowerCase()));
   const loading = archive && archive.days < archive.wanted * 0.95;
+  // Items count once they have a whole year, so until then there is nothing to list for a hub.
+  const missing = !station.pricesAt ? `Prices in ${station.short} are still loading.`
+    : loading && !inJita ? `The app has ${whole.format(archive.days)} of the past ${archive.wanted} days of sales in ${station.region}. Yearly lows and highs need the whole year${fillsYear ? ', so items show here once it has loaded' : ', and this server is set to keep less'}.`
+      : loading ? 'The past year of prices is still loading. Items show here once the app has it.' : null;
   const grid = table(columns, matches(), signalSort, rows.length ? 'Nothing matches these filters.'
-    : loading ? 'The past year of prices is still loading. Items show here once the app has it.' : `Nothing is within ${nearPct}% of its yearly low or high right now.`);
+    : missing ? missing : `Nothing is within ${nearPct}% of its yearly low or high right now.`);
   const total = h('p', { class: 'total', role: 'status' });
   const drawTotal = () => {
     const n = matches().length;
@@ -1382,17 +1388,18 @@ async function showSignals() {
   const refilter = (key, value) => { signalFilter[key] = value; grid.filter(matches()); drawTotal(); };
   drawTotal();
   fill(main,
-    h('h1', {}, 'Market Signals'),
-    h('p', { class: 'quiet' }, `Every item whose Jita price is within ${nearPct}% of its yearly low or yearly high right now.`),
+    h('div', { class: 'page-top' }, h('h1', {}, 'Market Signals'),
+      stationSelect('Station', signalStation(), (v) => { signalFilter.station = v; })),
+    h('p', { class: 'quiet' }, `Every item whose ${place} price is within ${nearPct}% of its yearly low or yearly high right now.`),
     h('div', { class: 'filters' },
       h('input', { type: 'search', placeholder: 'Search items', 'aria-label': 'Search items', value: signalFilter.text, oninput: (e) => refilter('text', e.target.value) }),
       select('Status', [['', 'Low and high'], ...Object.entries(SIGNALS).map(([key, label]) => [key, `${label} (${whole.format(inStatus(key))})`])], signalFilter.status, (v) => refilter('status', v)),
       select('Sold per day', SALES_CHOICES, signalFilter.sales, (v) => refilter('sales', v))),
     total, grid.box,
     loading && rows.length > 0 && h('p', { class: 'small' }, 'The past year of prices is still loading, so items are missing.'),
-    h('p', { class: 'quiet small' }, `The Jita price is the lowest sell order from ${time(station.pricesAt)}. For a yearly high, the item must also have sold for no more than ${steadyPct}% less than that lately, because sell orders often ask more than people pay. Items within ${steadyPct}% of both their low and their high are left out, because their price was steady all year.`),
+    h('p', { class: 'quiet small' }, `The ${place} price is the lowest sell order from ${time(station.pricesAt)}. For a yearly high, the item must also have sold for no more than ${steadyPct}% less than that lately, because sell orders often ask more than people pay. Items within ${steadyPct}% of both their low and their high are left out, because their price was steady all year.`),
     h('p', { class: 'quiet small' }, `Items that rarely sell are left out too: those below ${minSold} a day over the last ${salesDays} days, and those that sold on fewer than half of these days. So are items that weren’t on the market a year ago. `,
-      `Sales, lows and highs cover ${station.region}, the region around Jita, up to one to three days ago.`,
+      `Sales, lows and highs cover ${station.region}, the region around ${place}, up to one to three days ago. The count in the menu is for ${stationNamed(me.defaultStations.station).short}, your default station to sell at.`,
       archive ? '' : ' This server doesn’t load the history of the whole market, so only items people here own or could build are listed.'));
 }
 

@@ -1,4 +1,5 @@
 import { inPortions, median, STRAY_FACTOR, tradeReader, tradedTypes } from './history.js';
+import { JITA } from './stations.js';
 
 const YEAR = 365;
 /** An item is listed while its price is within this many percent of its lowest or highest of the year. */
@@ -50,7 +51,7 @@ export function yearRange(days, end) {
   return { price, low, high, newPrice, dailyVolume, lastVolume: days.at(-1).volume, lastDay: days.at(-1).day };
 }
 
-/** The same with its new price counted, if today's Jita price agrees that it is real. */
+/** The same with its new price counted, if today's price agrees that it is real. */
 function settle({ newPrice, ...range }, sell) {
   if (newPrice === null || !sell || !near(newPrice, sell)) return range;
   return { ...range, price: newPrice, low: Math.min(range.low, newPrice), high: Math.max(range.high, newPrice) };
@@ -58,7 +59,7 @@ function settle({ newPrice, ...range }, sell) {
 
 /**
  * Whether an item is near its yearly 'low' or 'high' now, and how many percent above that it is (negative when below), or null when it is near neither.
- * sell: the lowest sell order in Jita 4-4. One within STEADY_PCT of both had a steady price all year, which is no signal.
+ * sell: the lowest sell order at the station. One within STEADY_PCT of both had a steady price all year, which is no signal.
  *
  * Sell orders usually ask more than what an item trades for. So one that is near the low says enough, also when it is even lower. For a high
  * people must have paid about that much too, and an order far above it only asks for more than anyone paid.
@@ -76,24 +77,54 @@ const KEEP_MS = 3600_000;
 // Each takes a whole year of days, so fewer at a time than usual.
 const TYPES_PER_READ = 50;
 
-/** Finds the items near their lowest or highest price of the year, for everyone at once. prices: item -> { sell } in Jita, a new Map whenever they are read again */
-export function createSignals(db) {
+const newestFiles = 'MAX(day) AS newest, COUNT(*) AS files, TOTAL(total) AS size';
+
+/** Where the sales around Jita are: { version, reader }. version changes when there are new ones, and reader(now) tells how to read an item. */
+const forgeSales = (db) => ({
+  version: () => db.prepare(`SELECT ${newestFiles} FROM history_files`).get(),
+  reader(now) {
+    const { newestDay } = tradeReader(db, now);
+    const sold = db.prepare('SELECT TOTAL(volume) AS sold FROM history_days WHERE type_id = ? AND day > ? AND day <= ?');
+    const days = db.prepare('SELECT day, average, volume FROM history_days WHERE type_id = ? AND day > ? AND day <= ? AND volume > 0 ORDER BY day');
+    return { newestDay, sold: (...asked) => sold.get(...asked).sold, days: (...asked) => days.all(...asked) };
+  },
+});
+
+/** The same for the region of another trade hub. */
+function hubSales(db, regionId) {
+  const version = () => db.prepare(`SELECT ${newestFiles} FROM hub_files WHERE region_id = ?`).get(regionId);
+  return { version, reader() {
+    const { newest } = version();
+    const sold = db.prepare('SELECT TOTAL(volume) AS sold FROM hub_sales WHERE region_id = ? AND type_id = ? AND day > ? AND day <= ?');
+    const days = db.prepare(`SELECT day, average, volume FROM hub_sales WHERE region_id = ? AND type_id = ? AND day > ? AND day <= ?
+      AND volume > 0 AND average > 0 ORDER BY day`);
+    return { newestDay: () => newest, sold: (...asked) => sold.get(regionId, ...asked).sold, days: (...asked) => days.all(regionId, ...asked) };
+  } };
+}
+
+/** How many days of the past year the app has the sales of a trade hub's region for: { days, wanted } */
+export function hubYear(db, regionId) {
+  const { days } = db.prepare(`SELECT COUNT(*) AS days FROM hub_files WHERE region_id = ?1
+    AND day > (SELECT MAX(day) FROM hub_files WHERE region_id = ?1) - ?2`).get(regionId, YEAR);
+  return { days, wanted: YEAR };
+}
+
+/** Finds the items near their lowest or highest price of the year at one station, for everyone at once. */
+function stationSignals({ version, reader }) {
   let found = null; // { data, version, at, ranges }, with the yearRange() of every item that has one
   let matched = null; // { ranges, prices, rows }
   let working = null;
   let failedAt = -Infinity;
 
-  const versionNow = () => JSON.stringify(db.prepare('SELECT MAX(day) AS newest, COUNT(*) AS files, TOTAL(total) AS size FROM history_files').get());
+  const versionNow = () => JSON.stringify(version());
 
   async function work(data, now) {
-    const version = versionNow(), read = tradeReader(db, now);
-    const soldLately = db.prepare('SELECT TOTAL(volume) AS sold FROM history_days WHERE type_id = ? AND day > ? AND day <= ?');
-    const year = db.prepare('SELECT day, average, volume FROM history_days WHERE type_id = ? AND day > ? AND day <= ? AND volume > 0 ORDER BY day');
+    const version = versionNow(), read = reader(now);
     const ranges = await inPortions(tradedTypes(data), (ids) => ids.flatMap((typeId) => {
       const end = read.newestDay(typeId);
       // Most items are ruled out by this, without reading their year.
-      if (end === null || soldLately.get(typeId, end - SALES_DAYS, end).sold < MIN_SOLD * SALES_DAYS) return [];
-      const range = yearRange(year.all(typeId, end - YEAR, end), end);
+      if (end === null || read.sold(typeId, end - SALES_DAYS, end) < MIN_SOLD * SALES_DAYS) return [];
+      const range = yearRange(read.days(typeId, end - YEAR, end), end);
       return range ? [[typeId, range]] : [];
     }), TYPES_PER_READ);
     found = { data, version, at: now, ranges };
@@ -122,7 +153,7 @@ export function createSignals(db) {
   }
 
   return {
-    /** Item -> its signal, Jita price and yearRange(). Waits the first time, and later answers with what is known meanwhile. */
+    /** Item -> its signal, lowest sell price and yearRange(). Waits the first time, and later answers with what is known meanwhile. */
     async rows(data, prices, now) {
       const work = refresh(data, now);
       if (work && !found) await work;
@@ -134,5 +165,24 @@ export function createSignals(db) {
       if (data?.types.size && now - failedAt > KEEP_MS / 60) refresh(data, now)?.catch((err) => { failedAt = now; console.error(`Market Signals: ${err.message}`); });
       return { count: found ? match(prices).size : null, at: found?.at ?? null };
     },
+    at: () => found?.at ?? null,
+  };
+}
+
+/**
+ * The same for every station the app has prices for. Each is only worked out once someone looks at it.
+ * prices: item -> { sell } at that station, the same Map until they are read again
+ */
+export function createSignals(db) {
+  const stations = new Map(); // id -> stationSignals()
+  function at(station) {
+    if (!stations.has(station.id)) stations.set(station.id, stationSignals(station === JITA ? forgeSales(db) : hubSales(db, station.regionId)));
+    return stations.get(station.id);
+  }
+  return {
+    rows: (station, ...asked) => at(station).rows(...asked),
+    count: (station, ...asked) => at(station).count(...asked),
+    /** Changes when any of them was worked out again, so an open page shows it. */
+    version: () => [...stations].map(([id, s]) => `${id}:${s.at()}`).join(),
   };
 }

@@ -21,7 +21,7 @@ each item costs to build, and compares that with current Jita 4-4 prices.
 - **Margin Finder**: every item with a buy and a sell order at the trade hub you pick (Jita 4-4, Amarr, Dodixie, Rens or Hek) that sells at least once a day, highest margin first, after
   broker fees and sales tax. It starts with margins from 30% to 100%, items that sold 10 or more a day over the last 7 days,
   and a profit of at least 10 million ISK per day. You can change all of these.
-- **Market Signals**: every item whose Jita price is within 3% of its lowest or highest of the past year, marked Yearly Low or Yearly High, with how many sold on the latest day and per day. Items that rarely sell are left out. The menu shows how many there are.
+- **Market Signals**: every item whose price at the trade hub you pick is within 3% of its lowest or highest of the past year, marked Yearly Low or Yearly High, with how many sold on the latest day and per day. Items that rarely sell are left out. The menu shows how many there are.
 - **Market Orders**: the open buy and sell orders of the character you trade with, and whether each is the lowest sell or the
   highest buy order at its station. The page starts on Jita 4-4, and
   you can pick Amarr, Dodixie, Rens, Hek, any other station where you have orders, or all of them. The menu shows how many of that character's are undercut or outbid at any station,
@@ -409,23 +409,25 @@ The margin is what is left when you buy with a buy order at the highest buy pric
 
 ## Market Signals
 
-Lists every item on the market whose price in Jita is within 3% of its lowest or highest of the past year right now, with the status **Yearly Low** or **Yearly High**. The count in the menu covers
+Lists every item on the market whose price at the station you pick is within 3% of its lowest or highest of the past year right now, with the status **Yearly Low** or **Yearly High**. The count in the menu covers
 both, whatever you filter on the page.
 
-- **Jita price** is the lowest sell order in Jita 4-4, read with the other Jita prices. The time below it, in EVE time, says when. With a refresh every 30 minutes and lists from EVE that can be
+- **Station** starts on your default station to sell at, from Settings, and the count in the menu is always for that one. You can pick Jita 4-4, Amarr, Dodixie, Rens or Hek. The prices are that station's, and the sales,
+  yearly lows and yearly highs those of the region around it (The Forge, Domain, Sinq Laison, Heimatar or Metropolis).
+- **Jita price**, or the name of another station, is its lowest sell order when the app last read the prices there. The time below it, in EVE time, says when. With a refresh every 30 minutes and lists from EVE that can be
   5 minutes old, it can be about 35 minutes behind the game, and a cheap order that sold since still counts.
 - **Open** opens the item's market window in the game and reads its lowest sell price from EVE at that moment. When that differs from the list, it shows both.
-- **Yearly low** and **yearly high** are the least and most an item sold for across The Forge over the past 365 days, each the middle one of three daily averages in a row, so one item sold to a 0.01 ISK
+- **Yearly low** and **yearly high** are the least and most an item sold for across the region over the past 365 days, each the middle one of three daily averages in a row, so one item sold to a 0.01 ISK
   buy order is not a low. Days with odd prices are left out first: more than twice or less than half of what the item usually sold for around then, which is the middle price of the nine days with sales that start or
-  end with that day. A drop or rise that lasts more than half of those nine days is real and counts. A newer one counts too, once the last three days with sales are all like that and today's Jita price is close to them. EVE has no older sales for Jita 4-4 alone. **Sold for** is the same for the last three days with sales.
-- **Yearly Low** means that the Jita price is at most 3% above the yearly low. It can also be below it, when the price just fell further.
-- **Yearly High** means that the Jita price is within 3% of the yearly high, and that the item lately sold for no more than 10% less than that high. Sell orders often ask more than people pay, so an asking price alone doesn't make a high.
+  end with that day. A drop or rise that lasts more than half of those nine days is real and counts. A newer one counts too, once the last three days with sales are all like that and today's price at the station is close to them. EVE only publishes sales for whole regions. **Sold for** is the same for the last three days with sales.
+- **Yearly Low** means that the price is at most 3% above the yearly low. It can also be below it, when the price just fell further.
+- **Yearly High** means that the price is within 3% of the yearly high, and that the item lately sold for no more than 10% less than that high. Sell orders often ask more than people pay, so an asking price alone doesn't make a high.
 - **Sold latest day** is the last day it sold that the app knows of, usually one to three days ago, with its date. **Sold per day** is the average over 30 days.
 - **Left out** are items that sold less than 1 a day over the last 30 days or on fewer than half of those days, items that didn't sell in the last 7 days, items that weren't on the market
   a year ago, and blueprints, because the app keeps no sales history for them.
-- **Steady prices** are left out: an item within 10% of both its low and its high gives no signal. So is an item nobody sells in Jita 4-4 right now.
-- The list changes with every refresh of the Jita prices. The lows and highs are worked out again when a new day of prices comes in, and at least once an hour. It stays empty until the past year of [The Forge's sales](#the-first-load-takes-a-while) has loaded, about the first hour on
-  a new server. The [estimate for Jita IV-4](#jita-iv-4-prices-and-sales) isn't used here, so "Jita History" at the top doesn't matter for this page. With `HISTORY_DAYS` under a year, only
+- **Steady prices** are left out: an item within 10% of both its low and its high gives no signal. So is an item nobody sells at the station right now.
+- The list changes with every refresh of the prices. The lows and highs are worked out again when a new day of prices comes in, and at least once an hour. It stays empty until the past year of [The Forge's sales](#the-first-load-takes-a-while) has loaded, about the first hour on
+  a new server. Another station needs the past year of its own region, and the page says how many days there are until then. The [estimate for Jita IV-4](#jita-iv-4-prices-and-sales) isn't used here, so "Jita History" at the top doesn't matter for this page. With `HISTORY_DAYS` under a year, only
   items people here own or could build are listed.
 
 ## Market Research
