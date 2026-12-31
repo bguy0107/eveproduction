@@ -318,6 +318,8 @@ Under Invention in the menu. Each row is one job, for the characters and corpora
   Tick **Include originals I'd have to buy** to add what you could invent from Tech I originals that NPCs sell and you don't have. **Original** then shows its NPC price, and how
   many of these jobs it takes to earn that back. That price isn't in the profit or the cost. An original that any of your characters or corporations has isn't one to buy, no matter whose blueprints the page shows.
   Tech I blueprints you only have copies of count as ones you don't have, and Tech III isn't listed, because it is invented from relics.
+- **Blueprints present**: each invention says in green whether you have every blueprint it needs, or how many are missing. That is the Tech I blueprint and, with **Build components when it's cheaper** on in
+  Settings, those of the parts that are cheaper to build than to buy, all the way down. Point at it for their names. Blueprints of any of your characters or corporations count, wherever they are, and so do copies, however few runs they have left.
 - **Decryptor** is the one that makes each item cheapest, counting its Jita price, chance, runs and ME, or none if that is cheaper. Point at it to compare all eight.
   One with more runs can earn more per job at a higher cost each. Only this page counts decryptors: everywhere else, invention is worked out without one.
 - **Profit per job** is the profit on everything one copy makes: the copy with the most runs you have, or a newly invented one. For a Tech II original it uses the job size from Settings.

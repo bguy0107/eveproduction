@@ -33,8 +33,9 @@ function bestWay(rows) {
  * cheapest, or none if that is.
  * toBuy: also lists what could be invented from Tech I originals that NPCs sell and this person doesn't have, as
  * { originals: Set of the ones they have anywhere, unsold }. The price of those isn't in the figures.
+ * usable: Set(blueprint types they have anywhere, copies included), to tell which of the blueprints an invention needs are there.
  */
-export function inventionJobs(data, calculator, settings, blueprints, { traded, usualPrices }, toBuy = null) {
+export function inventionJobs(data, calculator, settings, blueprints, { traded, usualPrices }, toBuy = null, usable = new Set(blueprints.map((b) => b.type_id))) {
   const row = (job, recipe, print, runs, more) => {
     const result = calculator.evaluateWith(recipe, print, runs);
     const figures = saleFigures(data, result, calculator, { traded, usualPrices });
@@ -69,13 +70,15 @@ export function inventionJobs(data, calculator, settings, blueprints, { traded, 
     if (have.length || !toBuy || options.some((o) => toBuy.originals.has(o.sourceId))) return have;
     return options.filter((o) => forSale(o.sourceId)).sort((a, b) => (priceOf(a) ?? Infinity) - (priceOf(b) ?? Infinity)).slice(0, 1);
   };
+  /** What it takes to invent something and build it: the Tech I blueprint, and those of the parts that are cheaper to build. */
+  const needs = (id, sourceId) => [sourceId, ...calculator.partPrints(data.recipes.get(id)).filter((part) => part !== sourceId)]
+    .map((part) => ({ name: data.types.get(part)?.name ?? `Type ${part}`, have: usable.has(part) }));
   const invent = [...data.inventions.keys()].filter((id) => data.recipes.has(id)).flatMap((id) =>
-    waysIn(id).map((option) =>
-      bestWay([null, ...DECRYPTORS].map((decryptor) => row('invent', data.recipes.get(id),
+    waysIn(id).map((option) => ({ needs: needs(id, option.sourceId), ...bestWay([null, ...DECRYPTORS].map((decryptor) => row('invent', data.recipes.get(id),
         { me: INVENTED_ME + (decryptor?.me ?? 0), inventFrom: option.sourceId, decryptor }, option.runs + (decryptor?.runs ?? 0), (print) => ({
           sourceId: option.sourceId, source: data.types.get(option.sourceId).name,
           buyOriginal: !originals.has(option.sourceId), originalPrice: originals.has(option.sourceId) ? null : priceOf(option), decryptor: decryptor?.name ?? null, chance: print.chance ?? null, copyCost: print.perCopy ?? null, skills: print.skills ?? null,
-        }))))));
+        })))) })));
   return [...build, ...invent];
 }
 

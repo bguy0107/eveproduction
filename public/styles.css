@@ -202,6 +202,7 @@ form.panel .fields { margin-top: 1rem; }
 .build-at { display: flex; flex: 0 1 34rem; }
 .build-at input { flex: 1; min-width: 0; }
 .compare { align-self: center; }
+.needs-note { width: fit-content; margin-block: .1rem .25rem; font-size: .87rem; font-weight: 600; white-space: nowrap; }
 .original-note { display: inline-block; margin-left: .75rem; font-size: .87rem; font-weight: 600; }
 .shipping-cost { width: 10rem; text-align: right; }
 .queue-sums { display: flex; flex-wrap: wrap; gap: .5rem 2rem; margin: 1rem 0; font-variant-numeric: tabular-nums; }

@@ -147,3 +147,20 @@ test('originals to buy are only listed on request, with their price', () => {
   assert.deepEqual(list([], { originals: new Set([RIFTER_BP]), unsold: none }), []); // another of their characters has it
   assert.deepEqual(list([], { originals: none, unsold: new Set([RIFTER_BP]) }), []); // nobody sells it
 });
+
+test('an invention says which of the blueprints it needs are there', () => {
+  const needs = (blueprints, buildComponents, usable) => {
+    const s = readSettings({ buildComponents });
+    // Nobody sells the parts, so building them is the only way
+    const parts = data.recipes.get(WOLF_BP).materials.map((m) => m.typeID).filter((id) => data.recipeByProduct.has(id));
+    assert.ok(parts.length);
+    const prices = { ...market, prices: new Map([...market.prices].filter(([id]) => !parts.includes(id))) };
+    return inventionJobs(data, createCalculator(data, prices, s, bestBlueprints(blueprints)), s, blueprints, { traded: new Map(), usualPrices: new Map() }, null, usable)[0].needs;
+  };
+  const rifter = print(RIFTER_BP, -1);
+  assert.deepEqual(needs([rifter], false), [{ name: 'Rifter Blueprint', have: true }]); // parts are bought
+  const some = needs([rifter], true);
+  assert.deepEqual(some.filter((n) => n.name === 'Rifter Blueprint'), [{ name: 'Rifter Blueprint', have: true }]); // once, though it also builds the hull
+  assert.ok(some.some((n) => n.name === 'Sample Armor Plate Blueprint' && !n.have));
+  assert.ok(needs([rifter], true, new Set(data.recipes.keys())).every((n) => n.have)); // another of their characters has the rest
+});

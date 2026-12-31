@@ -443,12 +443,12 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
   api.get('/invention', async (req, res) => {
     const asked = context(req);
     const { data, holdings, settings, calculator } = asked;
-    const span = periodsFor(req, data, 30);
+    const span = periodsFor(req, data, 30), mine = usableBlueprints(req);
     await sendPacked(req, res, {
       facilities: calculator.facilities, inventionSkill: settings.inventionSkill, inventor: settings.inventor ?? null,
       ...span,
       rows: inventionJobs(data, calculator, settings, holdings.blueprints, await salesFor(asked, span.period),
-        req.query.buy === '1' ? { originals: usableBlueprints(req).originals, unsold: market().unsold } : null),
+        req.query.buy === '1' ? { originals: mine.originals, unsold: market().unsold } : null, mine.any),
     });
   });
 

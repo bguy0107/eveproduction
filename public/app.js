@@ -1362,6 +1362,17 @@ const decryptorTable = (r) => h('table', {},
 /** How many of something pay for a blueprint original, at this profit for one. Null when they never do, or it isn't known. */
 const paysBack = (price, profit) => price === null || !(profit > 0) ? null : Math.ceil(price / profit);
 
+/** Whether someone has all blueprints an invention needs: the Tech I one, and those of the parts that are cheaper to build */
+function needsNote({ needs }) {
+  const missing = needs.filter((n) => !n.have), one = needs.length === 1;
+  const text = missing.length ? [cautionSign(), one ? ' No Tech I blueprint' : ` ${missing.length} of ${needs.length} blueprints missing`]
+    : one ? '✓ Tech I blueprint present' : `✓ All ${needs.length} blueprints present`;
+  const list = (title, some) => some.length > 0 && h('p', {}, h('strong', {}, `${title}: `), some.map((n) => n.name).join(', '));
+  return withCard(h('div', { class: `needs-note more-places ${missing.length ? 'caution-text' : 'good'}`, tabIndex: 0, 'aria-describedby': 'hover-card' }, text),
+    () => [list('Missing', missing), list('Present', needs.filter((n) => n.have)),
+      h('p', { class: 'quiet' }, one ? 'The parts are bought, so they need no blueprints.' : 'The Tech I blueprint, and those of the parts that are cheaper to build than to buy. A copy counts too, however few runs it has left.')]);
+}
+
 async function showInventionJobs() {
   const data = await pageData(`/invention?owner=${owner}&period=${inventionFilter.period}${inventionFilter.buy ? '&buy=1' : ''}`);
   const { period, rows } = data;
@@ -1373,6 +1384,7 @@ async function showInventionJobs() {
     { key: 'name', label: 'Tech II item', value: (r) => r.name, cell: (r) => itemCell(r, r.group) },
     { key: 'job', label: 'Job', help: 'Build with a Tech II blueprint you have, or invent one from a Tech I original', text: true, value: (r) => INVENTION_JOBS[r.job],
       cell: (r) => h('div', {}, h('strong', { class: r.job === 'build' ? 'build' : 'buy' }, INVENTION_JOBS[r.job]), h('small', { class: 'print-name', title: from(r) }, from(r)),
+        r.job === 'invent' && needsNote(r),
         r.job === 'invent' && inventButton({ blueprintId: r.blueprintId, sourceId: r.sourceId }, r.name, { label: 'Add to queue' })) },
     { key: 'jobProfit', label: 'Profit per job', help: 'Profit on everything one blueprint copy makes. For a Tech II original, on the job size from Settings.', value: (r) => r.jobProfit,
       cell: (r) => h('div', {}, colored(r.jobProfit, signed(r.jobProfit)), h('small', {}, plural(r.units, 'unit'))) },

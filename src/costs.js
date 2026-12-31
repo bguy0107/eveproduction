@@ -324,6 +324,17 @@ export function createCalculator(data, market, settings, owned = new Map(), sale
     return found;
   }
 
+  /** The blueprints of all parts that are built rather than bought to make this, down to the parts of parts. */
+  function partPrints(recipe, found = new Set([recipe.blueprintId])) {
+    for (const { typeID } of recipe.materials) {
+      const part = materialCost(typeID).build && data.recipeByProduct.get(typeID);
+      if (!part || found.has(part.blueprintId)) continue;
+      found.add(part.blueprintId);
+      partPrints(part, found);
+    }
+    return found;
+  }
+
   /** Full cost breakdown for a recipe, compared with Jita. */
   function evaluate(recipe, own = owned.get(recipe.blueprintId), runs = runsFor(recipe)) {
     const facility = facilities[recipe.kind];
@@ -370,6 +381,8 @@ export function createCalculator(data, market, settings, owned = new Map(), sale
      * maybe the decryptor to use and whether the copies for it are there (copied).
      */
     evaluateWith: evaluate,
+    /** The blueprints of the parts the cost counts as built, without the recipe's own. None when Settings has parts bought. */
+    partPrints: (recipe) => [...partPrints(recipe)].filter((id) => id !== recipe.blueprintId),
     inventionChance,
     /** The job fee of one attempt at inventing a blueprint, and of copying one run of the blueprint it is invented from. */
     inventionFee: (blueprintId) => scienceFee(data.recipes.get(blueprintId), 'invention'),
