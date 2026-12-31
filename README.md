@@ -773,8 +773,10 @@ So everything catches up by itself:
 
 So run it on a machine that stays on, such as a VPS, rather than a computer that sleeps. Nobody has to have the page open.
 
-**Jita Order Integrity**, at the top of every page, shows how much of yesterday and today the app has read the orders. Point at it,
-or tap it, for the hours of each of the last 7 days, and whether a day is being filled in. Below 95% it shows a warning sign. An item's page
+**Jita Order History Integrity (1y)**, at the top of every page, shows how much of the past year the app has the orders of. Point at it,
+or tap it, for how complete yesterday and today are, the hours of each of the last 7 days, and whether a day is being filled in. It shows a
+warning sign when the past year, or yesterday and today, are below 95%. With `JITA_FILL_DAYS` or `JITA_HISTORY_DAYS` below 365 it can't
+reach 100% at first, or at all, because it always counts a whole year. An item's page
 shows "15 of 24 hours" with a day that isn't complete.
 
 It says **Rebuilding** instead while any finished day of the past year still has missing hours that the app is going to fill in, and tells how

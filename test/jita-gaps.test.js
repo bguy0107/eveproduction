@@ -118,7 +118,8 @@ test('the integrity covers yesterday and today, and says what happens to each ga
   watch(db, DAY + 1, 0, 11, new Map(), lastRead(at(DAY + 1, 11.5)));
   const states = (options) => orderIntegrity(db, now, options).days.map((d) => d.state);
   const found = orderIntegrity(db, now, { pending: [DAY] });
-  assert.equal(found.percent, Math.round((12 + 11) / 35.5 * 100));
+  assert.equal(found.recent, Math.round((12 + 11) / 35.5 * 100));
+  assert.equal(found.percent, Math.round((24 + 12 + 11) / (365 * 24 + 11.5) * 100)); // days without readings count too
   assert.equal(found.rebuilding, 1);
   assert.equal(orderIntegrity(db, now, { pending: [DAY, DAY - 200] }).rebuilding, 2); // also days too old to be listed
   assert.equal(orderIntegrity(db, now).rebuilding, 1); // just after midnight, before the last copies are out
@@ -130,6 +131,10 @@ test('the integrity covers yesterday and today, and says what happens to each ga
   saveReplay(db, { day: DAY, sold: new Map(), minutes: 1440 });
   assert.deepEqual(states(), ['today', 'filled', 'live']);
   assert.equal(orderIntegrity(db, now).rebuilding, 0);
+  for (let day = DAY - 364; day < DAY; day++) saveReplay(db, { day, sold: new Map(), minutes: 1440 });
+  assert.equal(orderIntegrity(db, now).percent, 100);
+  db.prepare('DELETE FROM jita_sales_days WHERE day = ?').run(DAY - 100);
+  assert.equal(orderIntegrity(db, now).percent, 99); // never 100 with a day missing
   // Nothing was read for hours, so today is falling behind
   const late = orderIntegrity(db, at(DAY + 1, 20));
   assert.deepEqual([late.days[0].of, late.days[0].state], [1200, 'later']);

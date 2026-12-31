@@ -14,6 +14,7 @@ const MOST_DAYS = 365;
 const FILES_A_DAY = 50;
 const MAX_FAILURES = 3;
 const SHOWN_DAYS = 7;
+const YEAR_DAYS = 365;
 
 /**
  * The days whose sales weren't watched all the way, newest first. `wanted` is how many past days to have. When it is
@@ -147,8 +148,8 @@ export function createGapFiller({ db, wanted, contact, dbFile, now = Date.now, l
 }
 
 /**
- * How complete the readings of the Jita orders are: { percent, rebuilding, days }. The percentage covers yesterday and
- * today so far, and rebuilding is how many finished days still have hours to fill in.
+ * How complete the readings of the Jita orders are: { percent, recent, rebuilding, days }. percent covers the past
+ * 365 days and today so far, recent only yesterday and today, and rebuilding is how many finished days still have hours to fill in.
  * Null when they were never read. pending: the days still to be filled in; filling: the one under way.
  */
 export function orderIntegrity(db, now, { pending = [], filling = null, fills = true } = {}) {
@@ -156,7 +157,7 @@ export function orderIntegrity(db, now, { pending = [], filling = null, fills = 
   const { first } = db.prepare('SELECT MIN(day) AS first FROM jita_sales_days').get();
   const readAt = db.prepare('SELECT at FROM jita_reading').get()?.at ?? 0;
   if (first === null && !readAt) return null;
-  const known = watchedDays(db, today - SHOWN_DAYS + 1, today);
+  const known = watchedDays(db, today - YEAR_DAYS, today);
   // The time since the last reading only counts with the next one. By then it may turn out to be a gap.
   const upTo = now - readAt <= MAX_GAP_MS ? Math.max(readAt, today * DAY_MS) : now;
   const days = [];
@@ -172,7 +173,15 @@ export function orderIntegrity(db, now, { pending = [], filling = null, fills = 
     if (state === 'waiting') rebuild.add(day); // yesterday isn't pending until its last copies are out
     days.push({ date: toDate(day), watched, of, state });
   }
+  // The year always counts in full, so that days without any readings show.
+  let had = days[0].watched, gaps = 0;
+  for (let day = today - YEAR_DAYS; day < today; day++) {
+    const minutes = Math.min(known.get(day)?.minutes ?? 0, DAY_MINUTES);
+    had += minutes;
+    if (minutes < COMPLETE_MINUTES) gaps++;
+  }
+  const year = Math.round(had / (YEAR_DAYS * DAY_MINUTES + days[0].of) * 100);
   const recent = days.slice(0, 2);
   const sum = (key) => recent.reduce((all, d) => all + d[key], 0);
-  return { percent: sum('of') ? Math.round(sum('watched') / sum('of') * 100) : 100, rebuilding: rebuild.size, days };
+  return { percent: gaps ? Math.min(year, 99) : year, recent: sum('of') ? Math.round(sum('watched') / sum('of') * 100) : 100, rebuilding: rebuild.size, days };
 }
