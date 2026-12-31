@@ -24,6 +24,7 @@ import { marginRows, tradeMargin } from './margins.js';
 import { ownedUnits, searchItems, SHORTEST_SEARCH } from './search.js';
 import { copyStock, inventionJobs, techTwoCopies } from './invention.js';
 import { addInvention, changeInvention, copiesThere, inventedFrom, inventionPlacesToFill, planInventions, queuedInventions, readyToMove, removeInvention, unfinishedInventions, withCopies } from './invention-queue.js';
+import { bestRefiner, oreInstead } from './ore.js';
 import { addToQueue, changeJob, createStock, defaultPlaces, materialsOf, needMore, placeNamed, placesToFill, planQueue, QueueError, queuedJobs, removeJob, shoppingList, stepChecks, unfinishedJobs } from './queue.js';
 import { addWish, changeWish, clearWishes, removeWish, WishError, wishes, wishRows } from './wishlist.js';
 import { JOBS, jobRows, jobWaits } from './jobs.js';
@@ -661,6 +662,18 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
     return [...builds, ...inventions].map((j) => asked.data.types.get(j.build.typeId).name);
   }
 
+  /** What compressed ore could stand in for the minerals on a shopping list, bought where materials come from */
+  function oreFor(req, { data, prices: jita, settings }, { materialPrice, borrowed, supply }, shopping) {
+    const steps = (typeId) => {
+      const each = materialPrice(typeId);
+      // Hauling ore from Jita as well isn't what someone means who buys somewhere else. Minerals nobody sells there count at Jita's price on the list itself.
+      if (each === null || (borrowed.has(typeId) && !data.minerals.has(typeId))) return [];
+      const forSale = settings.materialPrice === 'sell' && !borrowed.has(typeId) ? supply?.steps(typeId) : null;
+      return forSale?.length ? forSale : [{ price: each, units: Infinity }];
+    };
+    return oreInstead(data, settings, bestRefiner(data, settings, accounts.userCharacters(req.user.id)), shopping, steps, jita.adjusted);
+  }
+
   const placesFromSettings = (req, data, places) => defaultPlaces(data, settingsOf(req.user, data.systems), places);
 
   api.get('/queue', async (req, res) => {
@@ -680,7 +693,9 @@ export function createServer({ db, config, esi, sso, accounts, sync, jobs, contr
       return { ...job, final: checks.get(job.build) ?? null, makes: withChecks(job.makes), moves: withChecks(job.moves), typeId: result.productId, name, units: result.units, buildCost, jita, estimate, usualPrice, profit, margin, dailyVolume };
     });
     const atJita = new Set(jobs.flatMap((j) => [...j.buying, ...j.parts]).map((b) => b.typeId).filter((id) => borrowed.has(id)));
-    await sendPacked(req, res, { ...picked, borrowed: [...atJita], unticked, jobs, shopping: shoppingList(jobs), places: Object.fromEntries(places), facilities: calculator.facilities });
+    const shopping = shoppingList(jobs);
+    const ore = oreFor(req, asked, { materialPrice: calculator.materialPrice, borrowed, supply: null }, shopping);
+    await sendPacked(req, res, { ...picked, borrowed: [...atJita], unticked, jobs, shopping, ore, places: Object.fromEntries(places), facilities: calculator.facilities });
   });
 
   api.post('/queue', (req, res) => {

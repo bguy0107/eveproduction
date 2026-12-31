@@ -2234,3 +2234,25 @@ test('the wait for a character is until the first of its extractors stops, on an
   saveColonies(db, 'char:3', [colony(4, 90, -5)]);
   assert.deepEqual(extractorWaits(db, data.types, ['char:1', 'char:2', 'char:3', 'char:4'], now), [600_000, 0]);
 });
+
+test('the Build Queue offers compressed ore for the minerals it still has to buy, at the yield from Settings', async (t) => {
+  const { db, browser } = await startApp(t);
+  const pilot = browser();
+  await pilot.signIn('1-basic');
+  db.prepare('UPDATE characters SET skill_levels = NULL').run();
+  await pilot.send('/api/queue', { method: 'POST', body: JSON.stringify({ blueprintId: 691 }) });
+  const settings = (more) => pilot.send('/api/settings', { method: 'PUT', body: JSON.stringify(more) });
+  assert.equal((await settings({ oreRig: 't9' })).status, 400);
+  assert.equal((await settings({ oreStructure: 'tatara', oreRig: 't2', oreSecurity: 'null', oreTax: 0, oreSkill: 5 })).status, 200);
+  const { shopping, ore } = await pilot.get('/queue');
+  assert.ok(ore.saved > 0 && ore.ores.length > 0);
+  assert.equal(ore.refiner, null);
+  assert.ok(Math.abs(ore.yields[0] - 0.53 * 1.12 * 1.055 * 1.15 * 1.1 * 1.1) < 1e-9);
+  for (const id of ore.replaces) {
+    const got = ore.ores.reduce((sum, o) => sum + (o.gives.find((g) => g.typeId === id)?.units ?? 0), 0) + (ore.minerals.find((b) => b.typeId === id)?.buy ?? 0);
+    assert.ok(got >= shopping.find((b) => b.typeId === id).buy);
+  }
+  // Ore nobody sells at the hub someone buys at doesn't count, though Jita has it
+  db.prepare('UPDATE hub_prices SET sell = NULL WHERE type_id > 62000').run();
+  assert.deepEqual((await pilot.get('/queue?station=60008494')).ore.ores, []);
+});

@@ -21,6 +21,11 @@ const STRUCTURES = {
   sotiyo: { material: 0.01, fee: 0.05 },
 };
 const RIGS = { none: 0, t1: 0.02, t2: 0.024 };
+// For reprocessing ore, see ore.js: what each structure adds to the yield, a rig to the base of 50%, and where that rig works better
+export const ORE_STRUCTURES = { station: 0, other: 0, athanor: 0.02, tatara: 0.055 };
+export const ORE_RIGS = { none: 0, t1: 0.01, t2: 0.03 };
+export const ORE_SECURITY = { high: 1, low: 1.06, null: 1.12 };
+export const ORE_IMPLANTS = { none: 0, 1: 0.01, 2: 0.02, 4: 0.04 };
 
 export const DEFAULT_SETTINGS = {
   materialPrice: 'sell',      // buy materials from sell orders, or with your own buy orders
@@ -48,18 +53,26 @@ export const DEFAULT_SETTINGS = {
   characterFees: true,        // work out both fees below from a character's skills and standings, once those are known
   salesTax: 3.375,            // percent, Accounting V
   brokerFee: 1.5,             // percent, Broker Relations V
+  oreStructure: 'station',    // where compressed ore is reprocessed
+  oreRig: 'none',
+  oreSecurity: 'high',        // of that place, for its rig
+  oreTax: 5,                  // percent of what comes out
+  oreImplant: 'none',         // what an implant adds to the yield, in percent
+  characterOre: true,         // use the skills of the character that gets the most out of ore, once those are known
+  oreSkill: 4,                // else the level of every skill for it
   shipHangar: 'none',         // the corporation hangar whose contents go to market, '1' to '7'
 };
 
 const LIMITS = {
   runs: [1, 10_000], defaultMe: [0, 10], facilityTax: [0, 10], reactionTax: [0, 10],
-  inventionSkill: [0, 5], salesTax: [0, 20], brokerFee: [0, 20],
+  inventionSkill: [0, 5], salesTax: [0, 20], brokerFee: [0, 20], oreTax: [0, 50], oreSkill: [0, 5],
 };
-const WHOLE = new Set(['runs', 'defaultMe', 'inventionSkill']);
+const WHOLE = new Set(['runs', 'defaultMe', 'inventionSkill', 'oreSkill']);
 const CHOICES = {
   materialPrice: ['sell', 'buy'], productPrice: ['sell', 'buy'],
   sellStation: STATIONS.map((s) => String(s.id)), materialsStation: ['same', ...STATIONS.map((s) => String(s.id))],
   structure: Object.keys(STRUCTURES), rig: Object.keys(RIGS), reactionRig: Object.keys(RIGS),
+  oreStructure: Object.keys(ORE_STRUCTURES), oreRig: Object.keys(ORE_RIGS), oreSecurity: Object.keys(ORE_SECURITY), oreImplant: Object.keys(ORE_IMPLANTS),
   shipHangar: ['none', '1', '2', '3', '4', '5', '6', '7'],
 };
 

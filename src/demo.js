@@ -24,6 +24,8 @@ const REFINERY = 1_030_000_000_002;
 
 const mineral = (typeID, name) => ({ typeID, name: { en: name }, groupID: 18, published: true, marketGroupID: 1, packagedVolume: 0.01 });
 const m = (typeID, quantity) => ({ typeID, quantity });
+const ore = (typeID, name, groupID, packagedVolume) => ({ typeID, name: { en: `Compressed ${name}` }, groupID, published: true, marketGroupID: 1, packagedVolume, portionSize: 100 });
+const holds = (typeID, materials) => ({ typeID, materials: materials.map(([materialTypeID, quantity]) => ({ materialTypeID, quantity })) });
 
 /** A tiny, made-up slice of EVE for running the app with no internet. */
 export const SAMPLE = {
@@ -35,10 +37,14 @@ export const SAMPLE = {
     { groupID: 334, name: { en: 'Construction Components' }, categoryID: 17 },
     { groupID: 333, name: { en: 'Datacores' }, categoryID: 17 },
     { groupID: 429, name: { en: 'Composite' }, categoryID: 4 },
+    { groupID: 460, name: { en: 'Scordite' }, categoryID: 25 },
+    { groupID: 457, name: { en: 'Kernite' }, categoryID: 25 },
+    { groupID: 462, name: { en: 'Veldspar' }, categoryID: 25 },
     { groupID: 1032, name: { en: 'Planet Solid - Raw Resource' }, categoryID: 42 },
   ],
   types: [
     mineral(34, 'Tritanium'), mineral(35, 'Pyerite'), mineral(36, 'Mexallon'), mineral(37, 'Isogen'),
+    ore(62516, 'Veldspar', 462, 0.001), ore(62520, 'Scordite', 460, 0.0015), ore(62536, 'Kernite', 457, 0.012),
     { typeID: 587, name: { en: 'Rifter' }, groupID: 25, published: true, marketGroupID: 1, packagedVolume: 2500 },
     { typeID: 691, name: { en: 'Rifter Blueprint' }, groupID: 105, published: true, marketGroupID: 1, basePrice: 2800000 },
     { typeID: 11371, name: { en: 'Wolf' }, groupID: 324, published: true, marketGroupID: 1, packagedVolume: 2500 },
@@ -67,6 +73,8 @@ export const SAMPLE = {
       reaction: { time: 10800, products: [m(16670, 10000)], materials: [m(35, 100000), m(36, 20000)] },
     } },
   ],
+  typeMaterials: [holds(62516, [[34, 400]]), holds(62520, [[34, 150], [35, 110]]), holds(62536, [[36, 60], [37, 120]])],
+  typeDogma: [[62516, 60377], [62520, 60377], [62536, 60378]].map(([typeID, value]) => ({ typeID, dogmaAttributes: [{ attributeID: 790, value }] })),
   systems: [
     { solarSystemID: 30000142, name: { en: 'Jita' }, securityStatus: 0.9459 },
     { solarSystemID: 30000144, name: { en: 'Perimeter' }, securityStatus: 0.9531 },
@@ -79,6 +87,7 @@ export const SAMPLE = {
     [34, 4.2, 3.9], [35, 18, 16], [36, 75, 70], [37, 210, 195], [587, 720_000, 610_000],
     [11371, 34_000_000, 31_000_000], [11545, 42_000, 38_000], [16670, 480, 430],
     [20172, 95_000, 88_000], [20410, 78_000, 71_000],
+    [62516, 8.6, 8.1], [62520, 12.5, 11.8], [62536, 172, 160],
   ],
 };
 
@@ -149,7 +158,7 @@ export function seedDemoAccount(db) {
     db.prepare('UPDATE corporations SET synced_at = ?, hangar_names = ?').run(Date.now(), JSON.stringify({ 1: 'Minerals', 2: 'Reactions', 3: 'Ready for market' }));
     const place = db.prepare('INSERT OR REPLACE INTO locations VALUES (?, ?, ?)');
     // Two encryption and some science skills, so some inventions lack one
-    db.prepare('UPDATE characters SET skill_levels = ?').run(JSON.stringify({ 21790: 4, 21791: 5, 23121: 3, 11453: 4, 11452: 4, 11450: 3, 11454: 4, 11445: 5, 11433: 4, 11442: 3, 11443: 4 }));
+    db.prepare('UPDATE characters SET skill_levels = ?').run(JSON.stringify({ 3385: 5, 3389: 5, 60377: 4, 60378: 4, 21790: 4, 21791: 5, 23121: 3, 11453: 4, 11452: 4, 11450: 3, 11454: 4, 11445: 5, 11433: 4, 11442: 3, 11443: 4 }));
     place.run(JITA_4_4, 'Jita IV - Moon 4 - Caldari Navy Assembly Plant', Date.now());
     place.run(AMARR, 'Amarr VIII (Oris) - Emperor Family Academy', Date.now());
     place.run(FACTORY, 'Perimeter - Sample Factory', Date.now());

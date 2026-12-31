@@ -1593,6 +1593,24 @@ const shoppingPanel = (shopping, atJita, key) => shopping.length > 0 && h('div',
   h('div', { class: 'step-line' }, h('p', { class: 'total' }, 'Still to buy for the whole queue: ', h('strong', {}, `${isk(shopping.reduce((sum, b) => sum + (b.total ?? 0), 0))} ISK`), ', ', volumeToBuy(shopping), ' to ship'), copyButton('shopping list for the whole queue', multibuy(shopping), 'Copy for Multibuy')),
   fold(key, h('span', {}, `Shopping list (${shopping.length})`), isk(shopping.reduce((sum, b) => sum + (b.total ?? 0), 0)), h('div', { class: 'scroll' }, h('table', {}, headRow('Material', 'To buy', 'Volume', 'Each', 'Total'),
     h('tbody', {}, shopping.map((b) => h('tr', {}, h('td', {}, itemCell(b, atJita.has(b.typeId) && AT_JITA)), h('td', {}, whole.format(b.buy)), volumeCell(b), h('td', {}, isk(b.each)), h('td', {}, isk(b.total)))))))));
+/** What compressed ore to buy instead of the minerals on that list, when that costs less */
+function orePanel(ore, shopping, atJita) {
+  if (!ore?.yields) return false;
+  const percent = (n) => `${Number((n * 100).toFixed(1))}%`, [low, high] = ore.yields.map(percent);
+  const whose = h('p', { class: 'quiet small' }, `Reprocessing gives ${low === high ? low : `${low} to ${high}, depending on the ore`}, with ${ore.refiner ? `the skills of ${ore.refiner}` : 'the skill level'} and the structure in your `, h('a', { href: '#settings' }, 'Settings'), '.');
+  if (!ore.ores.length) return h('div', { class: 'breakdown queue-list' }, h('p', {}, 'Buying the minerals costs less than compressed ore right now.'), whose);
+  const replaced = new Set(ore.replaces), list = [...ore.ores, ...ore.minerals], ship = (items) => items.reduce((sum, i) => sum + (i.volume ?? 0), 0);
+  const units = (items) => items.map((g) => `${whole.format(g.units)} ${g.name}`).join(', ');
+  return h('div', { class: 'breakdown queue-list' },
+    h('div', { class: 'step-line' }, h('p', { class: 'total' }, 'Compressed ore saves ', h('strong', { class: 'good' }, `${isk(ore.saved)} ISK`), ` (${percent(ore.saved / ore.before)}), with ${cubic(ship(list))} to ship instead of ${cubic(ore.volumeBefore)}`),
+      copyButton('shopping list with ore instead of minerals', multibuy([...list, ...shopping.filter((b) => !replaced.has(b.typeId))]), 'Copy with ore')),
+    fold('queue-ore', h('span', {}, `Ore to buy (${ore.ores.length})`), isk(ore.total), [
+      h('div', { class: 'scroll' }, h('table', {}, headRow('Ore and minerals', 'To buy', 'Volume', 'Each', 'Total'), h('tbody', {},
+        ore.ores.map((o) => h('tr', {}, h('td', {}, itemCell(o, `${percent(o.share)} gives ${units(o.gives)}`)), h('td', {}, whole.format(o.buy)), volumeCell(o), h('td', {}, isk(o.each)), h('td', {}, isk(o.total)))),
+        ore.minerals.map((b) => h('tr', {}, h('td', {}, itemCell(b, atJita.has(b.typeId) && AT_JITA)), h('td', {}, whole.format(b.buy)), volumeCell(b), h('td', {}, isk(b.each)), h('td', {}, isk(b.total))))))),
+      sumList([['Ore and the minerals still to buy', isk(ore.total - ore.tax)], ['Reprocessing tax', isk(ore.tax)], ['Minerals only', isk(ore.before)]]),
+      ore.spare.length > 0 && h('p', { class: 'small' }, `Left over, and not counted as worth anything: ${units(ore.spare)}.`), whose]));
+}
 const placeList = (places) => h('datalist', { id: 'build-places' }, Object.values(places).sort((a, b) => a.localeCompare(b)).map((name) => h('option', { value: name })));
 const sayUnticked = (names) => notify(`There is more to buy for ${names.join(' and ')} now, so “Buy what you’re missing” isn’t ticked any more.`);
 const queueSeen = new Set(); // the jobs that were drawn before, so a new one can start unfolded
@@ -1880,6 +1898,7 @@ async function showQueue(place) {
         traderSelect()),
       unreadNote({ station, from, unread }),
       shoppingPanel(shopping, atJita, 'queue-shopping'),
+      orePanel(data.ore, shopping, atJita),
       foldAll(buildFolds, jobs, () => showQueue(true)),
       jobs.map((job) => queuePanel(job, change, built, market, atJita)),
       placeList(built),
@@ -3146,6 +3165,14 @@ async function showSettings() {
     place('reactPlace', 'Station or structure', s.onlyPlaces.react, 'New jobs in the Build Queue start with this as React at. Left empty, it is your only station in this system.'),
     choice('reactionRig', 'Material rig', rigs),
     number('reactionTax', 'Facility tax (%)'))),
+  h('section', { class: 'panel' }, h('h2', {}, 'Reprocessing'), h('p', { class: 'quiet' }, 'For the compressed ore the Build Queue compares with minerals.'), h('div', { class: 'fields' },
+    choice('oreStructure', 'Structure', [['station', 'NPC station'], ['athanor', 'Athanor'], ['tatara', 'Tatara'], ['other', 'Another structure']]),
+    choice('oreRig', 'Reprocessing rig', [['none', 'No rig'], ['t1', 'Tech I'], ['t2', 'Tech II']], 'Counts for every kind of ore. Ignored in an NPC station.'),
+    choice('oreSecurity', 'Security', [['high', 'High'], ['low', 'Low'], ['null', 'Null, or a wormhole']], 'Rigs work better in low and null security.'),
+    number('oreTax', 'Reprocessing tax (%)', '5 in NPC stations, and less with good standings. The owner of a structure sets it.'),
+    choice('oreImplant', 'Implant', [['none', 'None'], ['1', '1%'], ['2', '2%'], ['4', '4%']]),
+    check('characterOre', 'Use my best character’s skills', 'Whoever gets the most out of ore. Turn this off to use the level here instead. It also counts while the app doesn’t know any skills.'),
+    number('oreSkill', 'Reprocessing skill level', 'Used for Reprocessing, Reprocessing Efficiency and the skills for each ore', 1))),
   h('section', { class: 'panel' }, h('h2', {}, 'Ready To Sell'), h('div', { class: 'fields' },
     choice('shipHangar', 'Corporation hangar', [['none', 'None'], ...[1, 2, 3, 4, 5, 6, 7].map((n) => {
       const count = s.hangarCounts[n] ?? 0;

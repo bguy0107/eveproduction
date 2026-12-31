@@ -18,6 +18,8 @@ CREATE TABLE IF NOT EXISTS stargates (from_id INTEGER, to_id INTEGER, PRIMARY KE
 -- number is its place from the star, which its name ends with. name is only for the few that have one of their own.
 CREATE TABLE IF NOT EXISTS planets (id INTEGER PRIMARY KEY, number INTEGER NOT NULL, name TEXT);
 CREATE TABLE IF NOT EXISTS blueprint_defs (id INTEGER PRIMARY KEY, data TEXT NOT NULL);
+-- What compressed ore is reprocessed into: portion is the size of a batch, skill_id the skill for it, and materials what a batch holds, as JSON: { type: units }
+CREATE TABLE IF NOT EXISTS ores (id INTEGER PRIMARY KEY, portion INTEGER NOT NULL, skill_id INTEGER, materials TEXT NOT NULL);
 
 -- Market data
 CREATE TABLE IF NOT EXISTS prices (

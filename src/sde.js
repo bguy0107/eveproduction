@@ -8,14 +8,18 @@ const LATEST_URL = 'https://sde.evetech.net/tranquility/latest/';
 /** The group of booster formulas, which NPCs don't sell although EVE's data has a price for them */
 const PLAYERS_ONLY = 'Biochemical Reaction Formulas';
 // Raise this when more of the items is kept, so databases that lack it download them again.
-const FORMAT = 5; // some databases already say 3
+const FORMAT = 6; // some databases already say 3
+const ORE_SKILL = 790; // the attribute that says which skill reprocesses something
+const ASTEROID = 25, MINERALS = 'Mineral';
 // Each part is downloaded and stored on its own. The map is small, so it doesn't have to wait for the items.
 const PARTS = [
   { tables: ['mapSolarSystems', 'mapStargates'], store: (db, [systems, stargates]) => storeMap(db, { systems, stargates }) },
-  { tables: ['types', 'groups', 'blueprints'], format: FORMAT,
-    store: (db, [types, groups, blueprints]) => storeItems(db, { types, groups, blueprints }) },
+  { tables: ['types', 'groups', 'blueprints', 'typeMaterials', 'typeDogma'], format: FORMAT,
+    // Large, and only one attribute is needed
+    pick: { typeDogma: ({ typeID, dogmaAttributes }) => ({ typeID, dogmaAttributes: dogmaAttributes?.filter((a) => a.attributeID === ORE_SKILL) }) },
+    store: (db, [types, groups, blueprints, typeMaterials, typeDogma]) => storeItems(db, { types, groups, blueprints, typeMaterials, typeDogma }) },
   // Large, so only what is needed of each planet stays in memory.
-  { tables: ['mapPlanets'], pick: ({ planetID, celestialIndex, uniqueName }) => ({ planetID, celestialIndex, uniqueName }), store: (db, [planets]) => storePlanets(db, planets) },
+  { tables: ['mapPlanets'], pick: { mapPlanets: ({ planetID, celestialIndex, uniqueName }) => ({ planetID, celestialIndex, uniqueName }) }, store: (db, [planets]) => storePlanets(db, planets) },
 ];
 const JITA = 30000142;
 const HIGH_SECURITY = 0.45; // shown as 0.5 in the game
@@ -53,7 +57,7 @@ export async function updateStaticData(db, { contact, log = console.log, onStore
     });
     if (Number(have.format ?? 0) >= format && tables.every((name, i) => have[name] === String(latest[i].version))) continue;
     if (!changed) log(`Downloading EVE static data, release ${index.release}…`);
-    store(db, await Promise.all(latest.map((table) => readTable(new URL(table.jsonl.url, LATEST_URL), contact, pick))));
+    store(db, await Promise.all(latest.map((table, i) => readTable(new URL(table.jsonl.url, LATEST_URL), contact, pick?.[tables[i]]))));
     tables.forEach((name, i) => { have[name] = latest[i].version; });
     if (format) have.format = format;
     setMeta(db, 'sde_version', Object.entries(have).filter(([name]) => name).map((entry) => entry.join('=')).join(';'));
@@ -88,10 +92,10 @@ function storeMap(db, { systems, stargates }) {
   });
 }
 
-function storeItems(db, { types, groups, blueprints }) {
+function storeItems(db, { types, groups, blueprints, typeMaterials = [], typeDogma = [] }) {
   const groupById = new Map(groups.map((g) => [g.groupID, g]));
   transaction(db, () => {
-    db.exec('DELETE FROM types; DELETE FROM blueprint_defs;');
+    db.exec('DELETE FROM types; DELETE FROM blueprint_defs; DELETE FROM ores;');
     const addType = db.prepare('INSERT INTO types (id, name, group_name, category_id, market_group_id, volume, published, base_price) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
     for (const t of types) {
       const group = groupById.get(t.groupID);
@@ -107,6 +111,15 @@ function storeItems(db, { types, groups, blueprints }) {
       addBlueprint.run(b.blueprintTypeID, JSON.stringify({
         maxRuns: b.maxProductionLimit, activities: b.activities,
       }));
+    }
+
+    const holds = new Map(typeMaterials.map((m) => [m.typeID, m.materials ?? []]));
+    const skills = new Map(typeDogma.map((d) => [d.typeID, d.dogmaAttributes?.find((a) => a.attributeID === ORE_SKILL)?.value]));
+    const addOre = db.prepare('INSERT INTO ores VALUES (?, ?, ?, ?)');
+    for (const t of types) {
+      // Only compressed ore is worth hauling. Older kinds are called "Batch Compressed".
+      if (!t.published || !t.marketGroupID || !holds.get(t.typeID)?.length || groupById.get(t.groupID)?.categoryID !== ASTEROID || !/^(Batch )?Compressed /.test(t.name?.en)) continue;
+      addOre.run(t.typeID, t.portionSize ?? 1, skills.get(t.typeID) ?? null, JSON.stringify(Object.fromEntries(holds.get(t.typeID).map((m) => [m.materialTypeID, m.quantity]))));
     }
   });
 }
@@ -168,5 +181,10 @@ export function loadStaticData(db) {
       inventions.set(product.typeID, options);
     }
   }
-  return { types, systems, jitaJumps, jitaSafeJumps, recipes, recipeByProduct, inventions };
+  const minerals = new Set([...types.values()].filter((t) => t.group === MINERALS).map((t) => t.id));
+  // Compressed ore with minerals in it, which leaves out ice and most moon ore
+  const ores = db.prepare('SELECT * FROM ores').all().map((o) => ({ id: o.id, portion: o.portion, skillId: o.skill_id,
+    materials: new Map(Object.entries(JSON.parse(o.materials)).map(([id, n]) => [Number(id), n]).filter(([id]) => types.has(id))) }))
+    .filter((o) => types.has(o.id) && [...o.materials.keys()].some((id) => minerals.has(id)));
+  return { types, minerals, ores, systems, jitaJumps, jitaSafeJumps, recipes, recipeByProduct, inventions };
 }

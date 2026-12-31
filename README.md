@@ -423,9 +423,25 @@ Everyone has a queue of their own. A blueprint you add is a job.
 - **Shipping cost** is what you expect to pay to move things for a job, in ISK. Type it in full or short, like 25,000,000 or 25m. It is for the whole job, so check it
   when you change the runs. It counts in the job's total cost, cost each, profit and margin.
 - **End product volume** is the m³ of everything the job makes, for all its runs, with ships packaged.
+- **Compressed ore instead of minerals** shows under the shopping list when it costs less. See [Compressed ore](#compressed-ore).
 - **Volume to ship** is the m³ of what is still to buy, for each job and for the whole queue, with ships packaged.
 - **Times** are for the runs and the blueprint's TE. Skills, structures and rigs make jobs faster, and aren't counted.
 - **Not included:** the price of blueprint originals, and shipping you haven't filled in.
+
+## Compressed ore
+
+Under the Build Queue's shopping list is what you'd save by buying compressed ore for the minerals on it, with the ore to buy, which minerals to still buy, and what is left over.
+**Copy with ore** copies the whole shopping list with the ore in place of the minerals. When minerals cost less, it says so.
+
+- **The mix** is worked out over all the minerals together, because most ores hold several. Any compressed ore with minerals in it can be part of it, moon ore too. It is bought where materials come from, in whole
+  batches. An ore that would save less than 0.1% is left out, so there is less to buy.
+- **Yield:** `(50% + rig) × security × structure × (1 + 3% × Reprocessing) × (1 + 2% × Reprocessing Efficiency) × (1 + 2% × the skill for that ore) × implant`. A rig adds 1% (Tech I) or 3% (Tech II),
+  and works 6% better in low security and 12% better in null security or a wormhole. An Athanor adds 2% and a Tatara 5.5%. Fill in yours under Reprocessing in Settings, which starts with an NPC station in high security.
+- **Skills** are those of whichever of your characters gets the most out of ore. Until they are known, or with "Use my best character's skills" turned off, the level in Settings counts.
+- **Reprocessing tax** is a share of what comes out, at CCP's adjusted prices, and is part of the cost.
+- **Left-over minerals** count as worth nothing, though you can use or sell them.
+- **Not included:** moving the ore to where you reprocess it and the minerals to where you build. The volume of both is shown. The costs of the jobs themselves still count minerals at their market price.
+- **One rig for everything:** in the game a smaller rig only covers asteroid ore, moon ore or ice. The app takes yours to cover all ore.
 
 ## Wish List
 
@@ -695,6 +711,7 @@ With [Node.js](https://nodejs.org) 22.13 or newer you can also run it without Do
 | `src/fees.js` | Sales tax and broker fee from a character's skills and standings |
 | `src/margins.js` | What is left between a station's buy and sell orders after fees |
 | `src/stations.js`, `src/hubs.js` | The trade hubs, and prices and sales at those besides Jita |
+| `src/ore.js` | Yields of compressed ore, and the cheapest mix of ore and minerals for a shopping list |
 | `src/invention-queue.js` | The Invention Queue: what each job buys, copies and moves, and what comes out |
 | `src/invention.js` | Tech II jobs to build or invent with the blueprints someone has |
 | `src/sync.js`, `src/jobs.js`, `src/contracts.js` | Reads assets and blueprints, industry jobs, and contracts |
