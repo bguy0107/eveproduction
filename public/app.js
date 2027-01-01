@@ -2988,6 +2988,19 @@ async function showOrders() {
   const sideName = (o) => [o.buy ? 'Buy order' : 'Sell order', !orderFilter.station && ` at ${o.location ?? 'an unknown location'}`];
   // Every digit counts when prices are this close.
   const exact = (n) => (n >= 1000 && Number.isInteger(n) ? whole : cents).format(n);
+  const marginCell = (o) => {
+    if (o.margin === null) return h('span', { class: 'quiet', title: compared(o) ? 'Without both a buy and a sell order at the station there is no margin.' : 'The app has no prices to compare right now.' }, '–');
+    const { sell, buy } = o.market;
+    // Without a minimum only a loss stands out.
+    const color = lowMargin(o) || (orderFilter.minMargin === '' && o.margin < 0) ? 'bad' : orderFilter.minMargin === '' ? '' : 'good';
+    return withCard(h('span', { class: `more-places ${color}`, tabIndex: 0, 'aria-describedby': 'hover-card' }, marginText(o.margin)), () => h('table', {}, h('tbody', {}, [
+      ['Lowest sell order', exact(sell)],
+      ['Highest buy order', exact(buy)],
+      ['Between them', exact(sell - buy)],
+      ['Margin before fees', marginText((sell / buy - 1) * 100)],
+      [h('strong', {}, 'Margin after fees'), h('strong', {}, marginText(o.margin))],
+    ].map(([label, value]) => h('tr', {}, h('td', {}, label), h('td', {}, value))))));
+  };
   const columns = [
     { key: 'name', label: 'Item', value: (o) => o.name, cell: (o) => o.hasPage ? itemCell(o, sideName(o), { whose: 'all' })
       : wishable(h('div', { class: 'item' }, itemPicture(o), h('div', {}, o.name, h('small', {}, sideName(o)))), o) },
@@ -3002,6 +3015,7 @@ async function showOrders() {
       cell: (o) => h('div', { title: ORDER_NOTES[o.state] }, h('span', { class: `order-state ${o.state}` }, orderStateName(o)),
         o.state === 'beaten' && h('small', { title: `${whole.format(o.unitsAhead)} units at a better price` }, `${whole.format(o.ahead)} order${o.ahead > 1 ? 's' : ''} ahead`),
         o.also?.orders > 0 && h('small', { title: 'Your other orders for this item at this station. They aren’t listed, because this one has the best price of yours.' }, `+${whole.format(o.also.orders)} more of yours`)) },
+    { key: 'margin', label: 'Margin', help: 'What is left between the lowest sell and the highest buy order at the station, after broker fees and sales tax, as a share of what buying costs', value: (o) => o.margin, cell: marginCell },
     { key: 'stationSales', label: ['Station sell', h('small', {}, 'per day')], help: 'About how many units sell per day from sell orders at the order’s station, over the last 30 days', value: (o) => o.stationSales?.bySell ? (o.stationSales.bySell.low + o.stationSales.bySell.high) / 2 : null, cell: stationSalesCell },
     { key: 'price', label: 'Your price', help: 'For one unit', value: (o) => o.price, cell: (o) => exact(o.price) },
     { key: 'rival', label: 'Best other price', help: 'The lowest sell or highest buy order of someone else at the same station', value: (o) => o.rival,
@@ -3029,6 +3043,7 @@ async function showOrders() {
     `${o.name} ${o.group ?? ''} ${o.location ?? ''}`.toLowerCase().includes(orderFilter.text.toLowerCase()));
   const matches = () => orderFilter.state === 'best' ? chosen() : chosen().filter((o) => !isSettled(o));
   const grid = table(columns, matches(), orderSort, rows.length ? 'Nothing matches these filters. Orders at other stations show when you pick All stations.' : `${count.name} has no open market orders.`);
+  grid.box.classList.add('order-list');
   const total = h('p', { class: 'total', role: 'status' });
   const drawTotal = () => {
     const shown = matches(), all = chosen();
@@ -3067,6 +3082,7 @@ async function showOrders() {
     total, grid.box,
     h('p', { class: 'quiet small' }, 'Only orders placed at the same station count, so a buy order from a nearby system that also reaches it doesn’t. Orders of your other characters and of corporations you can see here don’t count as competition. Of several for the same item, only the one with your best price is listed, and none once that is the lowest sell or highest buy. Pick the status Best price to see those too. The ISK totals count them all. Buy orders with a higher minimum amount than yours are left out.'),
     h('p', { class: 'quiet small' }, 'Each item is checked on its own, every 5 minutes at first. After its status has stayed the same for more than 2 checks, the wait doubles each time, up to 1 hour. It goes back to 5 minutes when the status changes, or when you place an order for the item or change your price. Opening this page, or pressing Refresh all orders, checks everything older than 5 minutes right away. EVE has nothing newer before that. After you press Open, an item says Pending Refresh until it is checked again about 5 minutes later. EVE updates the list of your own orders every 20 minutes, so a new order can take that long to show.'),
+    h('p', { class: 'quiet small' }, 'Margin is what is left when you buy at the highest buy order and sell at the lowest sell order at the station right now, after broker fees and sales tax, as a share of what buying costs. Your own orders count among those two, and it is red below the minimum margin you fill in at the top and green from there up. Without a minimum, only a loss is red. Point at it for both prices and the margin before fees.'),
     h('p', { class: 'quiet small' }, 'Station sell per day is about how many units people buy per day from sell orders at the station your order is in. Sales to buy orders don’t count. It is the average of the last 30 days, or of as many of them as the app has. EVE doesn’t publish sales for a single station, so the app estimates them from how orders change: the low figure surely sold, and the high one adds orders that sold out or were cancelled. Point at it for the sales to buy orders and the real figure of the whole region. It shows – outside the five trade hubs, and while the station has no estimates yet.'),
     h('p', { class: 'quiet small' }, 'A flame 🔥 means that prices keep changing: others placed an order or changed a price 3 or more times in the last 4 hours. An ice cube 🧊 means that nobody did in the last 24 hours. Items in between get neither. Only the 10 best-priced orders of others count, on the same side as yours at the same station. Units that sell aren’t a change. These two only inform: they don’t change the order of the list or the number in the menu.'),
     h('p', { class: 'quiet small' }, 'A red stop sign means that the item’s margin is below the minimum you fill in at the top. That is what is left when you buy at the highest buy order and sell at the lowest sell order at the station, with your own orders among them, after broker fees and sales tax. An item without a buy or a sell order there has no margin, so it gets no sign. Point at the sign to see whether small orders are the cause. Orders in front are small while together they are 10% or less of what sells in a day, on the buy and on the sell side each. If the margin is high enough without them, the sign says to leave your order alone, because the margin should recover once they sell. If it isn’t, the margin really is too thin. Your own orders are never skipped. The number in the menu leaves out all orders with a stop sign. ', feesFrom('each trade hub')),

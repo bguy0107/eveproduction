@@ -138,7 +138,9 @@ tbody tr:hover td { background: color-mix(in srgb, var(--accent) 6%, transparent
 .job-status.ready { color: var(--accent); }
 .job-status.paused { color: var(--warn); }
 /* A little tighter, so every column fits next to the menu */
-.contract-list > table > :is(thead, tbody) > tr > :is(th, td) { padding-inline: .55rem; }
+:is(.contract-list, .order-list) > table > :is(thead, tbody) > tr > :is(th, td) { padding-inline: .55rem; }
+/* Twelve columns need more room than other pages do. */
+main:has(.order-list) { max-width: 1560px; }
 .unfold { flex: none; width: 1.75rem; margin: 0 -.35rem; padding: .2rem 0; border: 0; background: none; color: var(--quiet); text-align: center; }
 button.unfold:hover { color: var(--text); }
 button.unfold::before { content: "▸"; }

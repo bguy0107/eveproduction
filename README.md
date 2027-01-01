@@ -738,6 +738,9 @@ Each order is compared with everyone else's orders for the same item at the same
 - **Pending Refresh** shows after you press Open for an order, because you may be changing it in the game. The item is checked again 5
   minutes later, when EVE's prices are sure to be newer, and starts over at checks every 5 minutes. "Refresh all orders" can end the wait
   sooner, if EVE already has newer prices.
+- **Margin** is what is left when you buy at the highest buy order and sell at the lowest sell order at that station, after [your broker fees and sales tax](#trading-fees),
+  as a share of what buying costs. It is as fresh as the item's last check. Your own orders count among those two, and it is the margin that the [stop sign](#the-stop-sign) compares
+  with your minimum: it is red below the **Minimum margin %** and green at or above it. Without a minimum, only a loss is red. Point at it for both prices, the difference in ISK and the margin before fees. It shows "–" without both a buy and a sell order there.
 - **Station sell per day** is about how many units people buy per day from sell orders at the order's own station, as a low and a high figure. Sales to
   buy orders don't count. It covers the last 30 days, or as many of those as the app has. These are the [estimates for the trade hubs](#prices-and-sales-at-the-trade-hubs).
   Point at it for the sales to buy orders, how many days it is based on, and what the whole region really sold per day. It shows "–" at stations and structures
