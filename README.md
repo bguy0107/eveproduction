@@ -404,7 +404,7 @@ The margin is what is left when you buy with a buy order at the highest buy pric
 - **Station** starts on Jita 4-4. The others are Amarr VIII (Oris) - Emperor Family Academy, Dodixie IX - Moon 20 - Federation Navy Assembly Plant,
   Rens VI - Moon 8 - Brutor Tribe Treasury and Hek VIII - Moon 12 - Boundless Creation Factory. Buying at one and selling at another isn't covered. Their prices are read right after Jita's.
   The choice here is separate from the one that [What To Build, the Build Queue and item pages](#how-costs-are-worked-out) share. All other pages use Jita prices.
-- **Sold per day in region** covers the station's region (The Forge, Domain, Sinq Laison, Heimatar or Metropolis), over the period you pick. Items below 1 a day, and items whose sales history hasn't loaded yet, are left out.
+- **The filter for how many sell a day** covers the station's region (The Forge, Domain, Sinq Laison, Heimatar or Metropolis), over the period you pick. Items below 1 a day there, and items whose sales history hasn't loaded yet, are left out.
 - **Sold per day at station** is about how many units sell per day from sell orders at the station itself, over the period you pick but never more than the last 30 days. Point at it for
   sales to buy orders and how many days it is based on. It is the same [estimate](#data-limitations) as on Market Orders, because EVE doesn't publish sales per station.
 - **Very high margins** usually come from a 0.01 ISK buy order or a lone overpriced sell order. The maximum margin hides them.

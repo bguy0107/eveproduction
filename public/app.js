@@ -1332,8 +1332,6 @@ async function showMargins() {
         onclick: (e) => openMarket(e.currentTarget, r.typeId, r.name, showSales(r.typeId, r.name, perDay(r.dailyVolume), salesSpan, station, r.sell)) })) },
     { key: 'price', label: 'Unit price', help: `What you pay for one: the highest buy order in ${station.short}, before the broker fee. Point at a price to see what it sells for.`, value: (r) => r.buy,
       cell: (r) => h('span', { title: `Lowest sell order: ${isk(r.sell)}` }, isk(r.buy)) },
-    { key: 'sales', label: ['Sold per day', h('small', {}, 'in region')], help: salesSpan, value: (r) => r.dailyVolume,
-      cell: (r) => perDay(r.dailyVolume) },
     local.column,
     { key: 'margin', label: 'Margin', help: 'What is left after broker fees and sales tax, as a share of what buying costs', value: (r) => r.margin,
       cell: (r) => h('span', { class: r.margin < 0 ? 'bad' : r.margin > 0 ? 'good' : '' }, marginText(r.margin)) },
@@ -1382,7 +1380,7 @@ async function showMargins() {
     total, grid.box, archiveNote(data.archive, inJita ? undefined : `Sales history for ${station.region}`),
     h('p', { class: 'quiet small' }, `After a ${feeText(data.brokerFee)} broker fee on both orders and ${feeText(data.salesTax)} sales tax on the sale. Prices in ${station.short} from ${time(station.pricesAt)}. `, feesFrom(station.short, data.standingsKnown)),
     h('p', { class: 'quiet small' }, h('span', { class: 'sign' }), ` Building this item costs less than the highest buy order, with your build settings${inJita ? '' : ' and materials from Jita'}. Point at the sign for the numbers.`),
-    h('p', { class: 'quiet small' }, `Very high margins usually come from a buy order far below what the item is worth, such as 0.01 ISK, or from a lone sell order far above it. The maximum margin hides them. Items with an open buy or sell order in ${station.short} on the Market Orders page aren’t listed. To see everything, empty the margin and profit fields and pick Sells 1+ a day. ${local.note} Blueprints aren’t listed, because the app keeps no sales history for them.`));
+    h('p', { class: 'quiet small' }, `Very high margins usually come from a buy order far below what the item is worth, such as 0.01 ISK, or from a lone sell order far above it. The maximum margin hides them. Items with an open buy or sell order in ${station.short} on the Market Orders page aren’t listed. To see everything, empty the margin and profit fields and pick Sells 1+ a day, which counts sales across ${station.region}. ${local.note} Blueprints aren’t listed, because the app keeps no sales history for them.`));
 }
 
 // ---- Market Signals ----
