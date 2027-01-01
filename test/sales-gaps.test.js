@@ -174,7 +174,7 @@ test('it takes more processor cores while nobody uses the app, and one again as 
   const cores = [];
   const reader = { close: async () => {}, saveReplay: () => saveReplay(db, replayed(DAY), 0),
     listReplay: async () => [22, 22.5, 23, 23.5].map((hours) => ({ at: at(DAY, hours) })),
-    readReplay: async (file, n) => { cores.push(n); time += 1800_000; if (cores.length === 3) activity.seen(); } };
+    readReplay: async (file, n) => { cores.push(n); time += 15 * 60_000; if (cores.length === 3) activity.seen(); } };
   await createGapFiller({ db, wanted: null, now: () => at(DAY + 1, 1), log: () => {}, gapMs: 0, idle: activity.idle, openReader: () => reader }).run();
   const most = Math.min(availableParallelism(), 4);
   assert.deepEqual(cores, [1, 1, most, 1]);

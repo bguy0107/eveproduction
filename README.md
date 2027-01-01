@@ -933,7 +933,7 @@ an update it goes on with the days that are left, and only starts the day it was
 - Any finished day with less than 23 hours is worked out again in full, once EVE Ref has all its copies. That is after 00:30
   EVE time, so hours missed today are filled in tomorrow.
 - It takes a few minutes and about 930 MB of download for each day, and up to about 1 GB of memory for the app meanwhile.
-- **It goes faster while nobody uses the app.** Unpacking the copies is most of the work. After an hour without anyone, the app uses up to four processor cores
+- **It goes faster while nobody uses the app.** Unpacking the copies is most of the work. After 30 minutes without anyone, the app uses up to four processor cores
   for that, and as soon as someone is back it uses one again. A tab that is only open doesn't count as use. On a server with 2 cores a day of sales then takes about
   2 minutes and 20 seconds instead of 2:50, and with 4 cores about 1:30. With 1 core there is no difference. Prices, orders and wallets refresh as always,
   because skipping those would leave gaps.
