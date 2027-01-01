@@ -15,7 +15,7 @@ import {
 } from './history.js';
 import { jitaChanges, PRICE_DAYS, stationItem } from './station-history.js';
 import { orderIntegrity } from './sales-gaps.js';
-import { nextEstimateAt } from './station-sales.js';
+import { createStationSales, nextEstimateAt } from './station-sales.js';
 import { NotAllowedError } from './accounts.js';
 import { LoginExpiredError, loginScopes } from './sso.js';
 import { characterFees } from './fees.js';
@@ -28,7 +28,7 @@ import { ownedUnits, searchItems, SHORTEST_SEARCH } from './search.js';
 import { copyStock, inventionJobs, techTwoCopies } from './invention.js';
 import { addInvention, changeInvention, changeInventionSetup, copiesThere, inventedFrom, inventionPlacesToFill, planInventions, queuedInventions, readyToMove, removeInvention, unfinishedInventions, withCopies } from './invention-queue.js';
 import { bestRefiner, onTopOf, oreInstead, withOreAt } from './ore.js';
-import { addToQueue, changeJob, changeJobSetup, createStock, defaultPlaces, materialsOf, needMore, placeNamed, placesToFill, plain, planQueue, QueueError, queuedJobs, removeJob, shoppingList, stepChecks, unfinishedJobs, useOreInAll } from './queue.js';
+import { addToQueue, bestToQueue, changeJob, changeJobSetup, createStock, defaultPlaces, materialsOf, needMore, placeNamed, placesToFill, plain, planQueue, QueueError, queuedCounter, queuedJobs, removeJob, shoppingList, stepChecks, unfinishedJobs, useOreInAll } from './queue.js';
 import { addWish, changeWish, clearWishes, removeWish, WishError, wishes, wishRows } from './wishlist.js';
 import { JOBS, jobRows, jobWaits } from './jobs.js';
 import { buildAsks, deliveredJobs, findStepJobs, inventionAsks } from './step-jobs.js';
@@ -286,6 +286,14 @@ export function createServer({ db, config, activity = null, gaps = null, esi, ss
   }
 
   const sharedTrades = createSharedTrades(db);
+  const stationSales = createStationSales(db);
+  const STATION_SALES_DAYS = 30; // as on Market Orders
+  /** Adds what each item sells per day at the station itself. atStation tells over how many days, and stationSold is null while there are none. */
+  async function withStationSales(station, period, rows) {
+    const days = Math.min(period || STATION_SALES_DAYS, STATION_SALES_DAYS);
+    const { salesDays, share, sold } = await stationSales(station, rows.map((r) => r.typeId), days);
+    return { atStation: { days, salesDays, share }, rows: rows.map((r) => ({ ...r, stationSold: sold.get(r.typeId) ?? null })) };
+  }
   const hubTrades = createHubTrades(db);
   const signals = createSignals(db);
   const placeName = (data, id, name) => name ?? data.systems.get(id)?.name ?? (id ? `Unknown location ${id}` : 'Unknown location');
@@ -474,26 +482,28 @@ export function createServer({ db, config, activity = null, gaps = null, esi, ss
     const calculator = calculatorWith({});
     const span = station === JITA ? periodsFor(req, data, 30) : hubPeriodsFor(req, station);
     const sales = station === JITA ? await salesFor(asked, span.period) : await hubSales(asked, station, prices, span.period);
-    const mine = usableBlueprints(req), { unsold } = market();
+    const mine = usableBlueprints(req), { unsold } = market(), queued = queuedCounter(db, req.user.id, holdings.blueprints);
     const toBuy = (typeId) => {
       const found = blueprintToBuy(data, typeId, mine, unsold), type = data.types.get(found?.typeId);
       return found && { name: type.name, price: type.basePrice ?? null, invent: found.invent };
     };
     await sendPacked(req, res, {
-      ...picked, facilities: calculator.facilities, ...span,
-      rows: blueprintRows(data, calculator, owned, holdings.assets, holdings.blueprints, sales, toBuy),
+      ...picked, facilities: calculator.facilities, ...span, productPrice: asked.settings.productPrice,
+      ...await withStationSales(station, span.period, blueprintRows(data, calculator, owned, holdings.assets, holdings.blueprints, sales, toBuy)
+        .map((r) => ({ ...r, queued: r.owned ? queued.of(r.blueprintId) : queued.toGet(r.blueprintId) }))),
     });
   });
 
   api.get('/invention', async (req, res) => {
     const asked = context(req);
     const { data, holdings, settings, calculator } = asked;
-    const span = periodsFor(req, data, 30), mine = usableBlueprints(req);
+    const span = periodsFor(req, data, 30), mine = usableBlueprints(req), queued = queuedCounter(db, req.user.id, holdings.blueprints);
     await sendPacked(req, res, {
       facilities: calculator.facilities, inventionSkill: settings.inventionSkill, inventor: settings.inventor ?? null,
       ...span,
       rows: inventionJobs(data, calculator, settings, holdings.blueprints, await salesFor(asked, span.period),
-        req.query.buy === '1' ? { originals: mine.originals, unsold: market().unsold } : null, mine.any),
+        req.query.buy === '1' ? { originals: mine.originals, unsold: market().unsold } : null, mine.any)
+        .map((r) => r.job === 'build' ? { ...r, queued: queued.of(r.blueprintId, r) } : r),
     });
   });
 
@@ -503,8 +513,8 @@ export function createServer({ db, config, activity = null, gaps = null, esi, ss
     const { station, prices, ...fees } = tradingAt(req, data, settings);
     const visible = visibleOwners(req.user.id);
     const ordered = itemsOrdered(comparedOrders(db, visible, Date.now()), station.id);
-    const send = (span, traded) => sendPacked(req, res, {
-      ...span, station: station.id, ...fees, rows: marginRows(data, prices, traded, fees, calculator, ordered),
+    const send = async (span, traded) => sendPacked(req, res, {
+      ...span, station: station.id, ...fees, ...await withStationSales(station, span.period, marginRows(data, prices, traded, fees, calculator, ordered)),
     });
     if (station === JITA) {
       const span = periodsFor(req, data, 30);
@@ -825,9 +835,10 @@ export function createServer({ db, config, activity = null, gaps = null, esi, ss
 
   api.post('/queue', (req, res) => {
     const data = staticData();
-    const { itemId, blueprintId } = req.body ?? {};
+    const { blueprintId, best } = req.body ?? {};
     const { places, blueprints } = buildPlaces(req, data);
-    res.json(changeQueue(() => addToQueue(db, data, req.user.id, blueprints, { itemId, blueprintId }, { settings: settingsOf(req.user, data.systems), places, defaults: placesFromSettings(req, data, places)(), now: Date.now() })));
+    res.json(changeQueue(() => addToQueue(db, data, req.user.id, blueprints, { blueprintId,
+      itemId: best ? bestToQueue(db, req.user.id, readOwned(db, ownersFor(req)).blueprints, blueprintId, best) : req.body?.itemId }, { settings: settingsOf(req.user, data.systems), places, defaults: placesFromSettings(req, data, places)(), now: Date.now() })));
   });
 
   /** What ore saves a job right now, to keep once its materials are ticked as bought. From then on it has them, so it can't be worked out any more. */

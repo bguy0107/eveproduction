@@ -1774,6 +1774,54 @@ test('market orders come with what sell orders at their own station sell per day
   assert.equal(structure, null); // only the trade hubs have them
 });
 
+test('the Margin Finder and What To Build come with what each item sells per day at the station itself', async (t) => {
+  const { db, browser } = await startApp(t);
+  const pilot = browser();
+  await pilot.signIn('1-basic');
+  const at = async (path) => { const { atStation, rows } = await pilot.get(path); return [atStation.days, atStation.salesDays, rows.find((r) => r.typeId === 587).stationSold]; };
+  db.exec('DELETE FROM station_sales; DELETE FROM station_sales_days');
+  for (const path of ['/margins', '/blueprints']) assert.deepEqual((await at(path)).slice(1), [0, null], path);
+  const end = lastPublishedDay(Date.now()), day = db.prepare('INSERT INTO station_sales_days VALUES (?, ?, 1440, 0, 0)'), sold = db.prepare('INSERT INTO station_sales VALUES (?, 587, ?, ?, ?, ?, ?)');
+  day.run(STATION, end);
+  sold.run(STATION, end, 3, 3, 1, 1);
+  for (const path of ['/margins', '/blueprints']) assert.deepEqual((await at(path)).slice(1), [1, [2, 2, 1, 1]], path);
+  // A day that is added counts right away
+  day.run(STATION, end - 1);
+  for (const path of ['/margins', '/blueprints']) assert.deepEqual((await at(path)).slice(1), [2, [1, 1, 0.5, 0.5]], path);
+  const AMARR = 60008494;
+  // Only the station that is picked counts, and never more than 30 days
+  assert.deepEqual((await pilot.get(`/margins?station=${AMARR}`)).atStation.salesDays, 0);
+  assert.ok((await at('/margins?period=365'))[0] <= 30);
+});
+
+test('What To Build and Recommended Jobs add the best blueprint someone has to the queue', async (t) => {
+  const { db, browser } = await startApp(t);
+  const pilot = browser();
+  await pilot.signIn('1-corp');
+  const add = async (body, query = '') => { const res = await pilot.send(`/api/queue${query}`, { method: 'POST', body: JSON.stringify(body) }); return [res.status, await res.json()]; };
+  const queued = async (typeId) => (await pilot.get('/blueprints')).rows.find((r) => r.typeId === typeId).queued;
+  const print = (await pilot.get('/blueprints')).rows.find((r) => r.typeId === 587).blueprintId;
+  assert.equal(await queued(587), 0);
+  assert.equal((await add({ blueprintId: print, best: {} }))[0], 200);
+  assert.equal(await queued(587), 1);
+  assert.equal((await pilot.get('/queue')).jobs[0].copyRuns, null); // the original goes before the copy
+  // One kind only, as on Recommended Jobs
+  assert.deepEqual(await add({ blueprintId: print, best: { original: false, me: 5 } }), [200, { name: 'Rifter', runs: 20 }]);
+  assert.equal((await add({ blueprintId: print, best: { original: false, me: 5 } }))[0], 400); // the only copy is taken
+  assert.equal((await add({ blueprintId: print, best: { original: false, me: 9 } }))[0], 400); // none like that
+  assert.equal((await add({ blueprintId: print, best: {} }, '?owner=char:999'))[0], 403);
+  assert.equal(await queued(587), 2);
+  // Without the blueprint, getting it becomes the first step
+  assert.equal(await queued(11371), 0);
+  assert.equal((await add({ blueprintId: 11372 }))[0], 200);
+  assert.equal(await queued(11371), 1);
+  db.exec("INSERT INTO blueprints (owner, item_id, type_id, quantity, runs, me, te, root_location_id) SELECT owner, 7100, 11372, -2, 3, 2, 4, root_location_id FROM blueprints WHERE item_id = 7002");
+  const wolf = async () => (await pilot.get('/invention')).rows.find((r) => r.job === 'build');
+  assert.equal((await wolf()).queued, 0);
+  assert.equal((await add({ blueprintId: 11372, best: { original: false, me: 2 } }))[0], 200);
+  assert.equal((await wolf()).queued, 1);
+});
+
 test('open orders are counted out of what the skills of a character allow', async (t) => {
   const all = (level) => [3443, 3444, 16596, 18580].map((skill_id) => ({ skill_id, active_skill_level: level }));
   assert.deepEqual([[], all(1), all(5)].map(orderLimit), [5, 65, 305]);

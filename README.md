@@ -7,17 +7,24 @@ each item costs to build, and compares that with current Jita 4-4 prices.
   and a daily graph over 3 days, a week, a month, 3 months, 6 months or a year. Below them are the 10 items that earned the most from trading, and the 10 that did from building. Switch between corporation totals, personal totals, or both together.
 - **Assets**: every item you own and where it is (point at one kept in several places to see them all), how its value moved over a period you pick, and whether it's cheaper
   to build or buy right now. Blueprints are under What To Build.
-- **Production**: a part of the menu that folds, with Jobs, What To Build, Build Queue and Build Ledger. While it is folded, their counts show next to its name.
+- **The menu** has four groups. Only the one with the page you are on is open. Press a group's name to open or close it yourself, until you go to another page. While a group is closed, the counts of its pages show next to its name.
+- **Production**: a part of the menu with Jobs, What To Build, Build Queue, Build Ledger and Planetary Industry.
 - **Jobs**: the industry jobs of your characters and corporation that are running, paused or ready to deliver. The menu shows
   how many are ready, and tiles at the top count the running ones by activity. A table shows how many job slots each of your characters has free.
 - **What To Build**: profit on every item in the game that can be built, how many runs your materials already cover for the
   blueprints you own, and whether it sells enough to be worth building. Pick the trade hub to sell at and the one to buy materials at. Compare prices and sales over 1 day
   to 3 years. Only time frames this server has the data for are listed, so longer ones turn up as its history grows.
-- **Build Queue**: the jobs you plan to run. Add a blueprint from an item's page, or from **Blueprints** on the Assets page, and get every step it
+- **Build Queue**: the jobs you plan to run. Add a blueprint from What To Build, Recommended Jobs, an item's page, or **Blueprints** on the Assets page, and get every step it
   takes, whether to make or buy each component and reaction, and a shopping list to paste into the game's Multibuy.
 - **Build Ledger**: what each finished build cost with the prices you paid and the fee EVE charged, and what it earned once sold. It is an estimate, because EVE doesn't
   say which materials went into which job.
-- **Market**: a part of the menu that folds, with Margin Finder, Market Signals, Market Orders and Market Research. While it is folded, the counts of Market Signals and Market Orders show next to its name.
+- **Planetary Industry**: how many planets of each of your characters need attention, because an extractor stopped, and when the next one stops. Open a character to see its colonies and how
+  long each extractor keeps running. The menu shows how long until the first extractor stops, such as 2d or 5h. Once one has
+  stopped, it shows in yellow how many characters have a planet that needs attention.
+- **Invention**: a part of the menu for pages about invention. **Recommended Jobs** compares building from the Tech II
+  blueprints you have with inventing from your Tech I originals, most profitable job first. **Invention Queue** lays out every step of the ones you plan to run.
+  **T2 BPC Stock** lists the Tech II blueprint copies you own, with the profit of building with them.
+- **Market**: a part of the menu with Margin Finder, Market Signals, Market Orders and Market Research.
 - **Margin Finder**: every item with a buy and a sell order at the trade hub you pick (Jita 4-4, Amarr, Dodixie, Rens or Hek) that sells at least once a day, highest margin first, after
   broker fees and sales tax. It starts with margins from 30% to 100%, items that sold 10 or more a day over the last 7 days,
   and a profit of at least 10 million ISK per day. You can change all of these.
@@ -28,23 +35,18 @@ each item costs to build, and compares that with current Jita 4-4 prices.
   without those that have a [yellow caution sign](#the-caution-sign) or a [red stop sign](#the-stop-sign).
 - **Market Research**: a search bar for every item in the game, whether you own it or not. It shows how many you have, what those are worth, and how the price
   moved over 7, 30 and 90 days, in Jita or at another trade hub you pick. A match opens its details in a new tab. Blueprints open the page of what they make.
-- **Invention**: a part of the menu that folds, for pages about invention. **Recommended Jobs** compares building from the Tech II
-  blueprints you have with inventing from your Tech I originals, most profitable job first. **Invention Queue** lays out every step of the ones you plan to run.
-  **T2 BPC Stock** lists the Tech II blueprint copies you own, with the profit of building with them.
+- **Buying and shipping**: a part of the menu with Wish List, Ready To Sell, Shipping Calculator and Contracts.
 - **Wish List**: things you want to buy. Right-click an item or blueprint on any page to add it, then copy the whole list into the game's Multibuy.
   The menu shows how many are on it.
-- **Contracts**: item exchanges, couriers and auctions your characters and corporation issued, accepted or were offered, in every
-  status. Open one for its items, what they are worth in Jita, its bids and all its dates.
-  The menu shows how many are open.
 - **Ready To Sell**: the structures with items in one corporation hangar, which you pick under Settings. Open one for what is in it,
   how much room that takes and what it is worth in Jita. The menu shows how many structures have something waiting.
 - **Shipping Calculator**: paste items, fill in a pickup and a drop-off system, and get every field of a courier contract to
   [PushX](https://www.pushx.net): volume, collateral (what the items sell for in Jita, from [Janice](https://janice.e-351.com)), reward and
   days, for their normal and rush service. **It only works with a Janice API key**, which you get on [Janice's Discord](https://discord.gg/7McHR3r).
   See [how to add it](#turn-on-the-shipping-calculator).
-- **Planetary Industry**: how many planets of each of your characters need attention, because an extractor stopped, and when the next one stops. Open a character to see its colonies and how
-  long each extractor keeps running. The menu shows how long until the first extractor stops, such as 2d or 5h. Once one has
-  stopped, it shows in yellow how many characters have a planet that needs attention.
+- **Contracts**: item exchanges, couriers and auctions your characters and corporation issued, accepted or were offered, in every
+  status. Open one for its items, what they are worth in Jita, its bids and all its dates.
+  The menu shows how many are open.
 - **Settings**: each person picks their own price basis, default stations to sell at and buy materials at, [industry setups](#industry-setups) with stations, structures, rigs and taxes, and the hangar to sell from.
   Sales tax and broker fee come from the skills and standings of the character they trade with, unless they fill those in.
 - **Characters**: add alts, connect corporation assets, and choose which corpmates can see them.
@@ -341,7 +343,11 @@ Keep `.env` with the backup: the EVE logins in the database can only be read wit
 What To Build lists every item the market trades that has a real recipe and sells at least 1 a day in the region you sell in over the
 period you pick, whether or not you own the blueprint. Items whose sales history hasn't loaded yet stay in the list. When the cheapest sell order where you sell asks more
 than 10 times the item's usual price that month, its profit counts with the usual price.
-**Profit per day** is the profit each times sold per day: the most there is to make in a day, if every sale were yours.
+**Sold per day at station** is about how many units sell per day at the station itself, over that period but never more than the last 30 days. It counts the sales from sell orders, or those to
+buy orders if Settings says you sell that way. It is an [estimate](#data-limitations).
+**Profit per day** is the profit each times what sells at the station: the most there is to make in a day, if every sale were yours. Below it is the same for the whole region, which is
+all there is while the app has no estimate for the station.
+**Add to queue** puts an item in the [Build Queue](#build-queue), and once it is there the row says so.
 
 **Blueprint** picks between the blueprints you own and those you'd have to buy, invent or find as a copy. Where NPCs sell an original you don't have, or the Tech I original to
 invent it from, the row shows its NPC price and how many units pay for it. The profit doesn't count that price, and other players often ask more.
@@ -398,10 +404,13 @@ The margin is what is left when you buy with a buy order at the highest buy pric
 - **Station** starts on Jita 4-4. The others are Amarr VIII (Oris) - Emperor Family Academy, Dodixie IX - Moon 20 - Federation Navy Assembly Plant,
   Rens VI - Moon 8 - Brutor Tribe Treasury and Hek VIII - Moon 12 - Boundless Creation Factory. Buying at one and selling at another isn't covered. Their prices are read right after Jita's.
   The choice here is separate from the one that [What To Build, the Build Queue and item pages](#how-costs-are-worked-out) share. All other pages use Jita prices.
-- **Sold per day** covers the station's region (The Forge, Domain, Sinq Laison, Heimatar or Metropolis), over the period you pick. Items below 1 a day, and items whose sales history hasn't loaded yet, are left out.
+- **Sold per day in region** covers the station's region (The Forge, Domain, Sinq Laison, Heimatar or Metropolis), over the period you pick. Items below 1 a day, and items whose sales history hasn't loaded yet, are left out.
+- **Sold per day at station** is about how many units sell per day from sell orders at the station itself, over the period you pick but never more than the last 30 days. Point at it for
+  sales to buy orders and how many days it is based on. It is the same [estimate](#data-limitations) as on Market Orders, because EVE doesn't publish sales per station.
 - **Very high margins** usually come from a 0.01 ISK buy order or a lone overpriced sell order. The maximum margin hides them.
-- **Unit price** is the highest buy order. Price and profit per day are the unit price and the profit each, times sold per day. They
-  count everything sold across the region, so they are the most there is to make, not what one trader can expect.
+- **Unit price** is the highest buy order. Price and profit per day are the unit price and the profit each, times what sells at the station, in the
+  middle of the estimate. Below each is the same for the whole region, which is all there is while the app has no estimate for the station. Both count every sale, so they are the most there is to make, not
+  what one trader can expect.
 - **Items you already trade** are left out: those with an open buy or sell order at the station you picked. An order at another station doesn't hide them. They come back once the
   last of those orders is filled, cancelled or expired. EVE updates the list of your orders every 20 minutes, so both can take that long.
 - **The yellow caution sign** next to Open means that building the item costs less than its highest buy order at the station, with materials at Jita prices. Point at it for the numbers. It uses the
@@ -461,6 +470,7 @@ Under Invention in the menu. Each row is one job, for the characters and corpora
   One with more runs can earn more per job at a higher cost each. Only this page counts decryptors: everywhere else, invention is worked out without one.
 - **Profit per job** is the profit on everything one copy makes: the copy with the most runs you have, or a newly invented one. For a Tech II original it uses the job size from Settings.
 - **Sold per day** covers The Forge. Items below 1 a day are left out unless you pick **Any sales**.
+- **Add to queue** puts a **Build** row in the [Build Queue](#build-queue) and an **Invent** row in the [Invention Queue](#invention-queue).
 
 ## Invention Queue
 
@@ -492,8 +502,9 @@ Under Invention in the menu. It lists the Tech II blueprint copies that the Asse
 
 Everyone has a queue of their own. A blueprint you add is a job.
 
-- **Adding a job:** press **Add to queue** next to a blueprint, on the item's page or on the Assets page under **Blueprints**. A copy can be queued once. Of
-  several alike in one place, the one with the most runs goes first. Without the blueprint, the item's page has **Add to build queue**, and getting the
+- **Adding a job:** press **Add to queue** on What To Build, next to a **Build** row on Recommended Jobs, or next to a blueprint on the item's page or on the Assets page under **Blueprints**.
+  A copy can be queued once. Of several alike in one place, the one with the most runs goes first. What To Build takes an original before copies, then the best ME. Without the blueprint,
+  What To Build has the button too and the item's page has **Add to build queue**, and getting the
   blueprint becomes the first step: buying it, or copying and inventing with the decryptor that makes the job cheapest.
 - **Sell at** and **Materials from** pick two trade hubs for the whole queue, and are the same as on What To Build. The shopping list has the prices where you buy, and marks
   what isn't for sale there, or not enough, and counts at Jita prices. "Sold per day" is for the region you sell in.

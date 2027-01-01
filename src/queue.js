@@ -18,6 +18,33 @@ const hasBought = (job) => job.done.includes('buy');
 export const unfinishedJobs = (db, userId) => queuedJobs(db, userId).filter((j) => !isFinished(j)).length;
 
 /**
+ * The best of these blueprints that isn't in the queue yet: an original, or else the copy with the highest ME and then the most runs.
+ * only: { original, me } when just those will do. Undefined when there is none.
+ */
+export function bestToQueue(db, userId, blueprints, blueprintId, only = {}) {
+  const taken = new Set(queuedJobs(db, userId).filter((j) => !isFinished(j)).map((j) => j.item_id));
+  const mine = blueprints.filter((b) => b.type_id === blueprintId && (only.original === undefined || (b.runs === -1) === only.original) && (only.me === undefined || b.me === only.me));
+  if (!mine.length) throw new QueueError('You can’t see this blueprint, or it is gone.');
+  // An original can be used again and again.
+  const free = mine.filter((b) => b.runs === -1 || !taken.has(b.item_id));
+  if (!free.length) throw new QueueError('Every one of these copies is in the build queue already.');
+  return free.sort((a, b) => (b.runs === -1) - (a.runs === -1) || b.me - a.me || b.runs - a.runs || b.te - a.te)[0].item_id;
+}
+
+/** Tells how many unfinished jobs there are with one of these blueprints, or for a blueprint someone still has to get. */
+export function queuedCounter(db, userId, blueprints) {
+  const jobs = Map.groupBy(queuedJobs(db, userId).filter((j) => !isFinished(j)), (j) => j.blueprint_id);
+  const prints = new Map(blueprints.map((b) => [b.item_id, b]));
+  return {
+    of: (blueprintId, only = {}) => (jobs.get(blueprintId) ?? []).filter((j) => {
+      const b = prints.get(j.item_id);
+      return b && (only.original === undefined || (b.runs === -1) === only.original) && (only.me === undefined || b.me === only.me);
+    }).length,
+    toGet: (blueprintId) => jobs.get(blueprintId)?.length ?? 0,
+  };
+}
+
+/**
  * Adds a job for one of these blueprints. itemId: a blueprint they have. A job uses up a copy, so of the same copies in
  * the same place, the one with the most runs that isn't queued yet is taken. blueprintId: one they still have to get.
  * The job starts with the places from Settings, or is built where the blueprint is without one there. They can fill in others.

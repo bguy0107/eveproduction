@@ -60,9 +60,9 @@ nav a[aria-current] { color: var(--text); border-color: var(--accent); }
 #menu { flex-direction: column; position: sticky; top: 0; padding: 1.25rem .75rem; }
 #menu a { padding: .55rem .75rem; border-bottom: 0; border-left: 2px solid transparent; border-radius: 0 6px 6px 0; }
 #menu a[aria-current] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
-#menu .group button { display: flex; gap: .4rem; width: 100%; padding: .55rem .75rem; border: 0; border-left: 2px solid transparent; background: none; color: var(--quiet); text-align: left; white-space: nowrap; }
+#menu .group button { display: flex; gap: .3rem; width: 100%; padding: .55rem .4rem .55rem .75rem; border: 0; border-left: 2px solid transparent; background: none; color: var(--quiet); text-align: left; }
 #menu .group button:hover { color: var(--text); }
-#menu .group button::after { content: "▸"; margin-left: auto; }
+#menu .group button::after { content: "▸"; align-self: center; margin-left: auto; }
 #menu .group button[aria-expanded=true]::after { content: "▾"; }
 #menu .group button .bubble { flex: none; align-self: center; margin-left: 0; }
 .group-pages { display: flex; flex-direction: column; gap: .25rem; margin-left: .75rem; }
@@ -95,6 +95,7 @@ input[type=checkbox] { accent-color: var(--accent); width: 1.05rem; height: 1.05
 .filters .limit { width: 6.5rem; }
 .check { display: inline-flex; gap: .5rem; align-items: center; }
 
+.with-queue button { margin-top: .3rem; }
 .scroll { overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
 table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
 th, td { padding: .5rem .8rem; text-align: right; white-space: nowrap; }
@@ -106,6 +107,7 @@ th small { display: block; font-weight: 400; }
 td .lacking { color: var(--warn); }
 .decryptor { max-width: 7.5rem; white-space: normal; }
 .tight :is(th, td) { padding-inline: .6rem; }
+.narrow :is(th, td) { padding-inline: .4rem; }
 .print-name { max-width: 11rem; overflow: hidden; text-overflow: ellipsis; }
 .hover-card { position: fixed; inset: auto; margin: 0; padding: .35rem 0; max-width: calc(100vw - 16px); max-height: 60vh; overflow: hidden; pointer-events: none; color: var(--text); background: var(--ground); border: 1px solid var(--quiet); border-radius: 6px; font-size: .9rem; }
 .hover-card th { padding: .25rem .75rem; }
@@ -387,6 +389,7 @@ button.elsewhere { padding: 0; border: 0; background: none; color: var(--accent)
 
 /* Narrow windows need the full width for tables, so the menu becomes a row under the banner. */
 @media (max-width: 900px) {
+  #menu .group button { white-space: nowrap; }
   .shell { display: block; }
   .side { width: auto; border-right: 0; border-bottom: 1px solid var(--line); }
   #menu { flex-direction: row; position: relative; padding: 0 .75rem; }

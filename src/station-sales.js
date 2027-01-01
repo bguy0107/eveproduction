@@ -1,5 +1,5 @@
 import { transaction } from './db.js';
-import { ARCHIVE_SETTLE_DAYS, lastPublishedDay, publishedAt } from './history.js';
+import { ARCHIVE_SETTLE_DAYS, inPortions, lastPublishedDay, publishedAt } from './history.js';
 import { JITA, STATIONS } from './stations.js';
 
 const DAY_MS = 24 * 3600_000;
@@ -191,15 +191,24 @@ export function lastDayAt(db, { id, regionId }, now) {
   return db.prepare('SELECT MAX(day) AS day FROM hub_files WHERE region_id = ?').get(regionId).day ?? lastPublishedDay(now) - ARCHIVE_SETTLE_DAYS;
 }
 
+const statements = new WeakMap(); // database -> Map(sql -> statement)
+/** A statement that is kept, because whole lists ask for the sales of thousands of items one by one. */
+function prepared(db, sql) {
+  if (!statements.has(db)) statements.set(db, new Map());
+  const known = statements.get(db);
+  if (!known.has(sql)) known.set(sql, db.prepare(sql));
+  return known.get(sql);
+}
+
 /** What an item sold in the whole region of a station on each of these days: a function from the day to the units, or Infinity when that isn't known */
 function regionSold(db, { id, regionId }, typeId, from, to) {
   if (id !== JITA.id) {
-    const read = new Set(db.prepare('SELECT day FROM hub_files WHERE region_id = ? AND day BETWEEN ? AND ?').all(regionId, from, to).map((r) => r.day));
-    const sold = new Map(db.prepare('SELECT day, volume FROM hub_sales WHERE region_id = ? AND type_id = ? AND day BETWEEN ? AND ?').all(regionId, typeId, from, to).map((r) => [r.day, r.volume]));
+    const read = new Set(prepared(db, 'SELECT day FROM hub_files WHERE region_id = ? AND day BETWEEN ? AND ?').all(regionId, from, to).map((r) => r.day));
+    const sold = new Map(prepared(db, 'SELECT day, volume FROM hub_sales WHERE region_id = ? AND type_id = ? AND day BETWEEN ? AND ?').all(regionId, typeId, from, to).map((r) => [r.day, r.volume]));
     return (day) => sold.get(day) ?? (read.has(day) ? 0 : Infinity);
   }
-  const covered = db.prepare('SELECT covered_from AS "from", covered_to AS "to" FROM history_types WHERE type_id = ?').get(typeId);
-  const sold = new Map(db.prepare('SELECT day, volume FROM history_days WHERE type_id = ? AND day BETWEEN ? AND ?').all(typeId, from, to).map((r) => [r.day, r.volume]));
+  const covered = prepared(db, 'SELECT covered_from AS "from", covered_to AS "to" FROM history_types WHERE type_id = ?').get(typeId);
+  const sold = new Map(prepared(db, 'SELECT day, volume FROM history_days WHERE type_id = ? AND day BETWEEN ? AND ?').all(typeId, from, to).map((r) => [r.day, r.volume]));
   return (day) => sold.get(day) ?? (covered && day >= covered.from && day <= covered.to ? 0 : Infinity);
 }
 
@@ -210,7 +219,7 @@ function regionSold(db, { id, regionId }, typeId, from, to) {
  */
 export function salesByDay(db, station, typeId, from, to) {
   const region = regionSold(db, station, typeId, from, to);
-  return db.prepare(`SELECT d.day, d.minutes, COALESCE(s.low, 0) AS low, COALESCE(s.high, 0) AS high, COALESCE(s.buy_low, 0) AS buyLow, COALESCE(s.buy_high, 0) AS buyHigh, d.outdated
+  return prepared(db, `SELECT d.day, d.minutes, COALESCE(s.low, 0) AS low, COALESCE(s.high, 0) AS high, COALESCE(s.buy_low, 0) AS buyLow, COALESCE(s.buy_high, 0) AS buyHigh, d.outdated
       FROM station_sales_days d LEFT JOIN station_sales s ON s.station_id = d.station_id AND s.day = d.day AND s.type_id = ?2
       WHERE d.station_id = ?1 AND d.day BETWEEN ?3 AND ?4 ORDER BY d.day`).all(station.id, typeId, from, to)
     .map(({ day, minutes, low, high: most, buyLow, buyHigh, outdated }) => {
@@ -235,6 +244,33 @@ export function averageSales(sold) {
 export function recentSales(db, station, typeId, now, period) {
   const end = lastDayAt(db, station, now);
   return averageSales(salesByDay(db, station, typeId, end - period + 1, end).filter((d) => d.enough && d.sell));
+}
+
+const PORTION = 200;
+const KEEP_MS = 3600_000;
+
+/**
+ * The same as recentSales() for the long lists, which need it for thousands of items. What was worked out is kept until a day is added or filled in, or an
+ * hour has passed. Resolves to { salesDays, share, sold: Map(type -> [from sell orders low, high, to buy orders low, high]) }. sold is empty without any days.
+ */
+export function createStationSales(db, { now = Date.now } = {}) {
+  const kept = new Map(); // station/period -> { version, at, sold }
+  return async (station, typeIds, period) => {
+    const end = lastDayAt(db, station, now()), from = end - period + 1;
+    const days = db.prepare('SELECT day, minutes, outdated FROM station_sales_days WHERE station_id = ? AND day BETWEEN ? AND ? ORDER BY day').all(station.id, from, end)
+      .filter((d) => d.minutes >= MIN_WATCHED && !d.outdated);
+    if (!days.length) return { salesDays: 0, share: null, sold: new Map() };
+    const key = `${station.id}/${period}`, version = JSON.stringify(days);
+    let known = kept.get(key);
+    if (known?.version !== version || now() - known.at > KEEP_MS) kept.set(key, known = { version, at: now(), sold: new Map() });
+    const missing = typeIds.filter((id) => !known.sold.has(id));
+    const read = (id) => {
+      const { bySell, byBuy } = averageSales(salesByDay(db, station, id, from, end).filter((d) => d.enough && d.sell));
+      return bySell && [bySell.low, bySell.high, byBuy.low, byBuy.high].map((n) => Math.round(n * 100) / 100);
+    };
+    for (const [id, units] of await inPortions(missing, (ids) => ids.map((id) => [id, read(id)]), PORTION)) known.sold.set(id, units);
+    return { salesDays: days.length, share: days.reduce((sum, d) => sum + Math.min(1, d.minutes / DAY_MINUTES), 0) / days.length, sold: known.sold };
+  };
 }
 
 /**

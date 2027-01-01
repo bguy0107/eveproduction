@@ -5,7 +5,13 @@ const header = document.querySelector('#header');
 const menu = document.querySelector('#menu');
 
 // A list of pages is a part of the menu that folds.
-const MENU = { dashboard: 'Dashboard', assets: 'Assets', Production: { jobs: 'Jobs', blueprints: 'What To Build', queue: 'Build Queue', 'build-ledger': 'Build Ledger' }, Market: { margins: 'Margin Finder', signals: 'Market Signals', orders: 'Market Orders', research: 'Market Research' }, Invention: { 'invention-jobs': 'Recommended Jobs', 'invention-queue': 'Invention Queue', 'bpc-stock': 'T2 BPC Stock' }, wishlist: 'Wish List', contracts: 'Contracts', shipping: 'Ready To Sell', courier: 'Shipping Calculator', planets: 'Planetary Industry' };
+const MENU = {
+  dashboard: 'Dashboard', assets: 'Assets',
+  Production: { jobs: 'Jobs', blueprints: 'What To Build', queue: 'Build Queue', 'build-ledger': 'Build Ledger', planets: 'Planetary Industry' },
+  Invention: { 'invention-jobs': 'Recommended Jobs', 'invention-queue': 'Invention Queue', 'bpc-stock': 'T2 BPC Stock' },
+  Market: { margins: 'Margin Finder', signals: 'Market Signals', orders: 'Market Orders', research: 'Market Research' },
+  'Buying and shipping': { wishlist: 'Wish List', shipping: 'Ready To Sell', courier: 'Shipping Calculator', contracts: 'Contracts' },
+};
 const BANNER_PAGES = { settings: 'Settings', characters: 'Characters' };
 const PAGES = { ...Object.fromEntries(Object.entries(MENU).flatMap(([key, entry]) => typeof entry === 'string' ? [[key, entry]] : Object.entries(entry))), ...BANNER_PAGES };
 const ITEM_TAB = 'Item Details';
@@ -88,21 +94,21 @@ function showSignIn() {
 /** How many builds and inventions are queued, things are on the Wish List, jobs are ready to deliver, contracts are open, orders are beaten, items are near their yearly low or high, structures have items to ship and characters have an extractor that stopped, in the menu on every page. */
 const bubbles = Object.fromEntries(['queue', 'invention-queue', 'wishlist', 'jobs', 'contracts', 'orders', 'signals', 'shipping', 'planets'].map((key) => [key, h('span', { class: 'bubble', hidden: true })]));
 
-/** Where this browser remembers which parts of the menu someone folded. */
-const foldedKey = (name) => `menu-folded-${name}`;
+/** The parts of the menu someone folded or unfolded by hand: name -> whether it is open. Opening another page forgets them. */
+const openedGroups = new Map();
+let menuPage = null;
 
-/** A part of the menu that folds. The page that is open always shows, so going to one unfolds its part. While it is folded, its name shows the counts of its pages. */
+/** A part of the menu that folds. Only the one with the open page is unfolded, so the whole menu fits in the window. While a part is folded, its name shows the counts of its pages. */
 function menuGroup(name, pages, page, links) {
-  const inside = Object.hasOwn(pages, page);
-  const list = h('div', { class: 'group-pages', id: `menu-${name}`, role: 'group', 'aria-label': name, hidden: !inside && localStorage.getItem(foldedKey(name)) === '1' }, links(pages));
+  const open = openedGroups.get(name) ?? Object.hasOwn(pages, page);
+  const list = h('div', { class: 'group-pages', id: `menu-${Object.keys(pages)[0]}`, role: 'group', 'aria-label': name, hidden: !open }, links(pages));
   const placeBubbles = () => {
     for (const key of Object.keys(pages)) if (bubbles[key]) (list.hidden ? button : list.querySelector(`[href="#${key}"]`)).append(bubbles[key]);
   };
   const button = h('button', { type: 'button', 'aria-expanded': String(!list.hidden), 'aria-controls': list.id, onclick: () => {
     list.hidden = !list.hidden;
     button.setAttribute('aria-expanded', String(!list.hidden));
-    if (list.hidden) localStorage.setItem(foldedKey(name), '1');
-    else localStorage.removeItem(foldedKey(name));
+    openedGroups.set(name, !list.hidden);
     placeBubbles();
   } }, name);
   placeBubbles();
@@ -110,6 +116,8 @@ function menuGroup(name, pages, page, links) {
 }
 
 function drawNavigation(page) {
+  if (page !== menuPage) openedGroups.clear();
+  menuPage = page;
   const links = (pages) => Object.entries(pages).map(([key, label]) => typeof label !== 'string' ? menuGroup(key, label, page, links) :
     h('a', { href: `#${key}`, 'aria-current': key === page && 'page' }, label, bubbles[key]));
   fill(menu, links(MENU));
@@ -1074,6 +1082,25 @@ async function showAssets() {
     assumptions(data.facilities));
 }
 
+/**
+ * What the lists say about sales at the station itself, next to those of the whole region. units(r): how many of an item sell there a day, in the middle
+ * of the estimate, or in the region while that isn't known. kind: whether what someone sells goes to buy orders ('buy') or from their own sell orders ('sell')
+ */
+function salesAtStation({ atStation }, station, kind = 'sell') {
+  const at = kind === 'buy' ? 2 : 0;
+  const known = (r) => r.stationSold !== null;
+  const units = (r) => known(r) ? (r.stationSold[at] + r.stationSold[at + 1]) / 2 : r.dailyVolume;
+  const sales = ({ stationSold: s }) => s ? { low: s[0] + s[2], high: s[1] + s[3], bySell: { low: s[0], high: s[1] }, byBuy: { low: s[2], high: s[3] }, ...atStation } : { bySell: null };
+  const span = atStation.salesDays ? `over ${plural(atStation.salesDays, 'day')}` : 'while the app has days to go by';
+  return { units,
+    column: { key: 'stationSales', label: ['Sold per day', h('small', {}, 'at station')], help: `About how many units sell per day ${kind === 'buy' ? 'to buy' : 'from sell'} orders in ${station.short} itself, ${span}. Point at one for more.`,
+      value: (r) => known(r) ? units(r) : null, cell: (r) => stationSalesCell({ stationSales: sales(r), daily: r.dailyVolume }, kind) },
+    /** An amount for what sells in a day at the station, and below it the same for the whole region. each: for one unit */
+    perDayCell: (r, each, text) => h('div', { class: each < 0 ? 'bad' : '' }, text(each * units(r)), h('small', {}, !known(r) ? 'whole region' : r.dailyVolume !== null && `${text(each * r.dailyVolume)} in region`)),
+    note: atStation.salesDays ? `Price and profit per day count what sells ${kind === 'buy' ? 'to buy' : 'from sell'} orders in ${station.short} itself, in the middle of the app’s estimate over ${plural(atStation.salesDays, 'day')}. Below it is the same for the whole region. Other traders sell there too, so your own share will be smaller.`
+      : `The app has no sales estimates for ${station.short} over this period yet, so price and profit per day count all of ${station.region}.` };
+}
+
 /** Units sold per day. Slow sellers keep a decimal, so "0.3" doesn't turn into "0". */
 const perDay = (n) => n === null || n === undefined ? '–' : n >= 1e6 ? short.format(n) : n >= 10 ? whole.format(n) : n === 0 ? '0' : n < 0.1 ? 'under 0.1' : n.toFixed(1);
 
@@ -1111,12 +1138,14 @@ async function showBlueprints() {
     return h('div', { class: 'quiet', title: `NPCs sell the ${r.original.name}${r.original.invent ? ', which this can be invented from,' : ''} for this price. It isn’t in the profit.` },
       `Original ${isk(r.original.price)}`, h('small', {}, units === null ? 'Doesn’t pay back' : `Paid by selling ${whole.format(units)}`));
   };
-  const dayProfit = (r) => needsCopy(r) || r.profit === null || r.dailyVolume === null ? null : r.profit * r.dailyVolume;
+  const local = salesAtStation(data, station, data.productPrice);
+  const dayProfit = (r) => needsCopy(r) || r.profit === null || local.units(r) === null ? null : r.profit * local.units(r);
   const usual = `The ${place} price is more than 10 times what people have paid this month, so the profit counts with the usual price.`;
   const columns = [
     { key: 'name', label: 'Item', value: (r) => r.name, cell: (r) => itemCell(r, r.owned ? prints(r) : SOURCES[source(r)], { print: !r.owned && r.blueprintId }) },
     { key: 'ready', label: 'Can build now', help: 'Runs covered by the materials you hold', value: (r) => r.buildableRuns,
-      cell: (r) => !r.owned ? noBlueprint(r) : r.buildableRuns ? `${whole.format(r.buildableRuns)} run${r.buildableRuns > 1 ? 's' : ''}` : h('span', { class: 'quiet' }, 'Short of materials') },
+      cell: (r) => h('div', { class: 'with-queue' }, !r.owned ? noBlueprint(r) : r.buildableRuns ? `${whole.format(r.buildableRuns)} run${r.buildableRuns > 1 ? 's' : ''}` : h('span', { class: 'quiet' }, 'Short of materials'),
+        queueCell({ queued: r.queued, original: !r.owned || r.originals > 0, count: r.copies }, r.name, { blueprintId: r.blueprintId, ...(r.owned && { best: {} }) }, r)) },
     { key: 'cost', label: 'Build cost', help: `For one unit, with materials from ${from.short}`, value: (r) => r.buildCost,
       cell: (r) => costCellAt(r, from) },
     { key: 'jita', label: `${place} price`, help: 'What one unit sells for', value: (r) => r.jita,
@@ -1127,11 +1156,12 @@ async function showBlueprints() {
           'Depends on the copy', h('small', {}, `if under ${isk(r.profit)} each`)) },
     { key: 'margin', label: 'Margin', help: 'Profit as a share of build cost', value: (r) => needsCopy(r) ? null : r.margin,
       cell: (r) => needsCopy(r) ? '–' : h('span', { class: r.margin < 0 ? 'bad' : r.margin > 0 ? 'good' : '' }, percent(r.margin)) },
-    { key: 'sales', label: 'Sold per day', help: `${period === 1 ? 'On the latest day the app has' : `Average over ${periodName(period)}`}, across ${station.region}`, value: (r) => r.dailyVolume,
+    { key: 'sales', label: ['Sold per day', h('small', {}, 'in region')], help: `${period === 1 ? 'On the latest day the app has' : `Average over ${periodName(period)}`}, across ${station.region}`, value: (r) => r.dailyVolume,
       cell: (r) => perDay(r.dailyVolume) },
-    { key: 'dayProfit', label: 'Profit per day', help: 'Profit each times sold per day: the most there is to make in a day, if every sale were yours', value: dayProfit,
-      cell: (r) => h('span', { class: dayProfit(r) < 0 ? 'bad' : '' }, signed(dayProfit(r))) },
-    { key: 'change', label: `Price vs ${comparedWith(period)}`, help: `${period <= 7 ? lastPeriod(period) : 'Last 7 days'} against ${comparedWith(period)}`, value: (r) => r.changePct,
+    local.column,
+    { key: 'dayProfit', label: 'Profit per day', help: `Profit each times what sells in ${station.short} itself: the most there is to make in a day, if every sale were yours`, value: dayProfit,
+      cell: (r) => dayProfit(r) === null ? '–' : local.perDayCell(r, r.profit, signed) },
+    { key: 'change', label: ['Price vs', h('small', {}, comparedWith(period))], help: `${period <= 7 ? lastPeriod(period) : 'Last 7 days'} against ${comparedWith(period)}`, value: (r) => r.changePct,
       cell: (r) => h('span', { class: r.changePct < 0 ? 'bad' : r.changePct > 0 ? 'good' : '', title: `Average ${isk(r.periodAverage)}` }, percent(r.changePct)) },
   ];
   const matches = () => unread ? [] : data.rows.filter((r) => (!printFilter.ready || r.buildableRuns > 0) &&
@@ -1141,7 +1171,7 @@ async function showBlueprints() {
     `${r.name} ${r.group}`.toLowerCase().includes(printFilter.text.toLowerCase()));
   const grid = table(columns, matches(), printSort,
     unread ? `Prices in ${unread.short} are still loading. This page updates by itself.` : 'Nothing matches these filters.');
-  grid.box.classList.add('tight');
+  grid.box.classList.add('narrow');
   const total = h('p', { class: 'total', role: 'status' });
   const drawTotal = () => {
     const n = matches().length;
@@ -1166,7 +1196,7 @@ async function showBlueprints() {
         onchange: (e) => { printFilter.ready = e.target.checked; refilter(); } }), 'Only what I can build now'),
       traderSelect()),
     total, grid.box, archiveNote(data.archive, place === 'Jita' ? undefined : `Sales history for ${station.region}`),
-    h('p', { class: 'quiet small' }, `${materialsNote(data, from)} What it costs to move anything isn’t included.`),
+    h('p', { class: 'quiet small' }, `${materialsNote(data, from)} What it costs to move anything isn’t included. ${local.note}`),
     feesNote(data, station.short, data.standingsKnown),
     assumptions(data.facilities, undefined, pricesFrom({ station, from })));
 }
@@ -1288,8 +1318,9 @@ async function showMargins() {
   const data = await pageData(`/margins?station=${marginFilter.station}&period=${marginFilter.period}`);
   const { period, rows } = data;
   const station = stationNamed(marginFilter.station), inJita = marginFilter.station === JITA_STATION;
-  const dayPrice = (r) => r.buy * r.dailyVolume;
-  const dayProfit = (r) => r.profit * r.dailyVolume;
+  const local = salesAtStation(data, station);
+  const dayPrice = (r) => r.buy * local.units(r);
+  const dayProfit = (r) => r.profit * local.units(r);
   const salesSpan = `${period === 1 ? 'On the latest day the app has' : `Average over ${periodName(period)}`}, across ${station.region}`;
   const columns = [
     { key: 'name', label: 'Item', value: (r) => r.name, cell: (r) => itemCell(r, r.group) },
@@ -1298,15 +1329,16 @@ async function showMargins() {
         onclick: (e) => openMarket(e.currentTarget, r.typeId, r.name, showSales(r.typeId, r.name, perDay(r.dailyVolume), salesSpan, station, r.sell)) })) },
     { key: 'price', label: 'Unit price', help: `What you pay for one: the highest buy order in ${station.short}, before the broker fee. Point at a price to see what it sells for.`, value: (r) => r.buy,
       cell: (r) => h('span', { title: `Lowest sell order: ${isk(r.sell)}` }, isk(r.buy)) },
-    { key: 'sales', label: 'Sold per day', help: salesSpan, value: (r) => r.dailyVolume,
+    { key: 'sales', label: ['Sold per day', h('small', {}, 'in region')], help: salesSpan, value: (r) => r.dailyVolume,
       cell: (r) => perDay(r.dailyVolume) },
+    local.column,
     { key: 'margin', label: 'Margin', help: 'What is left after broker fees and sales tax, as a share of what buying costs', value: (r) => r.margin,
       cell: (r) => h('span', { class: r.margin < 0 ? 'bad' : r.margin > 0 ? 'good' : '' }, marginText(r.margin)) },
     { key: 'profit', label: 'Profit each', help: 'After broker fees and sales tax', value: (r) => r.profit,
       cell: (r) => h('span', { class: r.profit < 0 ? 'bad' : '' }, signed(r.profit)) },
-    { key: 'dayPrice', label: 'Price per day', help: 'Unit price times sold per day: what buying as many as are sold in a day costs', value: dayPrice, cell: (r) => isk(dayPrice(r)) },
-    { key: 'dayProfit', label: 'Profit per day', help: 'Profit each times sold per day: the most there is to make in a day, if every sale were yours', value: dayProfit,
-      cell: (r) => h('span', { class: r.profit < 0 ? 'bad' : '' }, signed(dayProfit(r))) },
+    { key: 'dayPrice', label: 'Price per day', help: `Unit price times what sells in ${station.short} itself: what buying as many as are sold in a day costs`, value: dayPrice, cell: (r) => local.perDayCell(r, r.buy, isk) },
+    { key: 'dayProfit', label: 'Profit per day', help: `Profit each times what sells in ${station.short} itself: the most there is to make in a day, if every sale were yours`, value: dayProfit,
+      cell: (r) => local.perDayCell(r, r.profit, signed) },
   ];
   const chosen = () => {
     const text = marginFilter.text.toLowerCase();
@@ -1347,7 +1379,7 @@ async function showMargins() {
     total, grid.box, archiveNote(data.archive, inJita ? undefined : `Sales history for ${station.region}`),
     h('p', { class: 'quiet small' }, `After a ${feeText(data.brokerFee)} broker fee on both orders and ${feeText(data.salesTax)} sales tax on the sale. Prices in ${station.short} from ${time(station.pricesAt)}. `, feesFrom(station.short, data.standingsKnown)),
     h('p', { class: 'quiet small' }, h('span', { class: 'sign' }), ` Building this item costs less than the highest buy order, with your build settings${inJita ? '' : ' and materials from Jita'}. Point at the sign for the numbers.`),
-    h('p', { class: 'quiet small' }, `Very high margins usually come from a buy order far below what the item is worth, such as 0.01 ISK, or from a lone sell order far above it. The maximum margin hides them. Items with an open buy or sell order in ${station.short} on the Market Orders page aren’t listed. To see everything, empty the margin and profit fields and pick Sells 1+ a day. Price and profit per day count everything sold across ${station.region}, so your own share will be smaller. Blueprints aren’t listed, because the app keeps no sales history for them.`));
+    h('p', { class: 'quiet small' }, `Very high margins usually come from a buy order far below what the item is worth, such as 0.01 ISK, or from a lone sell order far above it. The maximum margin hides them. Items with an open buy or sell order in ${station.short} on the Market Orders page aren’t listed. To see everything, empty the margin and profit fields and pick Sells 1+ a day. ${local.note} Blueprints aren’t listed, because the app keeps no sales history for them.`));
 }
 
 // ---- Market Signals ----
@@ -1528,7 +1560,8 @@ async function showInventionJobs() {
     { key: 'job', label: 'Job', help: 'Build with a Tech II blueprint you have, or invent one from a Tech I original', text: true, value: (r) => INVENTION_JOBS[r.job],
       cell: (r) => h('div', {}, h('strong', { class: r.job === 'build' ? 'build' : 'buy' }, INVENTION_JOBS[r.job]), h('small', { class: 'print-name', title: from(r) }, from(r)),
         r.job === 'invent' && needsNote(r),
-        r.job === 'invent' && inventButton({ blueprintId: r.blueprintId, sourceId: r.sourceId }, r.name, { label: 'Add to queue' })) },
+        r.job === 'invent' ? inventButton({ blueprintId: r.blueprintId, sourceId: r.sourceId }, r.name, { label: 'Add to queue' })
+          : queueCell({ queued: r.queued, original: r.original, count: r.prints }, r.name, { blueprintId: r.blueprintId, best: { original: r.original, me: r.me } }, r)) },
     { key: 'jobProfit', label: 'Profit per job', help: 'Profit on everything one blueprint copy makes. For a Tech II original, on the job size from Settings.', value: (r) => r.jobProfit,
       cell: (r) => h('div', {}, colored(r.jobProfit, signed(r.jobProfit)), h('small', {}, plural(r.units, 'unit'))) },
     inventionFilter.buy && { key: 'original', label: 'Original', help: 'What NPCs sell the Tech I original for, and how many of these jobs pay for it. Its price isn’t in the profit.', rising: true,
@@ -1653,12 +1686,15 @@ async function showBpcStock() {
 
 // ---- Build Queue ----
 
-/** Adds a blueprint to the build queue. what: { itemId } for one they have, or { blueprintId } for one they still have to get. */
+/**
+ * Adds a blueprint to the build queue. what: { itemId } for one they have, { blueprintId } for one they still have to get, or { blueprintId, best }
+ * for the best one that isn't queued yet of whoever is picked on the page. best: { original, me } when only those will do, or {}
+ */
 const queueButton = (what, name, { label = 'Add to build queue', onadded = () => {} } = {}) => h('button', { type: 'button', class: 'small', 'aria-label': `Add ${name} to the build queue`, onclick: async (e) => {
   const button = e.currentTarget;
   button.disabled = true;
   try {
-    const job = await api('/queue', { method: 'POST', body: JSON.stringify(what) });
+    const job = await api(`/queue${what.best ? `?owner=${owner}` : ''}`, { method: 'POST', body: JSON.stringify(what) });
     kept.clear(); // pages show how many are queued
     notify(`Added ${job.name}, ${plural(job.runs, 'run')}, to the build queue. `, h('a', { href: '#queue' }, 'Open Build Queue'));
     onadded();
@@ -1666,13 +1702,13 @@ const queueButton = (what, name, { label = 'Add to build queue', onadded = () =>
   } catch (err) { if (me) notify(err.message); } finally { button.disabled = false; }
 } }, label);
 
-/** The same button for a row of blueprints that are alike, with how many of them are queued. */
-function queueCell(row, name) {
+/** The same button for a row of blueprints that are alike, with how many of them are queued. what: see queueButton. listed: the row to keep the new count in, so sorting keeps it */
+function queueCell(row, name, what = { itemId: row.itemId }, listed = row) {
   let { queued } = row;
   const note = h('small', { class: 'quiet' });
   const draw = () => { note.textContent = !queued ? '' : row.original ? 'In queue' : `${whole.format(queued)} of ${whole.format(row.count)} in queue`; };
   draw();
-  return h('div', {}, queueButton({ itemId: row.itemId }, name, { label: 'Add to queue', onadded: () => { queued = row.original ? 1 : queued + 1; draw(); } }), note);
+  return h('div', {}, queueButton(what, name, { label: 'Add to queue', onadded: () => { queued = listed.queued = row.original ? 1 : queued + 1; draw(); } }), note);
 }
 
 /** Brings the counts in the menu up to date. If this fails, the next round of the timers does it. */
@@ -2867,10 +2903,10 @@ const activitySign = (o) => {
 };
 
 const salesRange = (s) => !s ? '–' : perDay(s.low) === perDay(s.high) ? perDay(s.low) : `${perDay(s.low)} to ${perDay(s.high)}`;
-const stationSalesCell = (o) => {
-  const s = o.stationSales;
-  if (!s?.bySell) return h('span', { class: 'quiet', title: s ? 'The app doesn’t have sales at this station yet. They load in the background.' : 'The app only estimates sales at the five trade hubs.' }, '–');
-  return withCard(h('div', { class: 'more-places', tabIndex: 0, 'aria-describedby': 'hover-card' }, perDay(s.bySell.low), perDay(s.bySell.high) !== perDay(s.bySell.low) && h('small', {}, `to ${perDay(s.bySell.high)}`)), () => [
+const stationSalesCell = (o, kind = 'sell') => {
+  const s = o.stationSales, shown = kind === 'buy' ? s?.byBuy : s?.bySell;
+  if (!shown) return h('span', { class: 'quiet', title: s ? 'The app doesn’t have sales at this station yet. They load in the background.' : 'The app only estimates sales at the five trade hubs.' }, '–');
+  return withCard(h('div', { class: 'more-places', tabIndex: 0, 'aria-describedby': 'hover-card' }, perDay(shown.low), perDay(shown.high) !== perDay(shown.low) && h('small', {}, `to ${perDay(shown.high)}`)), () => [
     h('p', {}, h('strong', {}, 'Sold per day at this station')),
     h('table', {}, h('tbody', {}, [
       ['From sell orders', salesRange(s.bySell)],
