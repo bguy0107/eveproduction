@@ -7,7 +7,7 @@ each item costs to build, and compares that with current Jita 4-4 prices.
   and a daily graph over 3 days, a week, a month, 3 months, 6 months or a year. Below them are the 10 items that earned the most from trading, and the 10 that did from building. Switch between corporation totals, personal totals, or both together.
 - **Assets**: every item you own and where it is (point at one kept in several places to see them all), how its value moved over a period you pick, and whether it's cheaper
   to build or buy right now. Blueprints are under What To Build.
-- **The menu** has four groups. Only the one with the page you are on is open. Press a group's name to open or close it yourself, until you go to another page. While a group is closed, the counts of its pages show next to its name, except the one of Market Signals.
+- **The menu** has four groups. Only the one with the page you are on is open. Press a group's name to open or close it yourself, until you go to another page. While a group is closed, the counts of its pages show next to its name, except those of Market Signals and the Wish List.
 - **Production**: a part of the menu with Jobs, What To Build, Build Queue and Build Ledger.
 - **Jobs**: the industry jobs of your characters and corporation that are running, paused or ready to deliver. The menu shows
   how many are ready, and tiles at the top count the running ones by activity. A table shows how many job slots each of your characters has free.

@@ -16,7 +16,7 @@ const MENU = {
 const BANNER_PAGES = { settings: 'Settings', characters: 'Characters' };
 const PAGES = { ...Object.fromEntries(Object.entries(MENU).flatMap(([key, entry]) => typeof entry === 'string' ? [[key, entry]] : Object.entries(entry))), ...BANNER_PAGES };
 // Counts that only show next to the page itself, and not on its group while that is folded
-const OWN_COUNT_ONLY = new Set(['signals']);
+const OWN_COUNT_ONLY = new Set(['signals', 'wishlist']);
 const ITEM_TAB = 'Item Details';
 const PAGE_SIZE = 150;
 let me = null;
