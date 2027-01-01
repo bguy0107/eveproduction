@@ -404,12 +404,13 @@ The margin is what is left when you buy with a buy order at the highest buy pric
 - **Station** starts on Jita 4-4. The others are Amarr VIII (Oris) - Emperor Family Academy, Dodixie IX - Moon 20 - Federation Navy Assembly Plant,
   Rens VI - Moon 8 - Brutor Tribe Treasury and Hek VIII - Moon 12 - Boundless Creation Factory. Buying at one and selling at another isn't covered. Their prices are read right after Jita's.
   The choice here is separate from the one that [What To Build, the Build Queue and item pages](#how-costs-are-worked-out) share. All other pages use Jita prices.
-- **The filter for how many sell a day** covers the station's region (The Forge, Domain, Sinq Laison, Heimatar or Metropolis), over the period you pick. Items below 1 a day there, and items whose sales history hasn't loaded yet, are left out.
+- **The filters** for profit per day and for how many sell a day go by what sells from sell orders at the station you picked, in the middle of the estimate, the same as the columns. While the app has no estimate for
+  that station, both do nothing. Items that sell below 1 a day in the station's whole region (The Forge, Domain, Sinq Laison, Heimatar or Metropolis), and items whose sales history hasn't loaded yet, are never listed.
 - **Sold per day at station** is about how many units sell per day from sell orders at the station itself, over the period you pick but never more than the last 30 days. Point at it for
   sales to buy orders and how many days it is based on. It is the same [estimate](#data-limitations) as on Market Orders, because EVE doesn't publish sales per station.
 - **Very high margins** usually come from a 0.01 ISK buy order or a lone overpriced sell order. The maximum margin hides them.
-- **Unit price** is the highest buy order. Price and profit per day are the unit price and the profit each, times what sells at the station, in the
-  middle of the estimate. Below each is the same for the whole region, which is all there is while the app has no estimate for the station. Both count every sale, so they are the most there is to make, not
+- **Unit price** is the highest buy order. Price and profit per day are the unit price and the profit each, times what sells from sell orders at the station you picked, in the
+  middle of the estimate. They show "–" while the app has no estimate for that station. They count every sale there, so they are the most there is to make, not
   what one trader can expect.
 - **Items you already trade** are left out: those with an open buy or sell order at the station you picked. An order at another station doesn't hide them. They come back once the
   last of those orders is filled, cancelled or expired. EVE updates the list of your orders every 20 minutes, so both can take that long.

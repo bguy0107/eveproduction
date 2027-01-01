@@ -1088,20 +1088,22 @@ async function showAssets() {
 /**
  * What the lists say about sales at the station itself, next to those of the whole region. units(r): how many of an item sell there a day, in the middle
  * of the estimate, or in the region while that isn't known. kind: whether what someone sells goes to buy orders ('buy') or from their own sell orders ('sell')
+ * onlyStation: leaves the region out, so units(r) is null while there is no estimate for the station
  */
-function salesAtStation({ atStation }, station, kind = 'sell') {
+function salesAtStation({ atStation }, station, kind = 'sell', { onlyStation = false } = {}) {
   const at = kind === 'buy' ? 2 : 0;
   const known = (r) => r.stationSold !== null;
-  const units = (r) => known(r) ? (r.stationSold[at] + r.stationSold[at + 1]) / 2 : r.dailyVolume;
+  const units = (r) => known(r) ? (r.stationSold[at] + r.stationSold[at + 1]) / 2 : onlyStation ? null : r.dailyVolume;
   const sales = ({ stationSold: s }) => s ? { low: s[0] + s[2], high: s[1] + s[3], bySell: { low: s[0], high: s[1] }, byBuy: { low: s[2], high: s[3] }, ...atStation } : { bySell: null };
   const span = atStation.salesDays ? `over ${plural(atStation.salesDays, 'day')}` : 'while the app has days to go by';
   return { units,
     column: { key: 'stationSales', label: ['Sold per day', h('small', {}, 'at station')], help: `About how many units sell per day ${kind === 'buy' ? 'to buy' : 'from sell'} orders in ${station.short} itself, ${span}. Point at one for more.`,
       value: (r) => known(r) ? units(r) : null, cell: (r) => stationSalesCell({ stationSales: sales(r), daily: r.dailyVolume }, kind) },
     /** An amount for what sells in a day at the station, and below it the same for the whole region. each: for one unit */
-    perDayCell: (r, each, text) => h('div', { class: each < 0 ? 'bad' : '' }, text(each * units(r)), h('small', {}, !known(r) ? 'whole region' : r.dailyVolume !== null && `${text(each * r.dailyVolume)} in region`)),
-    note: atStation.salesDays ? `Price and profit per day count what sells ${kind === 'buy' ? 'to buy' : 'from sell'} orders in ${station.short} itself, in the middle of the app’s estimate over ${plural(atStation.salesDays, 'day')}. Below it is the same for the whole region. Other traders sell there too, so your own share will be smaller.`
-      : `The app has no sales estimates for ${station.short} over this period yet, so price and profit per day count all of ${station.region}.` };
+    perDayCell: (r, each, text) => onlyStation && !known(r) ? h('span', { class: 'quiet', title: `The app has no sales estimates for ${station.short} over this period yet` }, '–')
+      : h('div', { class: each < 0 ? 'bad' : '' }, text(each * units(r)), !onlyStation && h('small', {}, !known(r) ? 'whole region' : r.dailyVolume !== null && `${text(each * r.dailyVolume)} in region`)),
+    note: atStation.salesDays ? `Price and profit per day count what sells ${kind === 'buy' ? 'to buy' : 'from sell'} orders in ${station.short} itself, in the middle of the app’s estimate over ${plural(atStation.salesDays, 'day')}. ${onlyStation ? '' : 'Below it is the same for the whole region. '}Other traders sell there too, so your own share will be smaller.`
+      : `The app has no sales estimates for ${station.short} over this period yet, so price and profit per day ${onlyStation ? 'show – and the filters for profit and sales per day do nothing' : `count all of ${station.region}`}.` };
 }
 
 /** Units sold per day. Slow sellers keep a decimal, so "0.3" doesn't turn into "0". */
@@ -1321,9 +1323,10 @@ async function showMargins() {
   const data = await pageData(`/margins?station=${marginFilter.station}&period=${marginFilter.period}`);
   const { period, rows } = data;
   const station = stationNamed(marginFilter.station), inJita = marginFilter.station === JITA_STATION;
-  const local = salesAtStation(data, station);
-  const dayPrice = (r) => r.buy * local.units(r);
-  const dayProfit = (r) => r.profit * local.units(r);
+  const local = salesAtStation(data, station, 'sell', { onlyStation: true });
+  const inDay = (r, each) => local.units(r) === null ? null : each * local.units(r);
+  const dayPrice = (r) => inDay(r, r.buy);
+  const dayProfit = (r) => inDay(r, r.profit);
   const salesSpan = `${period === 1 ? 'On the latest day the app has' : `Average over ${periodName(period)}`}, across ${station.region}`;
   const columns = [
     { key: 'name', label: 'Item', value: (r) => r.name, cell: (r) => itemCell(r, r.group) },
@@ -1346,7 +1349,9 @@ async function showMargins() {
     const min = marginFilter.min === '' ? -Infinity : Number(marginFilter.min);
     const max = marginFilter.max === '' ? Infinity : Number(marginFilter.max);
     const least = marginFilter.dayProfit === '' ? -Infinity : Number(marginFilter.dayProfit) * 1e6;
-    return rows.filter((r) => r.margin >= min && r.margin <= max && dayProfit(r) >= least && r.dailyVolume >= Number(marginFilter.sales) &&
+    // While the station has no estimates, nothing can be told about its sales.
+    const sellsEnough = (r) => local.units(r) === null || (local.units(r) >= Number(marginFilter.sales) && dayProfit(r) >= least);
+    return rows.filter((r) => r.margin >= min && r.margin <= max && sellsEnough(r) &&
       `${r.name} ${r.group}`.toLowerCase().includes(text));
   };
   // An item someone already trades is no find.
@@ -1380,7 +1385,7 @@ async function showMargins() {
     total, grid.box, archiveNote(data.archive, inJita ? undefined : `Sales history for ${station.region}`),
     h('p', { class: 'quiet small' }, `After a ${feeText(data.brokerFee)} broker fee on both orders and ${feeText(data.salesTax)} sales tax on the sale. Prices in ${station.short} from ${time(station.pricesAt)}. `, feesFrom(station.short, data.standingsKnown)),
     h('p', { class: 'quiet small' }, h('span', { class: 'sign' }), ` Building this item costs less than the highest buy order, with your build settings${inJita ? '' : ' and materials from Jita'}. Point at the sign for the numbers.`),
-    h('p', { class: 'quiet small' }, `Very high margins usually come from a buy order far below what the item is worth, such as 0.01 ISK, or from a lone sell order far above it. The maximum margin hides them. Items with an open buy or sell order in ${station.short} on the Market Orders page aren’t listed. To see everything, empty the margin and profit fields and pick Sells 1+ a day, which counts sales across ${station.region}. ${local.note} Blueprints aren’t listed, because the app keeps no sales history for them.`));
+    h('p', { class: 'quiet small' }, `Very high margins usually come from a buy order far below what the item is worth, such as 0.01 ISK, or from a lone sell order far above it. The maximum margin hides them. Items with an open buy or sell order in ${station.short} on the Market Orders page aren’t listed. To see more, empty the margin and profit fields and pick Sells 1+ a day. ${local.note} Blueprints aren’t listed, because the app keeps no sales history for them.`));
 }
 
 // ---- Market Signals ----
