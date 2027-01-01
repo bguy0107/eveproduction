@@ -6,11 +6,12 @@ const menu = document.querySelector('#menu');
 
 // A list of pages is a part of the menu that folds.
 const MENU = {
-  dashboard: 'Dashboard', assets: 'Assets', planets: 'Planetary Industry',
+  dashboard: 'Dashboard', assets: 'Assets',
   Production: { jobs: 'Jobs', blueprints: 'What To Build', queue: 'Build Queue', 'build-ledger': 'Build Ledger' },
   Invention: { 'invention-jobs': 'Recommended Jobs', 'invention-queue': 'Invention Queue', 'bpc-stock': 'T2 BPC Stock' },
   Market: { margins: 'Margin Finder', signals: 'Market Signals', orders: 'Market Orders', research: 'Market Research' },
   'Buying and shipping': { wishlist: 'Wish List', shipping: 'Ready To Sell', courier: 'Shipping Calculator', contracts: 'Contracts' },
+  planets: 'Planetary Industry',
 };
 const BANNER_PAGES = { settings: 'Settings', characters: 'Characters' };
 const PAGES = { ...Object.fromEntries(Object.entries(MENU).flatMap(([key, entry]) => typeof entry === 'string' ? [[key, entry]] : Object.entries(entry))), ...BANNER_PAGES };
