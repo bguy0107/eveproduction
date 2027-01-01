@@ -6,14 +6,16 @@ const menu = document.querySelector('#menu');
 
 // A list of pages is a part of the menu that folds.
 const MENU = {
-  dashboard: 'Dashboard', assets: 'Assets',
-  Production: { jobs: 'Jobs', blueprints: 'What To Build', queue: 'Build Queue', 'build-ledger': 'Build Ledger', planets: 'Planetary Industry' },
+  dashboard: 'Dashboard', assets: 'Assets', planets: 'Planetary Industry',
+  Production: { jobs: 'Jobs', blueprints: 'What To Build', queue: 'Build Queue', 'build-ledger': 'Build Ledger' },
   Invention: { 'invention-jobs': 'Recommended Jobs', 'invention-queue': 'Invention Queue', 'bpc-stock': 'T2 BPC Stock' },
   Market: { margins: 'Margin Finder', signals: 'Market Signals', orders: 'Market Orders', research: 'Market Research' },
   'Buying and shipping': { wishlist: 'Wish List', shipping: 'Ready To Sell', courier: 'Shipping Calculator', contracts: 'Contracts' },
 };
 const BANNER_PAGES = { settings: 'Settings', characters: 'Characters' };
 const PAGES = { ...Object.fromEntries(Object.entries(MENU).flatMap(([key, entry]) => typeof entry === 'string' ? [[key, entry]] : Object.entries(entry))), ...BANNER_PAGES };
+// Counts that only show next to the page itself, and not on its group while that is folded
+const OWN_COUNT_ONLY = new Set(['signals']);
 const ITEM_TAB = 'Item Details';
 const PAGE_SIZE = 150;
 let me = null;
@@ -103,7 +105,7 @@ function menuGroup(name, pages, page, links) {
   const open = openedGroups.get(name) ?? Object.hasOwn(pages, page);
   const list = h('div', { class: 'group-pages', id: `menu-${Object.keys(pages)[0]}`, role: 'group', 'aria-label': name, hidden: !open }, links(pages));
   const placeBubbles = () => {
-    for (const key of Object.keys(pages)) if (bubbles[key]) (list.hidden ? button : list.querySelector(`[href="#${key}"]`)).append(bubbles[key]);
+    for (const key of Object.keys(pages)) if (bubbles[key]) (list.hidden && !OWN_COUNT_ONLY.has(key) ? button : list.querySelector(`[href="#${key}"]`)).append(bubbles[key]);
   };
   const button = h('button', { type: 'button', 'aria-expanded': String(!list.hidden), 'aria-controls': list.id, onclick: () => {
     list.hidden = !list.hidden;

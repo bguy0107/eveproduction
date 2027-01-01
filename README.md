@@ -7,8 +7,11 @@ each item costs to build, and compares that with current Jita 4-4 prices.
   and a daily graph over 3 days, a week, a month, 3 months, 6 months or a year. Below them are the 10 items that earned the most from trading, and the 10 that did from building. Switch between corporation totals, personal totals, or both together.
 - **Assets**: every item you own and where it is (point at one kept in several places to see them all), how its value moved over a period you pick, and whether it's cheaper
   to build or buy right now. Blueprints are under What To Build.
-- **The menu** has four groups. Only the one with the page you are on is open. Press a group's name to open or close it yourself, until you go to another page. While a group is closed, the counts of its pages show next to its name.
-- **Production**: a part of the menu with Jobs, What To Build, Build Queue, Build Ledger and Planetary Industry.
+- **Planetary Industry**: how many planets of each of your characters need attention, because an extractor stopped, and when the next one stops. Open a character to see its colonies and how
+  long each extractor keeps running. The menu shows how long until the first extractor stops, such as 2d or 5h. Once one has
+  stopped, it shows in yellow how many characters have a planet that needs attention.
+- **The menu** has four groups. Only the one with the page you are on is open. Press a group's name to open or close it yourself, until you go to another page. While a group is closed, the counts of its pages show next to its name, except the one of Market Signals.
+- **Production**: a part of the menu with Jobs, What To Build, Build Queue and Build Ledger.
 - **Jobs**: the industry jobs of your characters and corporation that are running, paused or ready to deliver. The menu shows
   how many are ready, and tiles at the top count the running ones by activity. A table shows how many job slots each of your characters has free.
 - **What To Build**: profit on every item in the game that can be built, how many runs your materials already cover for the
@@ -18,9 +21,6 @@ each item costs to build, and compares that with current Jita 4-4 prices.
   takes, whether to make or buy each component and reaction, and a shopping list to paste into the game's Multibuy.
 - **Build Ledger**: what each finished build cost with the prices you paid and the fee EVE charged, and what it earned once sold. It is an estimate, because EVE doesn't
   say which materials went into which job.
-- **Planetary Industry**: how many planets of each of your characters need attention, because an extractor stopped, and when the next one stops. Open a character to see its colonies and how
-  long each extractor keeps running. The menu shows how long until the first extractor stops, such as 2d or 5h. Once one has
-  stopped, it shows in yellow how many characters have a planet that needs attention.
 - **Invention**: a part of the menu for pages about invention. **Recommended Jobs** compares building from the Tech II
   blueprints you have with inventing from your Tech I originals, most profitable job first. **Invention Queue** lays out every step of the ones you plan to run.
   **T2 BPC Stock** lists the Tech II blueprint copies you own, with the profit of building with them.
