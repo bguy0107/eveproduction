@@ -897,7 +897,8 @@ The app follows the orders at Jita IV-4, Amarr, Dodixie, Rens and Hek, all five 
 - **The low figure** is units that left an order that is still there. Those certainly sold.
 - **The high figure** adds orders that disappeared. Each sold out or was cancelled, and EVE doesn't say which. Trades happen at the best price, so an order only
   counts when it was within 0.5% of the best one of its kind just before. The high figure is also never more than the whole region sold that day.
-- **Sell orders and buy orders** show under it separately: what people bought from sell orders, and what they sold to buy orders.
+- **Sold to buy orders and sold from sell orders** show before the sales per day: the units people sold to buy orders, and bought from sell orders, over the whole period. When
+  only some of its days are known, they are for those days, and the sales per day say how many.
 - **What it misses:** orders placed and sold out between two refreshes. And a sale to a buy order placed at the station counts even if the item was
   handed over elsewhere in its range.
 

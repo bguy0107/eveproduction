@@ -3332,27 +3332,28 @@ function historySection(typeId, units, { id, short: place, region }) {
     const reached = station.periods.filter((p) => Math.max(p.days, p.salesDays) >= p.period * 0.95);
     const stationPeriods = reached.length ? reached : station.periods.slice(0, 1);
     const ranged = periods.some((p) => p.highest !== null); // the app doesn't keep the lowest and highest price of other regions
-    const parts = (d) => d?.bySell && d.high > 0 && h('div', { class: 'quiet small' }, `Sell orders ${estimate(d.bySell.low, d.bySell.high, perDay)}`, h('br'), `Buy orders ${estimate(d.byBuy.low, d.byBuy.high, perDay)}`);
+    // What sold over the days of a period that were watched, as units: the figures per day, times those days
+    const soldIn = (p, side) => p[side] ? estimate(p[side].low * p.salesDays * p.share, p[side].high * p.salesDays * p.share, count) : '–';
 
     fill(section,
       h('div', { class: 'top' }, h('h2', {}, 'Price and sales over time'), select('Period to chart', charted, first, (v) => { chartPeriod.set(typeId, v); drawChart(v); })),
       h('p', { class: 'quiet small' }, `${name} lines are what orders asked and offered in ${there} at the end of each day. The ${region.replace(/^The /, '')} figures are real sales across the whole region.`),
       chart,
       fold(`days/${typeId}`, 'Show every day as a table', null, grid(
-        ['Day', `${name} sell price`, `${name} buy price`, `${name} sold (estimate)`, `${region.replace(/^The /, '')} average`, ...(ranged ? ['Forge lowest', 'Forge highest'] : []), `${region.replace(/^The /, '')} sold`],
+        ['Day', `${name} sell price`, `${name} buy price`, `${name} sold to buy orders (estimate)`, `${name} sold from sell orders (estimate)`, `${name} sold (estimate)`, `${region.replace(/^The /, '')} average`, ...(ranged ? ['Forge lowest', 'Forge highest'] : []), `${region.replace(/^The /, '')} sold`],
         dates.map((date) => {
           const f = byDate.get(date), j = stationByDate.get(date);
-          return [date, isk(j?.sell), isk(j?.buy), [estimate(j?.low, j?.high), j?.share < 0.98 && h('div', { class: 'quiet small' }, `${hoursOf(j.share * 1440)} of 24 hours`)], isk(f?.average), ...(ranged ? [isk(f?.lowest), isk(f?.highest)] : []), f ? whole.format(f.volume) : '–'];
+          return [date, isk(j?.sell), isk(j?.buy), estimate(j?.byBuy?.low, j?.byBuy?.high), estimate(j?.bySell?.low, j?.bySell?.high), [estimate(j?.low, j?.high), j?.share < 0.98 && h('div', { class: 'quiet small' }, `${hoursOf(j.share * 1440)} of 24 hours`)], isk(f?.average), ...(ranged ? [isk(f?.lowest), isk(f?.highest)] : []), f ? whole.format(f.volume) : '–'];
         }), true)),
 
       h('h2', {}, there),
       station.loading && h('p', { class: 'small' }, `Prices in ${there} are still loading, newest days first.`),
-      grid(['Period', 'Sell price', 'Buy price', 'Sold per day (estimate)'], stationPeriods.map((p) => [
-        [lastPeriod(p.period), onRecord(p)], isk(p.sell), isk(p.buy),
-        [p.salesDays || !station.nextSalesAt ? estimate(p.low, p.high, perDay) : h('span', { class: 'quiet' }, station.fillingSales ? 'Being filled in' : `Expected ${time(station.nextSalesAt).slice(0, 10)}`), p.salesDays > 0 && (p.salesDays < p.period * 0.95 || p.share < 0.98) && h('div', { class: 'quiet small' }, `From ${p.salesDays} day${p.salesDays > 1 ? 's' : ''}${p.share < 0.98 ? `, ${Math.floor(p.share * 100)}% complete` : ''}`), parts(p)],
+      grid(['Period', 'Sell price', 'Buy price', 'Sold to buy orders (estimate)', 'Sold from sell orders (estimate)', 'Sold per day (estimate)'], stationPeriods.map((p) => [
+        [lastPeriod(p.period), onRecord(p)], isk(p.sell), isk(p.buy), soldIn(p, 'byBuy'), soldIn(p, 'bySell'),
+        [p.salesDays || !station.nextSalesAt ? estimate(p.low, p.high, perDay) : h('span', { class: 'quiet' }, station.fillingSales ? 'Being filled in' : `Expected ${time(station.nextSalesAt).slice(0, 10)}`), p.salesDays > 0 && (p.salesDays < p.period * 0.95 || p.share < 0.98) && h('div', { class: 'quiet small' }, `From ${p.salesDays} day${p.salesDays > 1 ? 's' : ''}${p.share < 0.98 ? `, ${Math.floor(p.share * 100)}% complete` : ''}`)],
       ])),
       h('p', { class: 'quiet small' }, 'Prices are the best orders at the end of each day, and the middle one of those over a period. They aren’t sales.'),
-      h('p', { class: 'quiet small' }, `EVE doesn’t publish sales for ${inJita ? 'Jita' : place} alone, so the app estimates them from how orders change. The low figure is units that certainly sold. The high one adds orders that disappeared while they were within 0.5% of the best price, which either sold out or were cancelled. “Sell orders” is what people bought from sell orders, and “Buy orders” what they sold to buy orders. `,
+      h('p', { class: 'quiet small' }, `EVE doesn’t publish sales for ${inJita ? 'Jita' : place} alone, so the app estimates them from how orders change. The low figure is units that certainly sold. The high one adds orders that disappeared while they were within 0.5% of the best price, which either sold out or were cancelled. “Sold to buy orders” and “Sold from sell orders” are units over the whole period, and “Sold per day” is the average of both together. `,
         station.nextSalesAt && stationPeriods.some((p) => !p.salesDays) &&
           `The next estimate is expected ${time(station.nextSalesAt)}, if the app keeps running. ${station.fillingSales ? 'Days it didn’t watch all the way are being filled in from EVE Ref.' : 'A day needs at least 20 hours of readings.'}`),
 
