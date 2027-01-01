@@ -1097,6 +1097,9 @@ function salesAtStation({ atStation }, station, kind = 'sell', { onlyStation = f
   const sales = ({ stationSold: s }) => s ? { low: s[0] + s[2], high: s[1] + s[3], bySell: { low: s[0], high: s[1] }, byBuy: { low: s[2], high: s[3] }, ...atStation } : { bySell: null };
   const span = atStation.salesDays ? `over ${plural(atStation.salesDays, 'day')}` : 'while the app has days to go by';
   return { units,
+    /** The same estimate in words, as [how many, what that is] */
+    inWords: (r) => known(r) ? [salesRange(sales(r)[kind === 'buy' ? 'byBuy' : 'bySell']), `Estimate for ${kind === 'buy' ? 'buy' : 'sell'} orders in ${station.short} itself, ${span}`]
+      : ['–', `The app has no sales estimates for ${station.short} over this period yet`],
     column: { key: 'stationSales', label: ['Sold per day', h('small', {}, 'at station')], help: `About how many units sell per day ${kind === 'buy' ? 'to buy' : 'from sell'} orders in ${station.short} itself, ${span}. Point at one for more.`,
       value: (r) => known(r) ? units(r) : null, cell: (r) => stationSalesCell({ stationSales: sales(r), daily: r.dailyVolume }, kind) },
     /** An amount for what sells in a day at the station, and below it the same for the whole region. each: for one unit */
@@ -1321,18 +1324,17 @@ const buildSign = (r) => withCard(h('span', { class: 'sign', tabIndex: 0, role: 
 
 async function showMargins() {
   const data = await pageData(`/margins?station=${marginFilter.station}&period=${marginFilter.period}`);
-  const { period, rows } = data;
+  const { rows } = data;
   const station = stationNamed(marginFilter.station), inJita = marginFilter.station === JITA_STATION;
   const local = salesAtStation(data, station, 'sell', { onlyStation: true });
   const inDay = (r, each) => local.units(r) === null ? null : each * local.units(r);
   const dayPrice = (r) => inDay(r, r.buy);
   const dayProfit = (r) => inDay(r, r.profit);
-  const salesSpan = `${period === 1 ? 'On the latest day the app has' : `Average over ${periodName(period)}`}, across ${station.region}`;
   const columns = [
     { key: 'name', label: 'Item', value: (r) => r.name, cell: (r) => itemCell(r, r.group) },
     { key: 'game', label: 'In game', text: true, cell: (r) => h('div', { class: 'with-sign' }, h('span', { class: 'sign-place' }, r.build && buildSign(r)),
       marketButton(r.typeId, r.name, 'Open', { class: 'small', 'aria-label': `Open ${r.name} in the in-game market`,
-        onclick: (e) => openMarket(e.currentTarget, r.typeId, r.name, showSales(r.typeId, r.name, perDay(r.dailyVolume), salesSpan, station, r.sell)) })) },
+        onclick: (e) => openMarket(e.currentTarget, r.typeId, r.name, showSales(r.typeId, r.name, ...local.inWords(r), station, r.sell)) })) },
     { key: 'price', label: 'Unit price', help: `What you pay for one: the highest buy order in ${station.short}, before the broker fee. Point at a price to see what it sells for.`, value: (r) => r.buy,
       cell: (r) => h('span', { title: `Lowest sell order: ${isk(r.sell)}` }, isk(r.buy)) },
     local.column,
