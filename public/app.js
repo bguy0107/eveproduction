@@ -1563,8 +1563,9 @@ async function showInventionJobs() {
     { key: 'job', label: 'Job', help: 'Build with a Tech II blueprint you have, or invent one from a Tech I original', text: true, value: (r) => INVENTION_JOBS[r.job],
       cell: (r) => h('div', {}, h('strong', { class: r.job === 'build' ? 'build' : 'buy' }, INVENTION_JOBS[r.job]), h('small', { class: 'print-name', title: from(r) }, from(r)),
         r.job === 'invent' && needsNote(r),
-        r.job === 'invent' ? inventButton({ blueprintId: r.blueprintId, sourceId: r.sourceId }, r.name, { label: 'Add to queue' })
-          : queueCell({ queued: r.queued, original: r.original, count: r.prints }, r.name, { blueprintId: r.blueprintId, best: { original: r.original, me: r.me } }, r)) },
+        r.job === 'build' && queueCell({ queued: r.queued, original: r.original, count: r.prints }, r.name, { blueprintId: r.blueprintId, best: { original: r.original, me: r.me } }, r, 'Add to build queue'),
+        // Without a source, a row to build is invented from a Tech I blueprint they have, if any
+        inventButton({ blueprintId: r.blueprintId, sourceId: r.sourceId }, r.name)) },
     { key: 'jobProfit', label: 'Profit per job', help: 'Profit on everything one blueprint copy makes. For a Tech II original, on the job size from Settings.', value: (r) => r.jobProfit,
       cell: (r) => h('div', {}, colored(r.jobProfit, signed(r.jobProfit)), h('small', {}, plural(r.units, 'unit'))) },
     inventionFilter.buy && { key: 'original', label: 'Original', help: 'What NPCs sell the Tech I original for, and how many of these jobs pay for it. Its price isn’t in the profit.', rising: true,
@@ -1706,12 +1707,12 @@ const queueButton = (what, name, { label = 'Add to build queue', onadded = () =>
 } }, label);
 
 /** The same button for a row of blueprints that are alike, with how many of them are queued. what: see queueButton. listed: the row to keep the new count in, so sorting keeps it */
-function queueCell(row, name, what = { itemId: row.itemId }, listed = row) {
+function queueCell(row, name, what = { itemId: row.itemId }, listed = row, label = 'Add to queue') {
   let { queued } = row;
   const note = h('small', { class: 'quiet' });
   const draw = () => { note.textContent = !queued ? '' : row.original ? 'In queue' : `${whole.format(queued)} of ${whole.format(row.count)} in queue`; };
   draw();
-  return h('div', {}, queueButton(what, name, { label: 'Add to queue', onadded: () => { queued = listed.queued = row.original ? 1 : queued + 1; draw(); } }), note);
+  return h('div', {}, queueButton(what, name, { label, onadded: () => { queued = listed.queued = row.original ? 1 : queued + 1; draw(); } }), note);
 }
 
 /** Brings the counts in the menu up to date. If this fails, the next round of the timers does it. */
@@ -2167,7 +2168,7 @@ const addToInvent = async (button, what) => {
     refreshMenu();
   } catch (err) { if (me) notify(err.message); } finally { button.disabled = false; }
 };
-const inventButton = (what, name, { label = 'Add to invention queue' } = {}) => h('button', { type: 'button', class: 'small', 'aria-label': `Add inventing ${name} to the invention queue`, onclick: (e) => addToInvent(e.currentTarget, what) }, label);
+const inventButton = (what, name, { label = 'Add to invention queue' } = {}) => h('button', { type: 'button', class: 'small invent', 'aria-label': `Add inventing ${name} to the invention queue`, onclick: (e) => addToInvent(e.currentTarget, what) }, label);
 /** The same for a blueprint, which more than one can be invented from */
 function inventPicker({ itemId, name, invents }) {
   if (invents.length === 1) return inventButton({ blueprintId: invents[0].blueprintId, itemId }, invents[0].name, { label: `Invent ${invents[0].name}` });
@@ -2298,7 +2299,7 @@ async function showInventionQueue(place) {
   fill(main,
     h('div', { class: 'page-top' }, h('h1', {}, 'Invention Queue'), placeSelects()),
     h('p', { class: 'quiet' }, 'The blueprints you plan to invent, and every step it takes: copying, buying datacores and decryptors, and inventing.'),
-    !jobs.length ? h('div', { class: 'empty' }, 'No jobs yet. Press “Add to queue” under ', h('a', { href: '#invention-jobs' }, 'Recommended Jobs'), ', “Invent” next to a blueprint under ', h('a', { href: '#assets', onclick: () => { assetView = 'blueprints'; } }, 'Assets'), ', or “Add to invention queue” on a Tech II item’s page.') : [
+    !jobs.length ? h('div', { class: 'empty' }, 'No jobs yet. Press “Add to invention queue” under ', h('a', { href: '#invention-jobs' }, 'Recommended Jobs'), ', “Invent” next to a blueprint under ', h('a', { href: '#assets', onclick: () => { assetView = 'blueprints'; } }, 'Assets'), ', or “Add to invention queue” on a Tech II item’s page.') : [
       h('div', { class: 'filters' },
         select('Whose materials and blueprints', ownerOptions(), owner, (v) => { owner = v; assetFilter.location = ''; show(); }),
         traderSelect()),

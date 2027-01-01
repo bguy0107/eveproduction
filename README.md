@@ -470,13 +470,13 @@ Under Invention in the menu. Each row is one job, for the characters and corpora
   One with more runs can earn more per job at a higher cost each. Only this page counts decryptors: everywhere else, invention is worked out without one.
 - **Profit per job** is the profit on everything one copy makes: the copy with the most runs you have, or a newly invented one. For a Tech II original it uses the job size from Settings.
 - **Sold per day** covers The Forge. Items below 1 a day are left out unless you pick **Any sales**.
-- **Add to queue** puts a **Build** row in the [Build Queue](#build-queue) and an **Invent** row in the [Invention Queue](#invention-queue).
+- **Add to invention queue** is on every row and puts inventing that item in the [Invention Queue](#invention-queue). **Build** rows also have **Add to build queue**, for the [Build Queue](#build-queue).
 
 ## Invention Queue
 
 Under Invention in the menu, for the blueprints you plan to invent. It works like the [Build Queue](#build-queue), and everyone has one of their own.
 
-- **Adding a job:** press **Add to queue** on Recommended Jobs, **Invent** next to a blueprint on the Assets page under **Blueprints**, or **Add to invention queue** on
+- **Adding a job:** press **Add to invention queue** on Recommended Jobs, **Invent** next to a blueprint on the Assets page under **Blueprints**, or **Add to invention queue** on
   the page of a Tech II or III item. A job from a copy starts with as many attempts as that copy has runs, and others with what one success takes on average without skills.
 - **Steps:** getting the Tech I blueprint if you have none, buying datacores, decryptors and relics, copying, moving the copies, and inventing. The last one has a Final Materials Check, which counts the copies in runs. What is missing but **available in other locations** opens the same popup as in the Build Queue. Ticking the step to copy or to invent shows when that job is done, also like there.
 - **Invent at** and **Copy at** start with the two stations under Invention and copying in the job's [industry setup](#industry-setups), and each job can change them. Without one there, inventing starts where you build, or at your only station in the setup's system for invention if it has one, and copying is
@@ -502,7 +502,7 @@ Under Invention in the menu. It lists the Tech II blueprint copies that the Asse
 
 Everyone has a queue of their own. A blueprint you add is a job.
 
-- **Adding a job:** press **Add to queue** on What To Build, next to a **Build** row on Recommended Jobs, or next to a blueprint on the item's page or on the Assets page under **Blueprints**.
+- **Adding a job:** press **Add to queue** on What To Build, **Add to build queue** next to a **Build** row on Recommended Jobs, or **Add to queue** next to a blueprint on the item's page or on the Assets page under **Blueprints**.
   A copy can be queued once. Of several alike in one place, the one with the most runs goes first. What To Build takes an original before copies, then the best ME. Without the blueprint,
   What To Build has the button too and the item's page has **Add to build queue**, and getting the
   blueprint becomes the first step: buying it, or copying and inventing with the decryptor that makes the job cheapest.
