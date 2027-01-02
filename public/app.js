@@ -937,13 +937,40 @@ const SOLD_CARDS = [
     note: (d) => `Built units come from your delivered industry jobs. Their build cost is an estimate of what you really paid: each job counts the oldest materials you had, and Jita prices for what isn’t on record. Build Ledger has the details. Fees are a ${feeText(d.brokerFee)} broker fee and ${feeText(d.salesTax)} sales tax on the sale. ` },
 ];
 
-/** market: whether items without an open order get a button to their market window */
-function soldCard({ key, market, title, from, cost, none, note }, d) {
+let marginsNow = { rows: new Map() }; // of the top 10 items, kept to show until newer ones are read
+
+function marginNowCell(typeId, station) {
+  const r = marginsNow.station === station.id && marginsNow.rows.get(typeId);
+  if (!r) return h('span', { class: 'quiet' }, marginsNow.failed ? '–' : '…');
+  if (r.margin === null) return h('span', { class: 'quiet', title: `Without both a buy and a sell order in ${station.short} there is no margin.` }, '–');
+  return [marginWithPrices(r, r.margin < 0 ? 'bad' : r.margin > 0 ? 'good' : ''), !r.live && h('small', {}, `from ${eveClock(station.pricesAt)}`)];
+}
+
+/** Reads the orders for these items at a station, and fills in the margins on the page. cells: [[typeId, td]] */
+async function readMarginsNow(cells, station) {
+  if (!cells.length) return;
+  try {
+    const { rows } = await api(`/margins/now?station=${station.id}&types=${[...new Set(cells.map(([typeId]) => typeId))]}`);
+    marginsNow = { station: station.id, rows: new Map(rows.map((r) => [r.typeId, r])) };
+  } catch { marginsNow = { ...marginsNow, failed: true }; }
+  if (me) for (const [typeId, cell] of cells) fill(cell, marginNowCell(typeId, station));
+}
+
+/**
+ * market: whether items without an open order get a button to their market window
+ * station: where to look at the margin right now. cells: gets [typeId, td] for each of those margins
+ */
+function soldCard({ key, market, title, from, cost, none, note }, d, station, cells) {
+  const nowCell = ({ typeId }) => {
+    const cell = h('td', {}, marginNowCell(typeId, station));
+    cells.push([typeId, cell]);
+    return cell;
+  };
   const short = d.since !== null && d.since > Date.now() + clock.ahead - (d.days - 1) * 86_400_000;
   return h('section', { class: 'panel card traded' }, h('h2', {}, title),
     h('p', { class: 'quiet small' }, `Sold in the past ${d.days} days, ${from}.${short ? ` Sales are on record since ${shortTime(d.since)}.` : ''}`),
     d[key].length ? h('div', { class: 'scroll' }, h('table', {},
-      h('thead', {}, h('tr', {}, ['Item', market && 'In game', 'Units sold', cost, 'Sold for', 'Fees', 'Margin', 'Profit'].filter(Boolean).map((label) => h('th', {}, label)))),
+      h('thead', {}, h('tr', {}, ['Item', market && 'In game', 'Units sold', cost, 'Sold for', 'Fees', 'Your margin', 'Profit', ['Margin now', h('small', {}, station.short)]].filter(Boolean).map((label) => h('th', {}, label)))),
       h('tbody', {}, d[key].map((r, i) => h('tr', {},
         h('td', {}, h('div', { class: 'ranked' }, h('span', { class: 'quiet' }, i + 1), r.hasPage ? itemCell(r) : wishable(h('div', { class: 'item' }, itemPicture(r), h('div', {}, r.name)), r))),
         market && h('td', {}, r.ordered ? h('span', { class: 'quiet', title: 'You have an open market order for this item' }, 'Has an order')
@@ -952,7 +979,7 @@ function soldCard({ key, market, title, from, cost, none, note }, d) {
         h('td', {}, isk(r.paid), h('small', {}, `${isk(r.paid / r.units)} each`)),
         h('td', {}, isk(r.received), h('small', {}, `${isk(r.received / r.units)} each`)),
         h('td', {}, isk(r.fees)), h('td', {}, percent(r.margin)),
-        h('td', {}, h('strong', { class: 'good' }, signed(r.profit))))))))
+        h('td', {}, h('strong', { class: 'good' }, signed(r.profit))), nowCell(r))))))
       : h('p', {}, d.since === null ? 'No market sales or purchases on record yet. The app reads them every hour.' : none),
     h('p', { class: 'quiet small' }, note(d), feesFrom()),
     market && h('p', { class: 'quiet small' }, 'Open market in game shows for items without an open buy or sell order of any of your characters or your corporation. EVE updates the list of your orders every 20 minutes.'));
@@ -962,6 +989,7 @@ async function showDashboard() {
   if (!dashboardView.whose || (dashboardView.whose !== 'personal' && !me.corporations.length)) dashboardView.whose = me.corporations.length ? 'corporation' : 'personal';
   const data = await forThisPage(api(`/dashboard?whose=${dashboardView.whose}&days=${dashboardView.days}`));
   const { wallets, orders } = data.problems;
+  const station = stationNamed(me.defaultStations.station), cells = [];
   // One new sign-in covers both, so ask for it once.
   const asked = new Set(wallets?.logins.map((l) => l.name));
   fill(main,
@@ -974,10 +1002,12 @@ async function showDashboard() {
       select('Graphs show', GRAPH_SPANS.map(([days, name]) => [String(days), `Graphs: ${name}`]), String(dashboardView.days), (v) => { dashboardView.days = Number(v); show(); }),
       traderSelect()),
     h('div', { class: 'cards' }, DASHBOARD_CARDS.map((c) => dashboardCard(c, data[c.key]))),
-    SOLD_CARDS.map((c) => soldCard(c, data.sold)),
+    SOLD_CARDS.map((c) => soldCard(c, data.sold, station, cells)),
+    h('p', { class: 'quiet small' }, `Your margin is what you made on the units sold. Margin now is what is left when you buy at the highest buy order and sell at the lowest sell order in ${station.name} right now, after broker fees and sales tax, as a share of what buying costs. Point at it for both prices. The station is your default station to sell at, from Settings.`),
     h('p', { class: 'quiet small' }, 'Each sale is set against the oldest unit of that item you hadn’t sold yet, bought or built. Units on record as neither are left out, such as loot or things you had before the app kept track. Under Corporation, only what the corporation itself bought or built counts, and under Personal only what your characters did for themselves. Pick Both together when characters build and the corporation sells.'),
     h('p', { class: 'quiet small' }, 'Graphs show the totals at 00:00 EVE time of each day, and now. EVE keeps a month of wallet history, so liquid ISK goes back further than the app does. Assets and market orders start when the app first read them, and net worth when all three are known. Changes count everything: prices that moved, and what you bought, sold, built or used. Items on the market count as orders, not as assets. An order you placed for the corporation counts as the corporation’s.'),
     !me.corporations.length && h('p', { class: 'quiet small' }, 'Corporation totals show here once a Director or the CEO connects the corporation, or a director approves you. ', h('a', { href: '#characters' }, 'Go to Characters')));
+  readMarginsNow(cells, station);
 }
 
 let assetView = 'items';
@@ -1321,6 +1351,16 @@ const marginFilter = { station: JITA_STATION, text: '', min: '30', max: '100', d
 const marginSort = { key: 'margin', down: true };
 /** A buy order of 0.01 ISK makes for a margin of billions of percent, which nobody needs every digit of. */
 const marginText = (n) => n >= 1e6 ? `+${short.format(n)}%` : n >= 1000 ? `+${whole.format(n)}%` : percent(n);
+// Every digit counts when prices are this close.
+const exact = (n) => (n >= 1000 && Number.isInteger(n) ? whole : cents).format(n);
+/** A margin after fees, with the prices it comes from when pointed at */
+const marginWithPrices = ({ sell, buy, margin }, color) => withCard(h('span', { class: `more-places ${color}`, tabIndex: 0, 'aria-describedby': 'hover-card' }, marginText(margin)), () => h('table', {}, h('tbody', {}, [
+  ['Lowest sell order', exact(sell)],
+  ['Highest buy order', exact(buy)],
+  ['Between them', exact(sell - buy)],
+  ['Margin before fees', marginText((sell / buy - 1) * 100)],
+  [h('strong', {}, 'Margin after fees'), h('strong', {}, marginText(margin))],
+].map(([label, value]) => h('tr', {}, h('td', {}, label), h('td', {}, value))))));
 
 /** A hammer: tells that building an item is cheaper than buying it, even with a buy order. */
 const buildSign = (r) => withCard(h('span', { class: 'sign hammer', tabIndex: 0, role: 'img', 'aria-label': `Cheaper to build ${r.name}`, 'aria-describedby': 'hover-card' }),
@@ -3080,20 +3120,12 @@ async function showOrders() {
   };
   // Where the order is only matters while the page shows more than one station.
   const sideName = (o) => [o.buy ? 'Buy order' : 'Sell order', !orderFilter.station && ` at ${o.location ?? 'an unknown location'}`];
-  // Every digit counts when prices are this close.
-  const exact = (n) => (n >= 1000 && Number.isInteger(n) ? whole : cents).format(n);
   const marginCell = (o) => {
     if (o.margin === null) return h('span', { class: 'quiet', title: compared(o) ? 'Without both a buy and a sell order at the station there is no margin.' : 'The app has no prices to compare right now.' }, '–');
     const { sell, buy } = o.market;
     // Without a minimum only a loss stands out.
     const color = lowMargin(o) || (orderFilter.minMargin === '' && o.margin < 0) ? 'bad' : orderFilter.minMargin === '' ? '' : 'good';
-    return withCard(h('span', { class: `more-places ${color}`, tabIndex: 0, 'aria-describedby': 'hover-card' }, marginText(o.margin)), () => h('table', {}, h('tbody', {}, [
-      ['Lowest sell order', exact(sell)],
-      ['Highest buy order', exact(buy)],
-      ['Between them', exact(sell - buy)],
-      ['Margin before fees', marginText((sell / buy - 1) * 100)],
-      [h('strong', {}, 'Margin after fees'), h('strong', {}, marginText(o.margin))],
-    ].map(([label, value]) => h('tr', {}, h('td', {}, label), h('td', {}, value))))));
+    return marginWithPrices({ sell, buy, margin: o.margin }, color);
   };
   const columns = [
     { key: 'name', label: 'Item', value: (o) => o.name, cell: (o) => o.hasPage ? itemCell(o, sideName(o), { whose: 'all' })

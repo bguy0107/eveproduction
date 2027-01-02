@@ -703,6 +703,30 @@ test('the size of the ten highest buy orders in Jita 4-4 leaves out the largest'
   assert.equal((await pilot.send('/api/items/587/top-buy-orders')).status, 503);
 });
 
+test('the margins of a few items come from the orders right now, or from older prices while EVE does not answer', async (t) => {
+  let down = false;
+  const order = (order_id, is_buy_order, price, more = {}) => ({ order_id, type_id: 587, is_buy_order, price, location_id: 60003760, volume_remain: 1, volume_total: 1, min_volume: 1, range: 'region', duration: 90, issued: '2026-01-01T00:00:00Z', ...more });
+  const listed = [order(1, true, 100), order(2, true, 90), order(3, true, 140, { min_volume: 50 }), order(4, true, 150, { location_id: 60008494 }), order(5, false, 200), order(6, false, 210)];
+  const { browser } = await startApp(t, {}, (path, init) => {
+    const { searchParams, pathname } = new URL(path);
+    if (!searchParams.get('type_id') || !pathname.startsWith('/markets/')) return fakeEve(path, init);
+    return new Response(JSON.stringify(down ? { error: 'down' } : searchParams.get('type_id') === '587' ? listed : []), { status: down ? 400 : 200 });
+  });
+  const pilot = browser();
+  await pilot.signIn('1-basic');
+  const { salesTax, brokerFee } = (await pilot.get('/dashboard')).sold;
+  const { station, rows } = await pilot.get('/margins/now?types=587,34,587,11372,x');
+  assert.equal(station, 60003760);
+  const cost = 100 * (1 + brokerFee / 100);
+  assert.deepEqual(rows[0], { typeId: 587, live: true, buy: 100, sell: 200, margin: (200 * (1 - (salesTax + brokerFee) / 100) - cost) / cost * 100 });
+  assert.deepEqual(rows.slice(1), [{ typeId: 34, live: true, buy: null, sell: null, margin: null }]); // 11372 isn't on the market
+  assert.equal((await pilot.send('/api/margins/now?types=587&station=1')).status, 400);
+  down = true;
+  const [older] = (await pilot.get('/margins/now?types=34')).rows;
+  assert.equal(older.live, false);
+  assert.ok(older.sell > 0);
+});
+
 test('the Margin Finder marks what someone already has an order for', async (t) => {
   const { db, browser } = await startApp(t);
   const director = browser(), member = browser();

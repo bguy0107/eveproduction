@@ -7,7 +7,7 @@ import { ROOT } from './config.js';
 import { getMeta, transaction } from './db.js';
 import { copiesForSale } from './blueprint-copies.js';
 import { blueprintToBuy } from './blueprint-sales.js';
-import { loadMarket, topBuyOrders } from './market.js';
+import { loadMarket, pricesNow, topBuyOrders } from './market.js';
 import { createCalculator, readSettings, setupOf, setupValues } from './costs.js';
 import { bestBlueprints, blueprintPlaces, blueprintRows, buildableTypes, isListed, itemRows, readOwned, saleFigures, stacksOf } from './inventory.js';
 import {
@@ -49,6 +49,7 @@ import { hangarCounts, hangarsUnread, structuresToShip } from './shipping.js';
 
 // How long opening Market Orders may wait for fresher prices. Later ones show up by themselves.
 const OPENING_PATIENCE_MS = 2500;
+const MARGINS_AT_ONCE = 20; // both top 10 lists of the Dashboard
 
 // Lower ids are solar systems and the like, where nothing can be built.
 const FIRST_STATION = 60_000_000;
@@ -509,6 +510,22 @@ export function createServer({ db, config, activity = null, gaps = null, esi, ss
         req.query.buy === '1' ? { originals: mine.originals, unsold: market().unsold } : null, mine.any)
         .map((r) => r.job === 'build' ? { ...r, queued: queued.of(r.blueprintId, r) } : r),
     });
+  });
+
+  /** The margins of a few items at a station by the orders there right now. Prices from before stand in, with live: false, while EVE doesn't answer. */
+  api.get('/margins/now', async (req, res) => {
+    const data = staticData();
+    const { station, prices, salesTax, brokerFee } = tradingAt(req, data, pricingOf(req, data.systems));
+    const typeIds = [...new Set(String(req.query.types ?? '').split(',').map(Number))].filter((id) => data.types.get(id)?.marketGroupId).slice(0, MARGINS_AT_ONCE);
+    res.json({ station: station.id, rows: await Promise.all(typeIds.map(async (typeId) => {
+      let live = true;
+      const { buy, sell } = await pricesNow(esi, typeId, station).catch((err) => {
+        console.error(`Orders failed for type ${typeId}: ${err.message}`);
+        live = false;
+        return { buy: null, sell: null, ...prices.get(typeId) };
+      });
+      return { typeId, live, buy, sell, margin: marginOf(buy && sell ? { buy, sell } : null, { salesTax, brokerFee }) };
+    })) });
   });
 
   api.get('/margins', async (req, res) => {

@@ -77,6 +77,15 @@ export async function topBuyOrders(esi, typeId, station = JITA) {
   return { average: counted.length ? counted.reduce((sum, o) => sum + o.units, 0) / counted.length : null, orders, lowestSell };
 }
 
+/** The best prices for an item at a station right now: { buy, sell }, each null without such an order */
+export async function pricesNow(esi, typeId, station = JITA) {
+  const { data } = await esi.all(`/markets/${station.regionId}/orders?order_type=all&type_id=${typeId}`);
+  const { book, add } = createOrderBook(station.id);
+  add(data);
+  const { buy = null, sell = null } = book.get(typeId) ?? {};
+  return { buy, sell };
+}
+
 export async function updateIndustryData(db, esi) {
   const [adjusted, systems] = await Promise.all([esi.all('/markets/prices'), esi.all('/industry/systems')]);
   if (!adjusted.data.length || !systems.data.length) throw new Error('EVE returned no industry data.');
