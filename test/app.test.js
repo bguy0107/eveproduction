@@ -2392,6 +2392,29 @@ test('everyone has a Wish List of their own, for items and blueprints', async (t
   assert.deepEqual([await list(director), (await director.get('/me')).wishes], [[], 0]);
 });
 
+test('everyone has bookmarks of their own, in the order they added them', async (t) => {
+  const { browser } = await startApp(t);
+  const director = browser(), member = browser();
+  await director.signIn('1-corp');
+  await member.signIn('2-basic');
+  const send = async (who, method, path, body) => { const res = await who.send(`/api${path}`, { method, body: body && JSON.stringify(body) }); return [res.status, await res.json()]; };
+  const list = async (who) => (await who.get('/me')).bookmarks;
+  const rifter = { typeId: 587, name: 'Rifter', blueprint: false, pageId: 587 };
+  const blueprint = { typeId: 691, name: 'Rifter Blueprint', blueprint: true, pageId: 587 };
+
+  assert.deepEqual(await list(director), []);
+  assert.deepEqual(await send(director, 'POST', '/bookmarks', { typeId: 691 }), [200, { bookmarks: [blueprint] }]);
+  assert.deepEqual(await send(director, 'POST', '/bookmarks', { typeId: 587 }), [200, { bookmarks: [blueprint, rifter] }]);
+  // Once more changes nothing
+  assert.deepEqual(await send(director, 'POST', '/bookmarks', { typeId: 691 }), [200, { bookmarks: [blueprint, rifter] }]);
+  for (const typeId of [999_999, '34', null, undefined]) assert.equal((await send(director, 'POST', '/bookmarks', { typeId }))[0], 400);
+  assert.deepEqual([await list(director), await list(member)], [[blueprint, rifter], []]);
+
+  assert.deepEqual(await send(member, 'DELETE', '/bookmarks/691'), [200, { bookmarks: [] }]);
+  assert.deepEqual(await send(director, 'DELETE', '/bookmarks/691'), [200, { bookmarks: [rifter] }]);
+  assert.deepEqual(await list(director), [rifter]);
+});
+
 test('Market Research finds everything in the game by name, best match first', async (t) => {
   const { data, browser } = await startApp(t);
   const pilot = browser();

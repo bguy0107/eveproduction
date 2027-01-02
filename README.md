@@ -8,6 +8,7 @@ each item costs to build, and compares that with current Jita 4-4 prices.
 - **Assets**: every item you own and where it is (point at one kept in several places to see them all), how its value moved over a period you pick, and whether it's cheaper
   to build or buy right now. Blueprints are under What To Build.
 - **The menu** has four groups. Only the one with the page you are on is open. Press a group's name to open or close it yourself, until you go to another page. While a group is closed, the counts of its pages show next to its name, except those of Market Signals and the Wish List.
+- **Bookmarks**: items you want at hand, at the bottom left of the menu on every page. Press **Bookmark** on an item's page, or right-click an item anywhere. See [Bookmarks](#bookmarks).
 - **Production**: a part of the menu with Jobs, What To Build, Build Queue and Build Ledger.
 - **Jobs**: the industry jobs of your characters and corporation that are running, paused or ready to deliver. The menu shows
   how many are ready, and tiles at the top count the running ones by activity. A table shows how many job slots each of your characters has free.
@@ -638,6 +639,16 @@ Everyone has a list of their own. Right-click an item or blueprint, or anywhere 
 - **Copy for Multibuy** leaves out things the market doesn't trade, such as faction blueprint copies.
 - Things stay on the list until you remove them, also after you bought them. **Remove all** empties the list, and asks for a second press first.
 - **The browser's own menu** still opens when you right-click anything else, a field or selected text.
+
+## Bookmarks
+
+Everyone has bookmarks of their own, at the bottom left of the menu on every page. Press one to open that item's page.
+
+- **To add one**, press **Bookmark** on the item's page, or right-click an item or blueprint, or anywhere in its table row, and pick **Bookmark**.
+- **To remove one**, press the × next to it in the menu, or use the same button or right-click again.
+- **Order:** the one you added last is at the bottom. When they don't all fit, the list scrolls.
+- **Blueprints** open the page of what they make. Things without a page in the app can't be bookmarked.
+- In a narrow window they are in a row under the menu.
 
 ## Times
 

@@ -29,6 +29,7 @@ import { copyStock, inventionJobs, techTwoCopies } from './invention.js';
 import { addInvention, changeInvention, changeInventionSetup, copiesThere, inventedFrom, inventionPlacesToFill, planInventions, queuedInventions, readyToMove, removeInvention, unfinishedInventions, withCopies } from './invention-queue.js';
 import { bestRefiner, onTopOf, oreInstead, withOreAt } from './ore.js';
 import { addToQueue, bestToQueue, changeJob, changeJobSetup, createStock, defaultPlaces, materialsOf, needMore, placeNamed, placesToFill, plain, planQueue, QueueError, queuedCounter, queuedJobs, removeJob, shoppingList, stepChecks, unfinishedJobs, useOreInAll } from './queue.js';
+import { addBookmark, BookmarkError, bookmarks, removeBookmark } from './bookmarks.js';
 import { addWish, changeWish, clearWishes, removeWish, WishError, wishes, wishRows } from './wishlist.js';
 import { JOBS, jobRows, jobWaits } from './jobs.js';
 import { buildAsks, deliveredJobs, findStepJobs, inventionAsks } from './step-jobs.js';
@@ -345,6 +346,7 @@ export function createServer({ db, config, activity = null, gaps = null, esi, ss
       // Of both queues, because they share what someone has
       queueVersion: sha256(JSON.stringify([getMeta(db, 'prices_at'), queuedJobs(db, req.user.id), queuedInventions(db, req.user.id), readsVersion(db, JOBS, visible),
         ...accounts.userCharacters(req.user.id).map((c) => c.synced_at), ...corporations.map((c) => c.synced_at)])),
+      bookmarks: getStaticData() ? bookmarks(db, getStaticData(), req.user.id) : [],
       wishes: wishes(db, req.user.id).length,
       wishlistVersion: sha256(JSON.stringify([getMeta(db, 'prices_at'), wishes(db, req.user.id),
         ...accounts.userCharacters(req.user.id).map((c) => c.synced_at), ...corporations.map((c) => c.synced_at)])),
@@ -960,6 +962,19 @@ export function createServer({ db, config, activity = null, gaps = null, esi, ss
   api.delete('/wishlist/:typeId', (req, res) => {
     removeWish(db, req.user.id, Number(req.params.typeId));
     res.json({ ok: true });
+  });
+
+  // ---- Bookmarks ----
+
+  // Both answer with the whole list, which the menu shows on every page.
+  api.post('/bookmarks', (req, res) => {
+    try { addBookmark(db, staticData(), req.user.id, req.body?.typeId, Date.now()); } catch (err) { throw err instanceof BookmarkError ? new HttpError(400, err.message) : err; }
+    res.json({ bookmarks: bookmarks(db, staticData(), req.user.id) });
+  });
+
+  api.delete('/bookmarks/:typeId', (req, res) => {
+    removeBookmark(db, req.user.id, Number(req.params.typeId));
+    res.json({ bookmarks: bookmarks(db, staticData(), req.user.id) });
   });
 
   /**

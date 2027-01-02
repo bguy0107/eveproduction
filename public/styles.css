@@ -53,11 +53,12 @@ nav a[aria-current] { color: var(--text); border-color: var(--accent); }
 .warning li { list-style: none; font-variant-numeric: tabular-nums; }
 .notice { padding: .5rem 1.5rem; border-top: 1px solid var(--line); font-size: .9rem; }
 
-/* The menu's column is as tall as the page, while its links stay in view on long tables. */
+/* The menu's column is as tall as the page, while its links and the bookmarks below them stay in view on long tables. */
 .shell { flex: 1; display: flex; }
 .side { flex: none; width: 13.25rem; background: var(--panel); border-right: 1px solid var(--line); }
 .side:has(#menu:empty) { display: none; }
-#menu { flex-direction: column; position: sticky; top: 0; padding: 1.25rem .75rem; }
+.side-view { position: sticky; top: 0; display: flex; flex-direction: column; height: calc(100dvh - var(--above, 0px)); }
+#menu { flex: 0 1 auto; flex-direction: column; min-height: 0; padding: 1.25rem .75rem; }
 #menu a { padding: .55rem .75rem; border-bottom: 0; border-left: 2px solid transparent; border-radius: 0 6px 6px 0; }
 #menu a[aria-current] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
 #menu .group button { display: flex; gap: .3rem; width: 100%; padding: .55rem .4rem .55rem .75rem; border: 0; border-left: 2px solid transparent; background: none; color: var(--quiet); text-align: left; }
@@ -67,6 +68,20 @@ nav a[aria-current] { color: var(--text); border-color: var(--accent); }
 #menu .group button .bubble { flex: none; align-self: center; margin-left: 0; }
 .group-pages { display: flex; flex-direction: column; gap: .25rem; margin-left: .75rem; }
 .group-pages[hidden] { display: none; }
+
+/* In a low window the bookmarks get smaller before the menu does, down to about two of them. Both scroll. */
+#bookmarks { flex: none; flex-direction: column; margin-top: auto; padding: .75rem .75rem 1rem; border-top: 1px solid var(--line); overflow: hidden; }
+#bookmarks:has(li:nth-child(3)) { flex: 0 1000 auto; min-height: 8.25rem; }
+#bookmarks[hidden] { display: none; }
+#bookmarks h2 { margin: 0; padding: 0 .75rem; color: var(--quiet); font-size: .8rem; font-weight: 600; }
+#bookmarks ul { min-height: 0; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+#bookmarks li { display: flex; align-items: center; }
+#bookmarks a { flex: 1; display: flex; align-items: center; gap: .5rem; min-width: 0; padding: .3rem .25rem .3rem .6rem; border-bottom: 0; border-left: 2px solid transparent; border-radius: 0 6px 6px 0; font-size: .92rem; outline-offset: -2px; }
+#bookmarks a[aria-current] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+#bookmarks a span { overflow: hidden; text-overflow: ellipsis; }
+#bookmarks img { flex: none; width: 24px; height: 24px; border-radius: 4px; background: var(--ground); }
+#bookmarks button { flex: none; padding: .1rem .45rem; border: 0; background: none; color: var(--quiet); outline-offset: -2px; }
+#bookmarks button:hover { color: var(--text); }
 
 .bubble { display: inline-block; min-width: 1.35rem; margin-left: .5rem; padding: 0 .4rem; border-radius: 1rem; background: var(--accent); color: var(--on-accent); font-size: .8rem; font-weight: 650; line-height: 1.35rem; text-align: center; font-variant-numeric: tabular-nums; }
 .bubble[hidden] { display: none; }
@@ -259,6 +274,7 @@ form.panel .fields { margin-top: 1rem; }
 .heading p { margin: 0; }
 .heading { flex-wrap: wrap; }
 .heading > img + div { flex: 1 1 12rem; }
+.bookmark span { color: var(--accent); }
 .in-game { display: flex; flex-wrap: wrap; gap: .6rem; margin-left: auto; }
 td button.small { padding: .15rem .6rem; white-space: nowrap; }
 td div + button.invent { margin-top: .3rem; }
@@ -397,6 +413,11 @@ button.elsewhere { padding: 0; border: 0; background: none; color: var(--accent)
   #menu .group button { white-space: nowrap; }
   .shell { display: block; }
   .side { width: auto; border-right: 0; border-bottom: 1px solid var(--line); }
+  .side-view { position: static; height: auto; }
+  #bookmarks { flex-direction: row; align-items: center; margin: 0; padding: .25rem .75rem; }
+  #bookmarks:has(li:nth-child(3)) { min-height: 0; }
+  #bookmarks ul { display: flex; gap: .5rem; overflow-x: auto; }
+  #bookmarks li { flex: none; }
   #menu { flex-direction: row; position: relative; padding: 0 .75rem; }
   #menu a { padding: .7rem .75rem; border-left: 0; border-bottom: 2px solid transparent; border-radius: 0; }
   #menu a[aria-current] { background: none; border-color: var(--accent); }

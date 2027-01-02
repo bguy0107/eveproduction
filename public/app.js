@@ -3,6 +3,7 @@ import { historyChart, valueChart } from './chart.js';
 const main = document.querySelector('#main');
 const header = document.querySelector('#header');
 const menu = document.querySelector('#menu');
+const bookmarkList = document.querySelector('#bookmarks');
 
 // A list of pages is a part of the menu that folds.
 const MENU = {
@@ -82,6 +83,7 @@ const icon = (id, kind = 'icon') => h('img', { src: `https://images.evetech.net/
 function showSignIn() {
   fill(header);
   fill(menu);
+  setBookmarks([]);
   const error = {
     corporation: 'That character isn’t in a corporation that can use this app.',
     login: 'EVE sign-in didn’t finish. Try again.',
@@ -124,6 +126,7 @@ function drawNavigation(page) {
   const links = (pages) => Object.entries(pages).map(([key, label]) => typeof label !== 'string' ? menuGroup(key, label, page, links) :
     h('a', { href: `#${key}`, 'aria-current': key === page && 'page' }, label, bubbles[key]));
   fill(menu, links(MENU));
+  markOpenBookmark();
   fill(header, updateNotice, loadWarning,
     h('div', { class: 'bar' },
       h('span', { class: 'brand' }, 'EVE Production Manager'),
@@ -134,6 +137,68 @@ function drawNavigation(page) {
       ? 'Sample data. The pilot, assets and prices are all made up.'
       : 'Sample data. The pilot and assets are made up. Prices are live from Jita.'));
 }
+
+// ---- Bookmarks ----
+
+let bookmarks = []; // [{ typeId, name, blueprint, pageId }]
+const isBookmarked = (typeId) => bookmarks.some((b) => b.typeId === Number(typeId));
+let drawBookmarkButton = () => {}; // brings the button on an item's page up to date
+
+/** Shows which bookmark the open page is from. */
+function markOpenBookmark() {
+  const { page, id } = route();
+  for (const link of bookmarkList.querySelectorAll('a')) {
+    if (page === 'item' && link.dataset.page === id) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
+}
+
+/** Shows these at the bottom of the menu. Without a change it leaves the list alone, so it keeps its place and focus. */
+function setBookmarks(list) {
+  if (JSON.stringify(list) === JSON.stringify(bookmarks)) return;
+  bookmarks = list;
+  bookmarkList.hidden = !list.length;
+  const scrolled = bookmarkList.querySelector('ul')?.scrollTop ?? 0;
+  const entries = h('ul', {}, list.map((b) => h('li', {},
+    h('a', { href: `#item/${b.pageId}`, title: b.name, 'data-page': b.pageId }, icon(b.typeId, b.blueprint ? 'bp' : 'icon'), h('span', {}, b.name)),
+    h('button', { type: 'button', title: 'Remove bookmark', 'aria-label': `Remove the bookmark for ${b.name}`, onclick: () => toggleBookmark(b.typeId) }, '×'))));
+  fill(bookmarkList, list.length > 0 && [h('h2', {}, 'Bookmarks'), entries]);
+  entries.scrollTop = scrolled;
+  markOpenBookmark();
+  drawBookmarkButton();
+}
+
+// Items open in tabs of their own, so the other tabs hear about a change too.
+const otherTabs = new BroadcastChannel('bookmarks');
+otherTabs.onmessage = () => { if (me) refreshMenu(); };
+
+async function toggleBookmark(typeId) {
+  const remove = isBookmarked(typeId);
+  try {
+    const { bookmarks: list } = await (remove ? api(`/bookmarks/${typeId}`, { method: 'DELETE' }) : api('/bookmarks', { method: 'POST', body: JSON.stringify({ typeId: Number(typeId) }) }));
+    setBookmarks(list);
+    if (!remove) bookmarkList.querySelector('li:last-child').scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    otherTabs.postMessage('changed');
+  } catch (err) { if (me) notify(err.message); }
+}
+
+/** Adds the item of the open page to the bookmarks, or takes it off. */
+function bookmarkButton(typeId) {
+  const button = h('button', { type: 'button', class: 'bookmark', onclick: () => toggleBookmark(typeId) });
+  drawBookmarkButton = () => {
+    const on = isBookmarked(typeId);
+    button.title = on ? 'Remove it from the bookmarks in the menu' : 'Keep it at the bottom of the menu';
+    fill(button, h('span', { 'aria-hidden': 'true' }, on ? '★' : '☆'), on ? ' Bookmarked' : ' Bookmark');
+  };
+  drawBookmarkButton();
+  return button;
+}
+
+/** Keeps the menu as tall as what the window shows of it, so the bookmarks are at the bottom left wherever the page is scrolled to. */
+const side = document.querySelector('.side');
+const fitSide = () => side.style.setProperty('--above', `${Math.max(0, side.getBoundingClientRect().top)}px`);
+window.addEventListener('scroll', fitSide, { passive: true });
+new ResizeObserver(fitSide).observe(header);
 
 // ---- Page data ----
 
@@ -382,6 +447,7 @@ function setClock(m) {
   clock.queued = m.queuedJobs;
   clock.toInvent = m.queuedInventions;
   clock.wishes = m.wishes;
+  setBookmarks(m.bookmarks);
   clock.beaten = m.beatenMargins;
   clock.signals = m.signals ?? 0;
   clock.toShip = m.structuresToShip;
@@ -784,7 +850,7 @@ function table(columns, rows, sort, emptyText, under = () => null) {
   return { box, filter(rowsNow) { current = rowsNow; sort.limit = PAGE_SIZE; draw(); } };
 }
 
-/** What a right-click on a part of a page can add to the Wish List: element -> [{ typeId, name }] */
+/** What a right-click on a part of a page can add to the Wish List, the first of which it can bookmark too: element -> [{ typeId, name }] */
 const wishing = new WeakMap();
 /** Lets people right-click an element, or anywhere in its table row, to add these to the Wish List. Leaves out what isn't there. */
 function wishable(el, ...things) {
@@ -2363,7 +2429,9 @@ document.addEventListener('contextmenu', (e) => {
   e.preventDefault();
   hideCard();
   const before = document.activeElement, link = target.closest('a[href]');
+  const [thing] = wishing.get(el);
   fill(itemMenu, wishing.get(el).map(({ typeId, name }) => h('button', { type: 'button', role: 'menuitem', onclick: () => { closeMenu(); addWish(typeId); } }, `Add ${name} to Wish List`)),
+    h('button', { type: 'button', role: 'menuitem', onclick: () => { closeMenu(); toggleBookmark(thing.typeId); } }, isBookmarked(thing.typeId) ? `Remove bookmark for ${thing.name}` : `Bookmark ${thing.name}`),
     // The browser's own menu had this.
     link && h('a', { href: link.getAttribute('href'), target: '_blank', role: 'menuitem', onclick: closeMenu }, 'Open in new tab'));
   itemMenu.onkeydown = (key) => {
@@ -3570,7 +3638,7 @@ async function showItem(typeId, asked) {
     wishable(h('div', { class: 'heading' }, icon(typeId),
       h('div', {}, h('div', { class: 'name' }, h('h1', {}, d.name),
         h('div', { class: 'moves' }, h('span', {}, 'Jita'), priceMoves(d.changes))), d.onMarket && station.pricesAt && tradeLine(d, station), h('p', { class: 'quiet small' }, job ?? 'Can’t be built')),
-      d.onMarket && h('div', { class: 'in-game' }, traderSelect(), marketButton(typeId, d.name, 'Open market in game'))),
+      h('div', { class: 'in-game' }, bookmarkButton(typeId), d.onMarket && [traderSelect(), marketButton(typeId, d.name, 'Open market in game')])),
     { typeId: Number(typeId), name: d.name }, d.kind && !d.blueprints.length && { typeId: d.blueprintId, name: 'its blueprint' }),
     d.kind ? placeSelects() : d.onMarket && h('div', { class: 'stations' }, stationSelect('Prices at', pickedAt.station, sellAt)),
     unreadNote(picked),

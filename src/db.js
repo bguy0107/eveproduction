@@ -175,6 +175,9 @@ CREATE INDEX IF NOT EXISTS invention_queue_user ON invention_queue (user_id);
 CREATE TABLE IF NOT EXISTS wish_list (
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, type_id INTEGER NOT NULL, quantity INTEGER NOT NULL,
   added_at INTEGER NOT NULL, PRIMARY KEY (user_id, type_id));
+-- The items and blueprints people keep at hand in the menu
+CREATE TABLE IF NOT EXISTS bookmarks (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, type_id INTEGER NOT NULL, added_at INTEGER NOT NULL, PRIMARY KEY (user_id, type_id));
 
 -- Their contracts, as EVE describes them. The items and bids belong to the contract, whoever it was read for.
 CREATE TABLE IF NOT EXISTS contracts (
