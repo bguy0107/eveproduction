@@ -1817,7 +1817,7 @@ async function showInventionJobs() {
   const colored = (n, text) => h('span', { class: n < 0 ? 'bad' : n > 0 ? 'good' : '' }, text);
   const from = (r) => r.job === 'invent' ? `from ${r.source}`
     : r.original ? `${plural(r.prints, 'original')} · ME ${r.me}` : `${plural(r.prints, 'copy', 'copies')}, ${plural(r.runsLeft, 'run')} · ME ${r.me}`;
-  const usual = 'The Jita price is more than 10 times what people have paid this month, so the profit counts with the usual price.';
+  const usual = 'The Jita price is more than 3 times what people have paid this month, so the profit counts with the usual price.';
   const columns = [
     { key: 'name', label: 'Tech II item', value: (r) => r.name, cell: (r) => itemCell(r, r.group) },
     { key: 'job', label: 'Job', help: 'Build with a Tech II blueprint you have, or invent one from a Tech I original', text: true, value: (r) => INVENTION_JOBS[r.job],
@@ -1897,7 +1897,7 @@ async function showBpcStock() {
   const { period, rows } = data, { station, from, place, unread } = pickedPlaces();
   const owners = new Map(ownerOptions());
   const colored = (n, text) => h('span', { class: n < 0 ? 'bad' : n > 0 ? 'good' : '' }, text);
-  const usual = `The ${place} price is more than 10 times what people have paid this month, so the profit counts with the usual price.`;
+  const usual = `The ${place} price is more than 3 times what people have paid this month, so the profit counts with the usual price.`;
   const columns = [
     { key: 'name', label: 'Tech II item', value: (r) => r.name, cell: (r) => itemCell(r, r.group, { print: r.blueprintId }) },
     { key: 'copies', label: 'Copies', help: 'Copies that are alike and in the same place share a row', value: (r) => r.count, cell: (r) => h('div', {}, plural(r.count, 'copy', 'copies'), h('small', {}, `ME ${r.me} · TE ${r.te}`)) },

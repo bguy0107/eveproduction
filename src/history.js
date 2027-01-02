@@ -121,7 +121,7 @@ export function dailySales(db, typeIds, period, now) {
 
 // An asking price this many times the usual price isn't what the item is worth. Often it is a lone order with a typo.
 export const STRAY_ASK_FACTOR = 10;
-// What To Build is stricter, because its best profits are at the top: the few sellers left often ask several times what anyone pays.
+// The pages about what to build and invent are stricter, because their best profits are at the top: the few sellers left often ask several times what anyone pays.
 export const BUILD_ASK_FACTOR = 3;
 
 export const median = (numbers) => {
