@@ -2623,6 +2623,10 @@ test('Market Research shows what someone has of each match, and how its price mo
   const dear = await built();
   assert.deepEqual([(await rifter()).usualPrice, dear.usualPrice, dear.jita], [null, usualPrice, 5 * usualPrice]);
   assert.ok(dear.profit < usualPrice);
+  // The Build Queue earns the same
+  await pilot.send('/api/queue', { method: 'POST', body: JSON.stringify({ blueprintId: dear.blueprintId }) });
+  const [queued] = (await pilot.get('/queue')).jobs;
+  assert.deepEqual([queued.name, queued.usualPrice], ['Rifter', usualPrice]);
 });
 
 test('Planetary Industry lists the colonies of someone\'s own characters, with when each extractor stops', async (t) => {

@@ -343,7 +343,7 @@ Keep `.env` with the backup: the EVE logins in the database can only be read wit
 
 What To Build lists every item the market trades that has a real recipe and sells at least 1 a day in the region you sell in over the
 period you pick, whether or not you own the blueprint. Items whose sales history hasn't loaded yet stay in the list. When the cheapest sell order where you sell asks more
-than 3 times the item's usual price that month, its profit counts with the usual price. On other pages that takes more than 10 times. The usual price is the middle one of
+than 3 times the item's usual price that month, its profit counts with the usual price. So do Recommended Jobs, T2 BPC Stock, the Build Queue and the Invention Queue. On pages about what you own, such as Assets, that takes more than 10 times. The usual price is the middle one of
 the region's daily averages over the last month, so an item traded on fewer than 5 days has none and counts at the asking price.
 **Sold per day at station** is about how many units sell per day at the station itself, over that period but never more than the last 30 days. It counts the sales from sell orders, or those to
 buy orders if Settings says you sell that way. It is an [estimate](#data-limitations).

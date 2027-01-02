@@ -434,25 +434,25 @@ export function createServer({ db, config, activity = null, gaps = null, esi, ss
     });
   });
 
-  /** How the items that can be built have sold and at what price, for the pages about blueprints. factor: how many times the usual price an asking price may be before that counts instead */
-  async function salesFor({ data, prices, owned }, period, factor) {
+  /** How the items that can be built have sold and at what price, for the pages about blueprints. An asking price more than BUILD_ASK_FACTOR times the usual price counts as that one. */
+  async function salesFor({ data, prices, owned }, period) {
     const now = Date.now();
     const traded = await sharedTrades.compare(data, period, now);
     // A blueprint someone owns may be for something the market doesn't trade.
     const others = [...owned.keys()].map((id) => data.recipes.get(id)?.productId).filter((id) => id && !traded.has(id));
     for (const [id, t] of compare(db, others, period, now)) traded.set(id, t);
-    return { traded, usualPrices: await sharedTrades.overpriced(data, prices.prices, now, factor) };
+    return { traded, usualPrices: await sharedTrades.overpriced(data, prices.prices, now, BUILD_ASK_FACTOR) };
   }
 
   /** The same for a trade hub besides Jita, by the sales in its region. */
-  async function hubSales({ data, owned }, { regionId }, prices, period, factor) {
-    const known = await hubTrades.traded(regionId, period), usualPrices = await hubTrades.overpriced(regionId, prices, factor);
+  async function hubSales({ data, owned }, { regionId }, prices, period) {
+    const known = await hubTrades.traded(regionId, period), usualPrices = await hubTrades.overpriced(regionId, prices, BUILD_ASK_FACTOR);
     if (!hubTrades.span(regionId).periods.length) return { traded: known, usualPrices }; // nothing is known yet, so nothing is left out
     const makes = new Set([...buildableTypes(data), ...[...owned.keys()].map((id) => data.recipes.get(id)?.productId).filter(Boolean)]);
     const traded = new Map([...makes].map((id) => [id, known.get(id) ?? { dailyVolume: 0 }]));
     // Those that rarely trade there have no usual price of that region, but may have one in The Forge.
     const others = [...makes].filter((id) => known.get(id)?.dailyVolume >= 1 && !usualPrices.has(id) && prices.get(id)?.sell);
-    for (const [id, usual] of overpriced(db, others, Date.now(), prices, undefined, factor)) usualPrices.set(id, usual);
+    for (const [id, usual] of overpriced(db, others, Date.now(), prices, undefined, BUILD_ASK_FACTOR)) usualPrices.set(id, usual);
     return { traded, usualPrices };
   }
 
@@ -497,7 +497,7 @@ export function createServer({ db, config, activity = null, gaps = null, esi, ss
     const { station, prices, picked, calculatorWith } = placesFor(req, asked);
     const calculator = calculatorWith({});
     const span = station === JITA ? periodsFor(req, data, 30) : hubPeriodsFor(req, station);
-    const sales = station === JITA ? await salesFor(asked, span.period, BUILD_ASK_FACTOR) : await hubSales(asked, station, prices, span.period, BUILD_ASK_FACTOR);
+    const sales = station === JITA ? await salesFor(asked, span.period) : await hubSales(asked, station, prices, span.period);
     const { prices: moved, ...priceDays } = await stationPrices(station, span.period, asked.settings.productPrice);
     const mine = usableBlueprints(req), { unsold } = market(), queued = queuedCounter(db, req.user.id, holdings.blueprints);
     const toBuy = (typeId) => {
