@@ -1,21 +1,27 @@
 import { cheapestCopies } from './blueprint-copies.js';
 import { setMeta, transaction } from './db.js';
 import { JITA } from './stations.js';
+import { reaching, saveNearBuys } from './reach.js';
 import { saveSellOrders, sellSupply } from './supply.js';
 
 export const THE_FORGE = JITA.regionId;
 export const JITA_4_4 = JITA.id;
 
-/** Collects the best prices at one station from pages of market orders. steps: also keeps every sell order, as [price, units] in asks */
-export function createOrderBook(stationId = JITA_4_4, { steps = false } = {}) {
+/** Collects the best prices at one station from pages of market orders. steps: also keeps every sell order, as [price, units] in asks.
+ * reaches: from reaching(), to also collect the best buy orders from nearby in near: type -> price */
+export function createOrderBook(stationId = JITA_4_4, { steps = false, reaches = () => false } = {}) {
   const seen = new Set();
-  const book = new Map();
+  const book = new Map(), near = new Map();
   return {
     add(orders) {
       for (const o of orders) {
-        if (o.location_id !== stationId || seen.has(o.order_id)) continue;
         // Orders for a large minimum amount don't set the price for ordinary sales.
         if (o.is_buy_order && o.min_volume > 1) continue;
+        if (o.location_id !== stationId) {
+          if (reaches(o)) near.set(o.type_id, Math.max(near.get(o.type_id) ?? 0, o.price));
+          continue;
+        }
+        if (seen.has(o.order_id)) continue;
         seen.add(o.order_id);
         let row = book.get(o.type_id);
         if (!row) book.set(o.type_id, row = { sell: null, buy: null, sellVolume: 0, buyVolume: 0, ...(steps && { asks: [] }) });
@@ -29,28 +35,29 @@ export function createOrderBook(stationId = JITA_4_4, { steps = false } = {}) {
         }
       }
     },
-    book,
+    book, near,
   };
 }
 
 export async function updateJitaPrices(db, esi, onPage = () => {}, onOrders = () => {}) {
-  const { book, add } = createOrderBook(JITA_4_4, { steps: true });
+  const { book, near, add } = createOrderBook(JITA_4_4, { steps: true, reaches: reaching(db, JITA.systemId) });
   await esi.eachPage(`/markets/${THE_FORGE}/orders?order_type=all`, { concurrency: 10 }, (orders, pages) => {
     add(orders);
     onOrders(orders);
     onPage(pages);
   });
   if (!book.size) throw new Error('EVE returned no Jita orders, so the old prices were kept.');
-  savePrices(db, book);
+  savePrices(db, book, { near });
   return book.size;
 }
 
-export function savePrices(db, book, at = Date.now()) {
+export function savePrices(db, book, { at = Date.now(), near } = {}) {
   transaction(db, () => {
     db.exec('DELETE FROM prices');
     const add = db.prepare('INSERT INTO prices VALUES (?, ?, ?, ?, ?)');
     for (const [id, r] of book) add.run(id, r.sell, r.buy, r.sellVolume, r.buyVolume);
     saveSellOrders(db, JITA_4_4, book);
+    saveNearBuys(db, JITA_4_4, book, near);
     setMeta(db, 'prices_at', at);
   });
 }
@@ -77,13 +84,13 @@ export async function topBuyOrders(esi, typeId, station = JITA) {
   return { average: counted.length ? counted.reduce((sum, o) => sum + o.units, 0) / counted.length : null, orders, lowestSell };
 }
 
-/** The best prices for an item at a station right now: { buy, sell }, each null without such an order */
-export async function pricesNow(esi, typeId, station = JITA) {
+/** The best prices for an item at a station right now, with the buy orders that reach it from nearby: { buy, sell }, each null without such an order */
+export async function pricesNow(db, esi, typeId, station = JITA) {
   const { data } = await esi.all(`/markets/${station.regionId}/orders?order_type=all&type_id=${typeId}`);
-  const { book, add } = createOrderBook(station.id);
+  const { book, near, add } = createOrderBook(station.id, { reaches: reaching(db, station.systemId) });
   add(data);
   const { buy = null, sell = null } = book.get(typeId) ?? {};
-  return { buy, sell };
+  return { buy: Math.max(buy ?? 0, near.get(typeId) ?? 0) || null, sell };
 }
 
 export async function updateIndustryData(db, esi) {

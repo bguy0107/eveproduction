@@ -39,6 +39,7 @@ import { comparedOrders, itemsOnMarket, itemsOrdered, marginOf, orderCounts, ord
 import { WALLETS } from './wallets.js';
 import { colonyRows, extractorWaits, PLANETS } from './planets.js';
 import { topSold } from './trading.js';
+import { withNearBuys } from './reach.js';
 import { BUILD_DAYS, realBuilds } from './build-ledger.js';
 import { dashboard, GRAPH_DAYS, HOUR } from './totals.js';
 import { readProblems, readsVersion } from './reads.js';
@@ -529,10 +530,10 @@ export function createServer({ db, config, activity = null, gaps = null, esi, ss
     const typeIds = [...new Set(String(req.query.types ?? '').split(',').map(Number))].filter((id) => data.types.get(id)?.marketGroupId).slice(0, MARGINS_AT_ONCE);
     res.json({ station: station.id, rows: await Promise.all(typeIds.map(async (typeId) => {
       let live = true;
-      const { buy, sell } = await pricesNow(esi, typeId, station).catch((err) => {
+      const { buy, sell } = await pricesNow(db, esi, typeId, station).catch((err) => {
         console.error(`Orders failed for type ${typeId}: ${err.message}`);
         live = false;
-        return { buy: null, sell: null, ...prices.get(typeId) };
+        return { buy: null, sell: null, ...withNearBuys(db, station.id, prices).get(typeId) };
       });
       return { typeId, live, buy, sell, margin: marginOf(buy && sell ? { buy, sell } : null, { salesTax, brokerFee }) };
     })) });
@@ -545,7 +546,7 @@ export function createServer({ db, config, activity = null, gaps = null, esi, ss
     const visible = visibleOwners(req.user.id);
     const ordered = itemsOrdered(comparedOrders(db, visible, Date.now()), station.id);
     const send = async (span, traded) => sendPacked(req, res, {
-      ...span, station: station.id, ...fees, ...await withStationSales(station, span.period, withPrints(req, holdings, marginRows(data, prices, traded, fees, calculator, ordered))),
+      ...span, station: station.id, ...fees, ...await withStationSales(station, span.period, withPrints(req, holdings, marginRows(data, withNearBuys(db, station.id, prices), traded, fees, calculator, ordered))),
     });
     if (station === JITA) {
       const span = periodsFor(req, data, 30);
@@ -1059,7 +1060,7 @@ export function createServer({ db, config, activity = null, gaps = null, esi, ss
     const name = (id) => data.types.get(id)?.name ?? `Type ${id}`;
     const onMarket = Boolean(data.types.get(typeId)?.marketGroupId);
     const changes = jitaChanges(db, typeId, HEADLINE_PERIODS, asked.prices.prices.get(typeId)?.sell, Date.now());
-    const { buy = null, sell = null } = prices.get(typeId) ?? {};
+    const { buy = null, sell = null } = withNearBuys(db, station.id, prices).get(typeId) ?? {};
     // As in the Margin Finder. The margin is missing when either kind of order is.
     const trade = { buy, sell, ...(buy && sell && tradeMargin({ buy, sell }, fees)) };
     // The page has a history of its own for Jita.

@@ -1,6 +1,7 @@
 import { getMeta, setMeta, transaction } from './db.js';
 import { ARCHIVE_SETTLE_DAYS, createArchiveReader, inPortions, lastPublishedDay, median, PERIODS, STRAY_ASK_FACTOR, toDate, toDay, USUAL_DAYS, USUAL_MIN_TRADES, writeSlowly } from './history.js';
 import { createOrderBook } from './market.js';
+import { reaching, saveNearBuys } from './reach.js';
 import { HUBS } from './stations.js';
 import { saveSales } from './station-sales.js';
 import { saveSellOrders } from './supply.js';
@@ -20,12 +21,13 @@ const pricesKey = (stationId) => `hub_prices_at:${stationId}`;
 /** When a hub's prices were read, null when they never were */
 export const hubPricesAt = (db, stationId) => Number(getMeta(db, pricesKey(stationId))) || null;
 
-export function saveHubPrices(db, stationId, book, at = Date.now()) {
+export function saveHubPrices(db, stationId, book, { at = Date.now(), near } = {}) {
   transaction(db, () => {
     db.prepare('DELETE FROM hub_prices WHERE station_id = ?').run(stationId);
     const add = db.prepare('INSERT INTO hub_prices VALUES (?, ?, ?, ?)');
     for (const [id, r] of book) add.run(stationId, id, r.sell, r.buy);
     saveSellOrders(db, stationId, book);
+    saveNearBuys(db, stationId, book, near);
     setMeta(db, pricesKey(stationId), at);
   });
 }
@@ -34,14 +36,14 @@ export function saveHubPrices(db, stationId, book, at = Date.now()) {
 export async function updateHubPrices(db, esi, { freshMs = 0, now = Date.now, trackers = new Map() } = {}) {
   const failed = [];
   let read = 0;
-  for (const { id, short, regionId } of HUBS) {
+  for (const { id, systemId, short, regionId } of HUBS) {
     if (now() - (hubPricesAt(db, id) ?? 0) < freshMs) continue;
     try {
-      const { book, add } = createOrderBook(id, { steps: true });
+      const { book, near, add } = createOrderBook(id, { steps: true, reaches: reaching(db, systemId) });
       const tracker = trackers.get(id), reading = tracker?.start(now());
       await esi.eachPage(`/markets/${regionId}/orders?order_type=all`, { concurrency: PAGES_AT_ONCE }, (orders) => { add(orders); reading?.add(orders); });
       if (!book.size) throw new Error('EVE returned no orders');
-      saveHubPrices(db, id, book, now());
+      saveHubPrices(db, id, book, { at: now(), near });
       if (reading) saveSales(db, id, reading.finish(), tracker.last());
       read++;
     } catch (err) {

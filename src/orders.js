@@ -7,6 +7,7 @@ import { saveStandings, saveSkills } from './fees.js';
 import { cheaperBuild, tradeMargin } from './margins.js';
 import { dailySales } from './history.js';
 import { regionDailySales } from './hubs.js';
+import { reaching } from './reach.js';
 import { recentSales } from './station-sales.js';
 import { JITA, STATIONS } from './stations.js';
 
@@ -114,12 +115,12 @@ function describeOrder(o) {
 export const quietWait = (quiet) => Math.min(LONGEST_WAIT_MS, USUAL_WAIT_MS * 2 ** Math.max(0, quiet - QUIET_CHECKS));
 
 /**
- * Saves every order for an item at one place, and decides when to look again.
+ * Saves every order for an item at one place, with the buy orders that reach it from nearby, and decides when to look again.
  * orders: null when EVE won't show that market, dueAt: when EVE may have something newer
  */
 export function saveBook(db, locationId, typeId, orders, { at = Date.now(), dueAt = at + USUAL_WAIT_MS } = {}) {
   const book = orders?.map((o) => ({ id: o.order_id, buy: Boolean(o.is_buy_order), price: o.price, left: o.volume_remain, min: o.min_volume ?? 1,
-    ...(o.issued && { issuedAt: Date.parse(o.issued) }) })) ?? null;
+    ...(o.issued && { issuedAt: Date.parse(o.issued) }), ...(o.location_id && o.location_id !== locationId && { near: o.system_id }) })) ?? null; // near: the system it is in, when that isn't this place
   // Each order against all others, whoever's they are, because people see different ones as their own.
   const followed = new Set();
   const status = db.prepare(`SELECT DISTINCT order_id, data FROM market_orders WHERE data ->> '$.location_id' = ? AND data ->> '$.type_id' = ? ORDER BY order_id`)
@@ -230,6 +231,12 @@ export function createOrderSync({ db, esi, accounts, names, log = console.log })
       .map((b) => ({ ...b, owners: JSON.parse(b.owners) }));
   }
 
+  /** The orders at a station, with the buy orders nearby that reach it. Any order there tells which system it is in. */
+  function ordersAt(orders, location) {
+    const reaches = reaching(db, orders.find((o) => o.location_id === location)?.system_id);
+    return orders.filter((o) => o.location_id === location || reaches(o));
+  }
+
   /** Stations: EVE gives everyone the orders for one item in a whole region. */
   async function readStations(books) {
     while (asked[0] < Date.now() - WINDOW_MS) asked.shift();
@@ -243,7 +250,7 @@ export function createOrderSync({ db, esi, accounts, names, log = console.log })
         try {
           asked.push(Date.now());
           const { data, freshFor } = await esi.all(`/markets/${region}/orders?order_type=all&type_id=${type}`);
-          for (const b of same) read.push([b.location, type, data.filter((o) => o.location_id === b.location), { at: Date.now(), dueAt: nextRead(freshFor) }]);
+          for (const b of same) read.push([b.location, type, ordersAt(data, b.location), { at: Date.now(), dueAt: nextRead(freshFor) }]);
         } catch (err) {
           failed = err;
         }
@@ -322,12 +329,13 @@ export function createOrderSync({ db, esi, accounts, names, log = console.log })
 }
 
 /**
- * How an order compares with the others for the same item at the same place.
+ * How an order compares with the others for the same item at the same place, and with buy orders that reach it from nearby.
  * order: { id, buy, price, left, min, issuedAt }, book: { read_at, orders } or undefined, mine: Set(ids of this person's own orders)
  * state: best, tied, beaten, gone (not on the market any more), pending (not compared yet) or hidden (EVE won't show this market)
+ * rivalIn: the system of the best other order when that only reaches the place from nearby
  */
 export function compareOrder(order, book, mine, now) {
-  const nothing = { rival: null, ahead: 0, unitsAhead: 0, top: null, market: null, marketAfter: () => null, price: order.price, left: order.left, modifiedAt: order.issuedAt };
+  const nothing = { rival: null, rivalIn: null, ahead: 0, unitsAhead: 0, top: null, market: null, marketAfter: () => null, price: order.price, left: order.left, modifiedAt: order.issuedAt };
   if (book && !book.orders) return { ...nothing, state: 'hidden' };
   const listed = book?.orders.find((o) => o.id === order.id);
   // Checked before the age of the prices, because an order that left never comes back.
@@ -340,14 +348,15 @@ export function compareOrder(order, book, mine, now) {
   const rivals = competing.filter((o) => !mine.has(o.id));
   const better = rivals.filter((o) => order.buy ? o.price > price : o.price < price);
   const rival = rivals.length ? rivals.reduce((best, o) => (order.buy ? o.price > best : o.price < best) ? o.price : best, rivals[0].price) : null;
-  return { state: better.length ? 'beaten' : rival === price ? 'tied' : 'best', rival, ahead: better.length,
+  const first = rivals.filter((o) => o.price === rival);
+  return { state: better.length ? 'beaten' : rival === price ? 'tied' : 'best', rival, rivalIn: first.length && first.every((o) => o.near) ? first[0].near : null, ahead: better.length,
     unitsAhead: better.reduce((sum, o) => sum + o.left, 0),
     top: better.length ? topOrders(listed ? competing : [...competing, { ...order, price, left }]) : null, market: bestPrices(book.orders),
     marketAfter: (daily) => afterSmallOrders(book.orders, mine, daily), price, left,
     modifiedAt: Math.max(order.issuedAt, listed?.issuedAt ?? 0) };
 }
 
-/** The highest buy and lowest sell order for an item at a station, whoever's they are, or null without one of them. Like on the Margin Finder, buy orders with a minimum amount don't count. */
+/** The highest buy order that reaches a station and the lowest sell order there for an item, whoever's they are, or null without one of them. Like on the Margin Finder, buy orders with a minimum amount don't count. */
 function bestPrices(orders) {
   const buys = orders.filter((o) => o.buy && o.min <= 1), sells = orders.filter((o) => !o.buy);
   if (!buys.length || !sells.length) return null;
@@ -487,12 +496,12 @@ export const marginOf = (market, fees) => market && tradeMargin(market, fees).ma
 export function orderRows(db, { types, systems, recipeByProduct }, visible, now, characterId, feesAt, calculator) {
   const placeName = db.prepare('SELECT name FROM locations WHERE id = ?');
   const personName = db.prepare('SELECT name FROM character_names WHERE id = ?');
-  return comparedOrders(db, visible, now, characterId).map(({ locationId, issuerId, ...o }) => {
+  return comparedOrders(db, visible, now, characterId).map(({ locationId, issuerId, rivalIn, ...o }) => {
     const type = types.get(o.typeId);
     const fees = feesAt(locationId);
     const station = STATIONS.find((s) => s.id === locationId);
     // stationSales: null outside the trade hubs, whose orders are the only ones the app follows
-    return { ...o, locationId, stationSales: station ? recentSales(db, station, o.typeId, now, SALES_DAYS) : null, margin: marginOf(o.market, fees), marginAfter: marginOf(o.marketAfter, fees), build: o.market && cheaperBuild(recipeByProduct.get(o.typeId), calculator, o.market.buy), name: type?.name ?? `Type ${o.typeId}`, group: type?.group ?? null, hasPage: isListed(type), blueprint: type?.categoryId === 9,
+    return { ...o, locationId, rivalIn: rivalIn && (systems.get(rivalIn)?.name ?? 'a system nearby'), stationSales: station ? recentSales(db, station, o.typeId, now, SALES_DAYS) : null, margin: marginOf(o.market, fees), marginAfter: marginOf(o.marketAfter, fees), build: o.market && cheaperBuild(recipeByProduct.get(o.typeId), calculator, o.market.buy), name: type?.name ?? `Type ${o.typeId}`, group: type?.group ?? null, hasPage: isListed(type), blueprint: type?.categoryId === 9,
       location: placeName.get(locationId)?.name ?? systems.get(locationId)?.name ?? null, issuer: issuerId && (personName.get(issuerId)?.name ?? null) };
   });
 }

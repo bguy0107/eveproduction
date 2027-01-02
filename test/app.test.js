@@ -26,7 +26,8 @@ import { createNames } from '../src/names.js';
 import { createBlueprintOffers } from '../src/blueprint-sales.js';
 import { saveCopies } from '../src/blueprint-copies.js';
 import { createPlanetSync, extractorWaits, roman, saveColonies } from '../src/planets.js';
-import { loadMarket } from '../src/market.js';
+import { createOrderBook, loadMarket, savePrices } from '../src/market.js';
+import { reaching } from '../src/reach.js';
 import { tradingFees } from '../src/fees.js';
 import { CORPORATION_SCOPES, LoginExpiredError, loginScopes, PERSONAL_SCOPES } from '../src/sso.js';
 
@@ -713,7 +714,7 @@ test('the margins of a few items come from the orders right now, or from older p
   let down = false;
   const order = (order_id, is_buy_order, price, more = {}) => ({ order_id, type_id: 587, is_buy_order, price, location_id: 60003760, volume_remain: 1, volume_total: 1, min_volume: 1, range: 'region', duration: 90, issued: '2026-01-01T00:00:00Z', ...more });
   const listed = [order(1, true, 100), order(2, true, 90), order(3, true, 140, { min_volume: 50 }), order(4, true, 150, { location_id: 60008494 }), order(5, false, 200), order(6, false, 210)];
-  const { browser } = await startApp(t, {}, (path, init) => {
+  const { db, browser } = await startApp(t, {}, (path, init) => {
     const { searchParams, pathname } = new URL(path);
     if (!searchParams.get('type_id') || !pathname.startsWith('/markets/')) return fakeEve(path, init);
     return new Response(JSON.stringify(down ? { error: 'down' } : searchParams.get('type_id') === '587' ? listed : []), { status: down ? 400 : 200 });
@@ -727,10 +728,26 @@ test('the margins of a few items come from the orders right now, or from older p
   assert.deepEqual(rows[0], { typeId: 587, live: true, buy: 100, sell: 200, margin: (200 * (1 - (salesTax + brokerFee) / 100) - cost) / cost * 100 });
   assert.deepEqual(rows.slice(1), [{ typeId: 34, live: true, buy: null, sell: null, margin: null }]); // 11372 isn't on the market
   assert.equal((await pilot.send('/api/margins/now?types=587&station=1')).status, 400);
+  // A buy order next door counts when its range reaches the station, and the Margin Finder and the item's page agree.
+  db.exec('DELETE FROM stargates; INSERT INTO stargates VALUES (30000142, 30000144), (30000144, 30000142), (30000144, 30000145)');
+  const near = (id, price, system_id, range) => order(id, true, price, { location_id: id * 1000, system_id, range });
+  listed.push(near(10, 120, 30000144, '1'), near(11, 121, 30000144, 'solarsystem'), near(12, 122, 30000144, 'station'), near(13, 123, 30000145, 'region'), near(14, 124, 30000142, 'station'));
+  const bestBuy = async () => (await pilot.get('/margins/now?types=587')).rows[0].buy;
+  assert.equal(await bestBuy(), 120);
+  listed.push(near(15, 125, 30000142, 'solarsystem'));
+  assert.equal(await bestBuy(), 125);
   down = true;
   const [older] = (await pilot.get('/margins/now?types=34')).rows;
   assert.equal(older.live, false);
   assert.ok(older.sell > 0);
+  const { book, near: nearby, add } = createOrderBook(60003760, { steps: true, reaches: reaching(db, 30000142) });
+  add(listed);
+  assert.equal(book.get(587).buy, 100); // other pages go on with the station itself
+  savePrices(db, book, { near: nearby });
+  assert.equal((await pilot.get('/items/587')).trade.buy, 125);
+  assert.equal((await pilot.get('/margins')).rows.find((r) => r.typeId === 587).buy, 125);
+  savePrices(db, book);
+  assert.equal((await pilot.get('/items/587')).trade.buy, 100);
 });
 
 test('the Margin Finder marks what someone already has an order for', async (t) => {
@@ -1677,6 +1694,37 @@ test('market orders come with the margin between the best orders at their statio
   db.prepare('UPDATE market_books SET orders = ? WHERE location_id = ?').run(JSON.stringify([{ id: 33, buy: false, price: 5, left: 5, min: 1 }, { id: 97, buy: true, price: 4.2, left: 5, min: 1 }]), STRUCTURE);
   const after = await byId();
   assert.ok(after[32].margin > rows[32].margin && after[33].margin < after[32].margin);
+});
+
+test('buy orders from the same system or one jump away compete when their range reaches the station', async (t) => {
+  let nearby = [];
+  const { db, browser } = await startApp(t, {}, async (path, init) => {
+    const { searchParams, pathname } = new URL(path);
+    if (!pathname.endsWith('/markets/10000002/orders') || searchParams.get('type_id') !== '34') return fakeEve(path, init);
+    const orders = await (await fakeEve(path, init)).json();
+    return new Response(JSON.stringify([...orders.map((o) => ({ ...o, system_id: 30000142, range: 'region' })), ...nearby]), { status: 200 });
+  });
+  db.exec('DELETE FROM stargates; INSERT INTO stargates VALUES (30000142, 30000144), (30000144, 30000142), (30000144, 30000145)');
+  db.exec("INSERT OR REPLACE INTO systems (id, name, security) VALUES (30000144, 'Perimeter', 1)");
+  const pilot = browser();
+  const near = (order_id, price, system_id, range, more) => ({ order_id, price, system_id, range, location_id: 1_040_000_000_000 + order_id, is_buy_order: true, volume_remain: 6, min_volume: 1, ...more });
+  const see = async (...orders) => {
+    nearby = orders;
+    db.exec('DELETE FROM market_books');
+    await pilot.send('/api/orders/refresh', { method: 'POST' });
+    const o = (await pilot.get('/orders')).rows.find((r) => r.id === 32);
+    return [o.state, o.rival, o.rivalIn, o.ahead, o.market.buy, o.market.sell];
+  };
+  await pilot.signIn('1-corp');
+  const alone = await see();
+  assert.deepEqual(alone, ['beaten', 4.2, null, 2, 4.2, 5]);
+  assert.deepEqual(await see(near(201, 4.5, 30000144, '1')), ['beaten', 4.5, 'Perimeter', 3, 4.5, 5]);
+  assert.deepEqual((await see(near(201, 4.5, 30000144, 'region')))[1], 4.5);
+  assert.deepEqual((await see(near(201, 4.5, 30000142, 'solarsystem')))[1], 4.5);
+  assert.deepEqual(await see(near(201, 4.2, 30000144, '5')), ['beaten', 4.2, null, 3, 4.2, 5]); // also at the station for that price
+  // Out of reach, too far away, only for large amounts, or a sell order
+  assert.deepEqual(await see(near(201, 4.5, 30000144, 'station'), near(202, 4.5, 30000144, 'solarsystem'), near(203, 4.5, 30000142, 'station'), near(204, 4.5, 30000145, 'region'),
+    near(205, 4.5, 30000144, '1', { min_volume: 1000 }), near(206, 1, 30000144, 'region', { is_buy_order: false })), alone);
 });
 
 test('few units ahead are judged by what sells in a day and by the size of the order', () => {

@@ -73,6 +73,9 @@ CREATE TABLE IF NOT EXISTS station_readings (station_id INTEGER PRIMARY KEY, at 
 -- The best prices at the trade hubs besides Jita, and how many of each item sold there per day and at what average price, for the whole region. Then the archive files read for that.
 CREATE TABLE IF NOT EXISTS hub_prices (
   station_id INTEGER, type_id INTEGER, sell REAL, buy REAL, PRIMARY KEY (station_id, type_id)) WITHOUT ROWID;
+-- The best buy orders from nearby that reach a trade hub, Jita too, where they beat the ones at the hub itself
+CREATE TABLE IF NOT EXISTS near_buys (
+  station_id INTEGER, type_id INTEGER, price REAL NOT NULL, PRIMARY KEY (station_id, type_id)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS hub_sales (
   region_id INTEGER, day INTEGER, type_id INTEGER, volume INTEGER NOT NULL, average REAL, PRIMARY KEY (region_id, type_id, day)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS hub_files (region_id INTEGER, day INTEGER, total INTEGER NOT NULL, PRIMARY KEY (region_id, day)) WITHOUT ROWID;

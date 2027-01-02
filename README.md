@@ -410,7 +410,7 @@ The margin is what is left when you buy with a buy order at the highest buy pric
 - **Sold per day at station** is about how many units sell per day from sell orders at the station itself, over the period you pick but never more than the last 30 days. Point at it for
   sales to buy orders and how many days it is based on. It is the same [estimate](#data-limitations) as on Market Orders, because EVE doesn't publish sales per station.
 - **Very high margins** usually come from a 0.01 ISK buy order or a lone overpriced sell order. The maximum margin hides them.
-- **Unit price** is the highest buy order. Price and profit per day are the unit price and the profit each, times what sells from sell orders at the station you picked, in the
+- **Unit price** is the highest buy order at the station, or [one from nearby that reaches it](#buy-orders-from-nearby). Price and profit per day are the unit price and the profit each, times what sells from sell orders at the station you picked, in the
   middle of the estimate. They show "–" while the app has no estimate for that station. They count every sale there, so they are the most there is to make, not
   what one trader can expect.
 - **Items you already trade** are left out: those with an open buy or sell order at the station you picked. An order at another station doesn't hide them. They come back once the
@@ -730,7 +730,7 @@ can see corporation contracts who can see its assets.
 
 ## Market Orders
 
-Each order is compared with everyone else's orders for the same item at the same station.
+Each order is compared with everyone else's orders for the same item at the same station, and with [buy orders that reach it from nearby](#buy-orders-from-nearby).
 
 - **Only one character's orders** are listed: the one picked under [**Trading as**](#trading-fees), with those it placed for a corporation.
   The totals and the number in the menu are about that character too. Orders that others placed for the corporation aren't listed.
@@ -744,7 +744,7 @@ Each order is compared with everyone else's orders for the same item at the same
 - **The wrench** left of the Open button means that building the item costs less than the highest buy order at that station, so it leaves a higher margin than buying it there. It follows the
   same rule as [on the Margin Finder](#margin-finder), with your build settings and materials at Jita prices. Point at it for the build cost and how much building saves. Your own orders count
   among the buy orders, and an item without both a buy and a sell order at the station never shows it. Point at it for the numbers and **Add to build queue**, as on the Margin Finder. The wrench doesn't change the order of the list, the number in the menu or the other signs.
-- **Buy orders placed elsewhere** don't count, even when their range reaches the station.
+- **Buy orders placed elsewhere** count when they are [close enough and reach the station](#buy-orders-from-nearby).
 - **Buy orders with a minimum amount** higher than yours don't count, because they don't take smaller sales.
 - **Player structures** only show their market to characters who can use it, which is what `esi-markets.structure_markets.v1` is for. If EVE
   refuses, the order says "Can't compare", and the app tries again after an hour.
@@ -775,6 +775,27 @@ Each order is compared with everyone else's orders for the same item at the same
 
 EVE shows a corporation's orders to characters with the Accountant, Trader or Director role, and the app asks with a director's
 login. The page only lists the ones that the character you trade with placed.
+
+### Buy orders from nearby
+
+People can sell to a buy order from any station within its range, so an order next door competes with yours. A buy order that isn't at the station
+counts when both of these are true:
+
+1. It is in the **same system or 1 jump away**, in a station or a player structure.
+2. Its **range reaches the station**. EVE keeps every order inside its own region, so one across a region border never counts.
+
+| Placed in | Range | Counts in Jita 4-4 |
+| --- | --- | --- |
+| Perimeter, 1 jump away | 1 jump or more, or region | Yes |
+| Perimeter | Station or solar system | No |
+| Another station in Jita | Solar system, any number of jumps, or region | Yes |
+| 2 or more jumps away | Any, also region | No |
+
+- On Market Orders they count for everything that compares buy orders: the status, the margin, the signs, the wrench, and the flame and ice cube. When the
+  best other price is such an order, its system shows below it.
+- The [Margin Finder](#margin-finder), **Margin now** on the Dashboard and the margin on an item's page follow the same rule. Other pages use the buy orders at the station itself.
+- **Sell orders** have no range, so only those at the same station count.
+- **Your orders in player structures** are only compared with others in the same structure.
 
 ### The caution sign
 
@@ -1029,7 +1050,7 @@ files start in February 2022.
   For Tech II items the page lists the copies and recommends buying the Tech I original to invent from, unless you have it.
 - Hauling, decryptors (except on Recommended Jobs), and the alpha clone surcharge.
 - Rigs apply to everything you build, though in game each rig covers certain categories.
-- Only orders in Jita 4-4 itself count. Wider-range buy orders placed elsewhere in The Forge don't.
+- Only orders in Jita 4-4 itself count, except for [buy orders from nearby](#buy-orders-from-nearby) on Market Orders and the Margin Finder, in Margin now on the Dashboard, and for the margin on an item's page.
 
 ## Planetary Industry
 
