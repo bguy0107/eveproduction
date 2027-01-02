@@ -744,7 +744,7 @@ function openPopup(name, ...content) {
 }
 
 /** About how long something takes, from days: "5.5 hours" or "3.2 days" */
-const takes = (days) => days > 365 ? 'over a year' : days >= 10 ? `${whole.format(days)} days` : days >= 1 ? plural(Math.round(days * 10) / 10, 'day')
+const takes = (days) => days > 365 ? 'over a year' : days >= 10 ? `${whole.format(days)} days` : days >= 1 ? `${Math.round(days * 10) / 10} day${days < 1.05 ? '' : 's'}`
   : days * 24 >= 10 ? `${Math.round(days * 24)} hours` : days * 24 >= 1 ? `${Math.round(days * 240) / 10} hours` : 'under 1 hour';
 
 /**
