@@ -779,7 +779,7 @@ function showTrade(typeId, name, station, rates) {
     line(soldLabels[i], salesRange(range), sales ? `All of ${sales.day}, estimate` : 'No estimate for this station yet')));
   const size = (kind, label, { average, orders }) => {
     const largest = orders.filter((o) => !o.counted).length;
-    return line(label, perDay(average), !orders.length ? `No ${kind} orders right now` : orders.length === 1 ? `The only ${kind} order`
+    return line(label, perDay(average), !orders.length ? `No ${kind} orders right now` : orders.length === 1 ? `The only ${kind} order near the best price`
       : `Best ${orders.length} orders${largest ? `, without the ${largest === 1 ? 'largest' : `${largest} largest`}` : ''}`);
   };
   const time = h('div', { class: 'trade-time' }, timeToTrade(rates, null, station));
@@ -802,10 +802,10 @@ function showSales(typeId, name, sold, span, station, listed) {
       h('p', { class: 'figure' }, isk(lowestSell.price), h('small', {}, ' lowest sell price')),
       h('p', { class: 'quiet' }, `${whole.format(lowestSell.units)} for sale at that price in ${station.short}, just read from EVE`,
         lowestSell.price !== listed && h('small', {}, `The list shows ${isk(listed)}, from ${eveClock(listedAt)} EVE time`))];
-    if (!top.length) return fill(orders, selling, h('p', { class: 'quiet' }, `No buy orders in ${station.short} right now.`));
+    if (!top.length) return fill(orders, selling, h('p', { class: 'quiet' }, `No buy orders reach ${station.short} right now.`));
     const largest = top.filter((o) => !o.counted).length;
     fill(orders, selling, h('p', { class: 'figure' }, perDay(average), h('small', {}, ' units per buy order')),
-      h('p', { class: 'quiet' }, top.length === 1 ? `The only buy order in ${station.short}` : [`Average of the top ${top.length} buy orders in ${station.short}`,
+      h('p', { class: 'quiet' }, top.length === 1 ? `The only buy order near the best price that reaches ${station.short}` : [`Average of the top ${top.length} buy orders that reach ${station.short}`,
         largest > 0 && `, without the ${largest === 1 ? 'largest' : `${largest} largest`}`,
         h('small', {}, 'Best price first: ', top.map((o, i) => [i > 0 && ' · ', o.counted ? whole.format(o.units) : h('s', {}, whole.format(o.units))]))]));
   }).catch((err) => { if (me) fill(orders, h('p', { class: 'quiet' }, `Couldn’t read the orders. ${err.message}`)); });

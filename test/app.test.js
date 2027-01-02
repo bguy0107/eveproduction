@@ -710,6 +710,13 @@ test('the size of the ten best buy and sell orders in Jita 4-4 leaves out the la
   assert.deepEqual((await pilot.get('/items/587/top-orders')).highestBuy, { price: 98, units: 7 });
   listed.push(order(4, 99, 6, { location_id: STATION + 2, system_id: 30000142, range: 'solarsystem' })); // reaches it from the same system
   assert.deepEqual((await pilot.get('/items/587/top-orders')).highestBuy, { price: 99, units: 6 });
+  // The size counts orders from nearby, but none below half the best price, such as huge ones for 0.01 ISK. Multifrequency XL, as it was when that went wrong
+  const near = { location_id: STATION + 2, system_id: 30000142, range: '1' };
+  listed = [order(1, 863, 10), order(2, 863, 10, near), order(3, 862, 26, near), order(4, 862, 67), order(5, 862, 5), order(6, 862, 6, near), order(7, 855, 50, near), order(8, 431, 100), order(9, 0.05, 1e7), order(10, 0.01, 1e5)];
+  const size = ({ average, orders }) => [average, orders.map((o) => o.counted ? o.units : -o.units)];
+  assert.deepEqual(size(await pilot.get('/items/587/top-orders')), [7.75, [10, 10, -26, -67, 5, 6, -50]]);
+  listed = [order(1, 100, 5), order(2, 200, 7), order(3, 201, 900)].map((o) => ({ ...o, is_buy_order: false }));
+  assert.deepEqual(size((await pilot.get('/items/587/top-orders')).sell), [6, [5, 7]]);
   // Sell orders count the same way, from the lowest price up
   listed = [900, 1, 2, 800, 3, 4, 700, 5, 6, 7, 5000].map((n, i) => ({ ...order(i + 1, 100 + i, n), is_buy_order: false })).reverse();
   const { sell } = await pilot.get('/items/587/top-orders');

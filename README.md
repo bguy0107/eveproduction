@@ -419,8 +419,8 @@ The margin is what is left when you buy with a buy order at the highest buy pric
   [build cost](#how-costs-are-worked-out) with your settings, so the price of a blueprint original you don't own isn't included. Items that need a copy nobody sells never show it.
 - **Open** opens the item's market window in the game. Until you close it, a popup in the middle of the page shows these figures for the station you picked. **Sold from sell orders** and **Sold to buy orders** are
   [estimates](#data-limitations) for one whole day, whatever period you pick: the latest day the app has for that station, with its date next to it. **Avg buy order quantity** and **Avg sell order quantity** are the average number of units left in the ten best-priced orders, without the
-  three largest, read from EVE at that moment. With fewer than six orders, only the largest is left out, and with one or two, none. Orders that only take a larger minimum amount are left out, and so are buy orders placed
-  elsewhere that reach the station.
+  three largest, read from EVE at that moment. With fewer than six orders, only the largest is left out, and with one or two, none. Left out are buy orders below half of the best price, sell orders above twice the best
+  price, and orders that only take a larger minimum amount: some ask for millions of units at 0.01 ISK. Buy orders [from nearby that reach the station](#buy-orders-from-nearby) count too.
 - **Time to buy and sell** in that popup is about how long it takes to buy a full day's sales with a buy order and then sell them with a sell order. A day's sales are the units sold to buy orders and from sell orders together, the same averages as in the list. Buying goes by the
   first of those and selling by the second: with 40 and 60 a day, buying 100 takes 2.5 days and selling them 1.7. **You have the best price** is the fastest it can go, when every sale is yours until you are done. **You match the best price** first waits for the units
   that are at that price now, because EVE fills older orders first. Nobody knows when others will beat your price, so neither counts that, and a trade usually takes longer.
