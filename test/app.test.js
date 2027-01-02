@@ -400,7 +400,7 @@ test('the Margin Finder shows another trade hub with its own prices, sales and b
   const { build } = (await pilot.get(`/margins?station=${AMARR}`)).rows.find((r) => r.typeId === 587);
   assert.equal(build.cost, (await pilot.get('/items/587')).buildCost);
 
-  assert.deepEqual((await pilot.get(`/items/587/top-buy-orders?station=${AMARR}`)).orders, [{ units: 7, counted: true }]);
+  assert.deepEqual((await pilot.get(`/items/587/top-orders?station=${AMARR}`)).orders, [{ units: 7, counted: true }]);
   assert.deepEqual(asked, [`/markets/${DOMAIN}/orders`]);
   assert.equal((await pilot.send('/api/margins?station=60000001')).status, 400);
   assert.deepEqual((await pilot.get('/me')).stations.map((s) => s.short), ['Jita 4-4', 'Amarr', 'Dodixie', 'Rens', 'Hek']);
@@ -678,7 +678,7 @@ test('open tabs can tell which version of the pages the server has', async (t) =
   assert.equal((await pilot.get('/me')).pagesVersion, pagesVersion);
 });
 
-test('the size of the ten highest buy orders in Jita 4-4 leaves out the largest', async (t) => {
+test('the size of the ten best buy and sell orders in Jita 4-4 leaves out the largest', async (t) => {
   let down = false, listed;
   const order = (order_id, price, volume_remain, more = {}) => ({ order_id, price, volume_remain, location_id: STATION, is_buy_order: true, min_volume: 1, ...more });
   const { browser } = await startApp(t, {}, (path, init) => {
@@ -691,7 +691,7 @@ test('the size of the ten highest buy orders in Jita 4-4 leaves out the largest'
   await pilot.signIn('1-basic');
   const read = async (units) => {
     listed = units.map((n, i) => order(i + 1, 100 - i, n)).reverse();
-    const { average, orders } = await pilot.get('/items/587/top-buy-orders');
+    const { average, orders } = await pilot.get('/items/587/top-orders');
     return [average, orders.map((o) => o.counted ? o.units : -o.units)];
   };
   // The 11th best price doesn't count at all
@@ -702,12 +702,16 @@ test('the size of the ten highest buy orders in Jita 4-4 leaves out the largest'
   assert.deepEqual(await read([10, 90]), [50, [10, 90]]);
   assert.deepEqual(await read([]), [null, []]);
   // The lowest sell price at that station, with everything for sale at it
-  assert.equal((await pilot.get('/items/587/top-buy-orders')).lowestSell, null);
+  assert.equal((await pilot.get('/items/587/top-orders')).lowestSell, null);
   listed = [[60003760, 12, 5], [60003760, 11, 2], [60003760, 11, 3], [60008494, 9, 1]].map(([location_id, price, n], i) => ({ ...order(i + 1, price, n), is_buy_order: false, location_id }));
-  assert.deepEqual(await pilot.get('/items/587/top-buy-orders'), { average: null, orders: [], lowestSell: { price: 11, units: 5 } });
-  assert.equal((await pilot.send('/api/items/11372/top-buy-orders')).status, 404); // not on the market
+  assert.deepEqual(await pilot.get('/items/587/top-orders'), { average: null, orders: [], sell: { average: 2.5, orders: [{ units: 2, counted: true }, { units: 3, counted: true }, { units: 5, counted: false }] }, lowestSell: { price: 11, units: 5 } });
+  // Sell orders count the same way, from the lowest price up
+  listed = [900, 1, 2, 800, 3, 4, 700, 5, 6, 7, 5000].map((n, i) => ({ ...order(i + 1, 100 + i, n), is_buy_order: false })).reverse();
+  const { sell } = await pilot.get('/items/587/top-orders');
+  assert.deepEqual([sell.average, sell.orders.map((o) => o.counted ? o.units : -o.units)], [4, [-900, 1, 2, -800, 3, 4, -700, 5, 6, 7]]);
+  assert.equal((await pilot.send('/api/items/11372/top-orders')).status, 404); // not on the market
   down = true;
-  assert.equal((await pilot.send('/api/items/587/top-buy-orders')).status, 503);
+  assert.equal((await pilot.send('/api/items/587/top-orders')).status, 503);
 });
 
 test('the margins of a few items come from the orders right now, or from older prices while EVE does not answer', async (t) => {
@@ -1863,8 +1867,19 @@ test('the Margin Finder and What To Build come with what each item sells per day
   day.run(STATION, end);
   sold.run(STATION, end, 3, 3, 1, 1);
   for (const path of ['/margins', '/blueprints']) assert.deepEqual((await at(path)).slice(1), [1, [2, 2, 1, 1]], path);
+  // The popup of the Margin Finder takes the latest day alone
+  const latest = async (station = STATION) => { const { sales } = await pilot.get(`/items/587/latest-sales?station=${station}`); return sales && [sales.day, sales.bySell, sales.byBuy]; };
+  const date = (d) => new Date(d * 86_400_000).toISOString().slice(0, 10);
+  assert.deepEqual(await latest(), [date(end), { low: 2, high: 2 }, { low: 1, high: 1 }]);
   // A day that is added counts right away
   day.run(STATION, end - 1);
+  sold.run(STATION, end - 1, 9, 9, 4, 4);
+  assert.deepEqual(await latest(), [date(end), { low: 2, high: 2 }, { low: 1, high: 1 }]);
+  db.prepare('UPDATE station_sales_days SET minutes = 600 WHERE day = ?').run(end); // not watched for long enough
+  assert.deepEqual(await latest(), [date(end - 1), { low: 5, high: 5 }, { low: 4, high: 4 }]);
+  assert.equal(await latest(60008494), null);
+  db.prepare('UPDATE station_sales_days SET minutes = 1440 WHERE day = ?').run(end);
+  db.prepare('DELETE FROM station_sales WHERE day = ?').run(end - 1);
   for (const path of ['/margins', '/blueprints']) assert.deepEqual((await at(path)).slice(1), [2, [1, 1, 0.5, 0.5]], path);
   const AMARR = 60008494;
   // Only the station that is picked counts, and never more than 30 days

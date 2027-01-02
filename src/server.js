@@ -7,7 +7,7 @@ import { ROOT } from './config.js';
 import { getMeta, transaction } from './db.js';
 import { copiesForSale } from './blueprint-copies.js';
 import { blueprintToBuy } from './blueprint-sales.js';
-import { loadMarket, pricesNow, topBuyOrders } from './market.js';
+import { loadMarket, pricesNow, topOrders } from './market.js';
 import { createCalculator, readSettings, setupOf, setupValues } from './costs.js';
 import { bestBlueprints, blueprintPlaces, blueprintRows, buildableTypes, isListed, itemRows, readOwned, saleFigures, stacksOf } from './inventory.js';
 import {
@@ -15,7 +15,7 @@ import {
 } from './history.js';
 import { jitaChanges, PRICE_DAYS, stationItem } from './station-history.js';
 import { orderIntegrity } from './sales-gaps.js';
-import { createStationSales, nextEstimateAt } from './station-sales.js';
+import { createStationSales, latestSales, nextEstimateAt } from './station-sales.js';
 import { NotAllowedError } from './accounts.js';
 import { LoginExpiredError, loginScopes } from './sso.js';
 import { characterFees } from './fees.js';
@@ -1105,12 +1105,16 @@ export function createServer({ db, config, activity = null, gaps = null, esi, ss
     res.json({ ok: true });
   });
 
-  api.get('/items/:typeId/top-buy-orders', async (req, res) => {
+  api.get('/items/:typeId/latest-sales', (req, res) => {
+    res.json({ sales: latestSales(db, stationOf(req), Number(req.params.typeId), Date.now()) });
+  });
+
+  api.get('/items/:typeId/top-orders', async (req, res) => {
     const typeId = Number(req.params.typeId);
     const station = stationOf(req);
     if (!staticData().types.get(typeId)?.marketGroupId) throw new HttpError(404, 'This item isn’t on the market.');
     try {
-      res.json(await topBuyOrders(esi, typeId, station));
+      res.json(await topOrders(esi, typeId, station));
     } catch (err) {
       console.error(`Orders failed for type ${typeId}: ${err.message}`);
       throw new HttpError(503, 'EVE’s market isn’t available right now. Try again in a few minutes.');

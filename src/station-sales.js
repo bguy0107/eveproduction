@@ -246,6 +246,13 @@ export function recentSales(db, station, typeId, now, period) {
   return averageSales(salesByDay(db, station, typeId, end - period + 1, end).filter((d) => d.enough && d.sell));
 }
 
+/** What one item sold at a station on the latest day the app has an estimate for, as from averageSales() with the day added, or null without one in the last `within` days */
+export function latestSales(db, station, typeId, now, within = 30) {
+  const end = lastDayAt(db, station, now);
+  const latest = salesByDay(db, station, typeId, end - within + 1, end).filter((d) => d.enough && d.sell).at(-1);
+  return latest ? { day: new Date(latest.day * DAY_MS).toISOString().slice(0, 10), ...averageSales([latest]) } : null;
+}
+
 const PORTION = 200;
 const KEEP_MS = 3600_000;
 

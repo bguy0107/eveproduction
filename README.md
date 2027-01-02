@@ -417,8 +417,10 @@ The margin is what is left when you buy with a buy order at the highest buy pric
   last of those orders is filled, cancelled or expired. EVE updates the list of your orders every 20 minutes, so both can take that long.
 - **The wrench** next to Open means that building the item costs less than its highest buy order at the station, with materials at Jita prices. Point at it for the numbers and **Add to build queue**, which takes your best blueprint for the item that isn't queued yet. Without one, getting the blueprint becomes the first step. It uses the
   [build cost](#how-costs-are-worked-out) with your settings, so the price of a blueprint original you don't own isn't included. Items that need a copy nobody sells never show it.
-- **Open** opens the item's market window in the game. Until you close it, the middle of the page shows about how many sell per day from sell orders at the station, the lowest sell price at the station, and the average number of units
-  left in the ten highest buy orders at the station, without the three largest, read from EVE at that moment. With fewer than six orders, it leaves out only the largest, and with one or two, none. Orders that only take a larger minimum amount are left out.
+- **Open** opens the item's market window in the game. Until you close it, a popup in the middle of the page shows four figures for the station you picked. **Sold from sell orders** and **Sold to buy orders** are
+  [estimates](#data-limitations) for one whole day, whatever period you pick: the latest day the app has for that station, with its date next to it. **Avg buy order quantity** and **Avg sell order quantity** are the average number of units left in the ten best-priced orders, without the
+  three largest, read from EVE at that moment. With fewer than six orders, only the largest is left out, and with one or two, none. Orders that only take a larger minimum amount are left out, and so are buy orders placed
+  elsewhere that reach the station.
 - **Blueprints** aren't listed, because the app keeps no sales history for them.
 - **Sales outside The Forge** are 2 to 3 days older, because they only come from EVE Ref. They go back as far as `HISTORY_DAYS`, three years unless you change it. The first load takes about 40 minutes, newest
   days first. That is an estimate: 90 days took about 3 minutes in a test.

@@ -294,6 +294,13 @@ td .units { width: 5.5rem; padding: .2rem .5rem; text-align: right; }
 .popup p > small { display: block; }
 .popup .figure > small { display: inline; }
 .popup button { margin-top: .75rem; }
+.figures { margin: 0 0 .75rem; font-variant-numeric: tabular-nums; }
+.figures th, .figures td { position: static; padding: .55rem 0; border: 0; border-top: 1px solid var(--line); background: none; color: var(--text); font-size: 1rem; text-align: left; }
+.figures th { font-weight: 400; white-space: normal; }
+.figures tr:hover td { background: none; }
+.figures th small { display: block; color: var(--quiet); }
+.figures td { padding-left: 1.5rem; font-size: 1.3rem; font-weight: 650; text-align: right; }
+.figures .failed { padding-left: 0; color: var(--quiet); font-size: 1rem; font-weight: 400; text-align: center; white-space: normal; }
 .places-popup { max-width: min(38rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); overflow: auto; }
 .places-popup h3 { margin: 1rem 0 0; font-size: 1rem; }
 .places-popup table { width: 100%; }

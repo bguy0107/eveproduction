@@ -66,22 +66,26 @@ const TOP_ORDERS = 10;
 // A few huge orders would hide the usual size, so the 3 largest are thrown out. With few orders that would leave too little.
 const largestToDrop = (count) => count >= 6 ? 3 : count >= 3 ? 1 : 0;
 
+/** How big the best orders are: { average, orders: [{ units, counted }] }, best price first. The average leaves out the 3 largest, or only the largest when there are fewer than 6 orders. */
+function usualSize(orders, better) {
+  // Orders for a large minimum amount are left out, as they are in the prices. At the same price, the older order goes first.
+  const top = orders.filter((o) => !(o.min_volume > 1)).sort((a, b) => better(a, b) || a.order_id - b.order_id).slice(0, TOP_ORDERS).map((o) => ({ units: o.volume_remain, counted: true }));
+  for (const o of [...top].sort((a, b) => b.units - a.units).slice(0, largestToDrop(top.length))) o.counted = false;
+  const counted = top.filter((o) => o.counted);
+  return { average: counted.length ? counted.reduce((sum, o) => sum + o.units, 0) / counted.length : null, orders: top };
+}
+
 /**
- * How big the highest-priced buy orders for an item at a station are right now: { average, orders: [{ units, counted }] }, best price first.
- * The average leaves out the 3 largest, or only the largest when there are fewer than 6 orders.
+ * How big the best orders for an item at a station are right now: the highest-priced buy orders as { average, orders }, and the lowest-priced sell orders as sell: { average, orders }
  * lowestSell: the lowest price it is for sale at there, and how many at that price: { price, units }, or null when nobody sells it
  */
-export async function topBuyOrders(esi, typeId, station = JITA) {
+export async function topOrders(esi, typeId, station = JITA) {
   const { data } = await esi.all(`/markets/${station.regionId}/orders?order_type=all&type_id=${typeId}`);
-  const selling = data.filter((o) => !o.is_buy_order && o.location_id === station.id);
+  const there = data.filter((o) => o.location_id === station.id);
+  const selling = there.filter((o) => !o.is_buy_order);
   const price = selling.reduce((min, o) => Math.min(min, o.price), Infinity);
   const lowestSell = selling.length ? { price, units: selling.reduce((sum, o) => sum + (o.price === price ? o.volume_remain : 0), 0) } : null;
-  // Orders for a large minimum amount are left out, as they are in the prices. At the same price, the older order goes first.
-  const orders = data.filter((o) => o.is_buy_order && o.location_id === station.id && !(o.min_volume > 1))
-    .sort((a, b) => b.price - a.price || a.order_id - b.order_id).slice(0, TOP_ORDERS).map((o) => ({ units: o.volume_remain, counted: true }));
-  for (const o of [...orders].sort((a, b) => b.units - a.units).slice(0, largestToDrop(orders.length))) o.counted = false;
-  const counted = orders.filter((o) => o.counted);
-  return { average: counted.length ? counted.reduce((sum, o) => sum + o.units, 0) / counted.length : null, orders, lowestSell };
+  return { ...usualSize(there.filter((o) => o.is_buy_order), (a, b) => b.price - a.price), sell: usualSize(selling, (a, b) => a.price - b.price), lowestSell };
 }
 
 /** The best prices for an item at a station right now, with the buy orders that reach it from nearby: { buy, sell }, each null without such an order */

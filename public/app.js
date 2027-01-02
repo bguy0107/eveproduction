@@ -735,18 +735,43 @@ const salesPopup = h('div', { class: 'popup', role: 'dialog', 'aria-labelledby':
 document.body.append(salesPopup);
 window.addEventListener('hashchange', () => salesPopup.hidePopover());
 
+/** Shows something about an item in the middle of the window while EVE opens its market window. It stays until it is closed, because people switch to the game meanwhile. Returns a way to add how opening the market went. */
+function openPopup(name, ...content) {
+  const outcome = h('p', { class: 'small quiet', role: 'status' }, 'Asking EVE to open the market window…');
+  fill(salesPopup, h('h2', { id: 'popup-title' }, name), content, outcome, h('button', { type: 'button', autofocus: true, onclick: () => salesPopup.hidePopover() }, 'Close'));
+  salesPopup.showPopover();
+  return (...text) => fill(outcome, text);
+}
+
+/** Shows what sold at a station on the latest day the app knows, and how big the orders there are right now. */
+function showTrade(typeId, name, station) {
+  const line = (label, value, note) => h('tr', {}, h('th', { scope: 'row' }, label, h('small', {}, note)), h('td', {}, value));
+  const part = (labels, path, draw) => {
+    const body = h('tbody', { 'aria-live': 'polite' }, labels.map((label) => line(label, '…', 'Loading')));
+    api(`/items/${typeId}/${path}?station=${station.id}`).then((data) => fill(body, draw(data)))
+      .catch((err) => { if (me) fill(body, labels.map((label) => line(label, '–')), h('tr', {}, h('td', { colSpan: 2, class: 'failed' }, err.message))); });
+    return body;
+  };
+  const soldLabels = ['Sold from sell orders', 'Sold to buy orders'], sizeLabels = ['Avg buy order quantity', 'Avg sell order quantity'];
+  const sold = part(soldLabels, 'latest-sales', ({ sales }) => [sales?.bySell, sales?.byBuy].map((range, i) =>
+    line(soldLabels[i], salesRange(range), sales ? `All of ${sales.day}, estimate` : 'No estimate for this station yet')));
+  const size = (kind, label, { average, orders }) => {
+    const largest = orders.filter((o) => !o.counted).length;
+    return line(label, perDay(average), !orders.length ? `No ${kind} orders right now` : orders.length === 1 ? `The only ${kind} order`
+      : `Best ${orders.length} orders${largest ? `, without the ${largest === 1 ? 'largest' : `${largest} largest`}` : ''}`);
+  };
+  const sizes = part(sizeLabels, 'top-orders', ({ sell, ...buy }) => [size('buy', sizeLabels[0], buy), size('sell', sizeLabels[1], sell)]);
+  return openPopup(name, h('p', { class: 'quiet' }, `At ${station.short}`), h('table', { class: 'figures' }, sold, sizes));
+}
+
 /**
- * Shows how many of an item are sold a day, its lowest sell price right now and how big the best buy orders are, in the middle of the window. It stays until
- * it is closed, because people switch to the game meanwhile. station: where to look at the orders. listed: the lowest sell price on the page, which can be older. Returns a way to add how opening the market went.
+ * Shows how many of an item are sold a day, its lowest sell price right now and how big the best buy orders are, in the middle of the window.
+ * station: where to look at the orders. listed: the lowest sell price on the page, which can be older. Returns a way to add how opening the market went.
  */
 function showSales(typeId, name, sold, span, station, listed) {
   const listedAt = station.pricesAt;
-  const outcome = h('p', { class: 'small quiet', role: 'status' }, 'Asking EVE to open the market window…');
   const orders = h('div', { role: 'status' }, h('p', { class: 'quiet' }, 'Reading the orders in the market…'));
-  fill(salesPopup, h('h2', { id: 'popup-title' }, name), h('p', { class: 'figure' }, sold, h('small', {}, ' sold per day')), h('p', { class: 'quiet' }, span), orders, outcome,
-    h('button', { type: 'button', autofocus: true, onclick: () => salesPopup.hidePopover() }, 'Close'));
-  salesPopup.showPopover();
-  api(`/items/${typeId}/top-buy-orders?station=${station.id}`).then(({ average, orders: top, lowestSell }) => {
+  api(`/items/${typeId}/top-orders?station=${station.id}`).then(({ average, orders: top, lowestSell }) => {
     const selling = !lowestSell ? h('p', { class: 'quiet' }, `Nobody sells this in ${station.short} right now.`) : [
       h('p', { class: 'figure' }, isk(lowestSell.price), h('small', {}, ' lowest sell price')),
       h('p', { class: 'quiet' }, `${whole.format(lowestSell.units)} for sale at that price in ${station.short}, just read from EVE`,
@@ -758,7 +783,7 @@ function showSales(typeId, name, sold, span, station, listed) {
         largest > 0 && `, without the ${largest === 1 ? 'largest' : `${largest} largest`}`,
         h('small', {}, 'Best price first: ', top.map((o, i) => [i > 0 && ' · ', o.counted ? whole.format(o.units) : h('s', {}, whole.format(o.units))]))]));
   }).catch((err) => { if (me) fill(orders, h('p', { class: 'quiet' }, `Couldn’t read the orders. ${err.message}`)); });
-  return (...content) => fill(outcome, content);
+  return openPopup(name, h('p', { class: 'figure' }, sold, h('small', {}, ' sold per day')), h('p', { class: 'quiet' }, span), orders);
 }
 
 const marketButton = (typeId, name, label, props) => h('button', { type: 'button', title: 'Opens the market window for this item in your running game',
@@ -1190,9 +1215,6 @@ function salesAtStation({ atStation }, station, kind = 'sell', { onlyStation = f
   const sales = ({ stationSold: s }) => s ? { low: s[0] + s[2], high: s[1] + s[3], bySell: { low: s[0], high: s[1] }, byBuy: { low: s[2], high: s[3] }, ...atStation } : { bySell: null };
   const span = atStation.salesDays ? `over ${plural(atStation.salesDays, 'day')}` : 'while the app has days to go by';
   return { units,
-    /** The same estimate in words, as [how many, what that is] */
-    inWords: (r) => known(r) ? [salesRange(sales(r)[kind === 'buy' ? 'byBuy' : 'bySell']), `Estimate for ${kind === 'buy' ? 'buy' : 'sell'} orders in ${station.short} itself, ${span}`]
-      : ['–', `The app has no sales estimates for ${station.short} over this period yet`],
     column: { key: 'stationSales', label: ['Sold per day', h('small', {}, 'at station')], help: `About how many units sell per day ${kind === 'buy' ? 'to buy' : 'from sell'} orders in ${station.short} itself, ${span}. Point at one for more.`,
       value: (r) => known(r) ? units(r) : null, cell: (r) => stationSalesCell({ stationSales: sales(r), daily: r.dailyVolume }, kind) },
     /** An amount for what sells in a day at the station, and below it the same for the whole region. each: for one unit */
@@ -1444,7 +1466,7 @@ async function showMargins() {
     { key: 'name', label: 'Item', value: (r) => r.name, cell: (r) => itemCell(r, r.group) },
     { key: 'game', label: 'In game', text: true, cell: (r) => h('div', { class: 'with-sign' }, h('span', { class: 'sign-place' }, r.build && buildSign(r)),
       marketButton(r.typeId, r.name, 'Open', { class: 'small', 'aria-label': `Open ${r.name} in the in-game market`,
-        onclick: (e) => openMarket(e.currentTarget, r.typeId, r.name, showSales(r.typeId, r.name, ...local.inWords(r), station, r.sell)) })) },
+        onclick: (e) => openMarket(e.currentTarget, r.typeId, r.name, showTrade(r.typeId, r.name, station)) })) },
     { key: 'price', label: 'Unit price', help: `What you pay for one: the highest buy order in ${station.short}, or up to 1 jump away if its range reaches there, before the broker fee. Point at a price to see what it sells for.`, value: (r) => r.buy,
       cell: (r) => h('span', { title: `Lowest sell order: ${isk(r.sell)}` }, isk(r.buy)) },
     local.column,
