@@ -1241,6 +1241,8 @@ function salesAtStation({ atStation }, station, kind = 'sell', { onlyStation = f
   const sales = ({ stationSold: s }) => s ? { low: s[0] + s[2], high: s[1] + s[3], bySell: { low: s[0], high: s[1] }, byBuy: { low: s[2], high: s[3] }, ...atStation } : { bySell: null };
   const span = atStation.salesDays ? `over ${plural(atStation.salesDays, 'day')}` : 'while the app has days to go by';
   return { units,
+    /** The low figure of the estimate, which surely sold */
+    low: (r) => known(r) ? r.stationSold[at] : null,
     column: { key: 'stationSales', label: ['Sold per day', h('small', {}, 'at station')], help: `About how many units sell per day ${kind === 'buy' ? 'to buy' : 'from sell'} orders in ${station.short} itself, ${span}. Point at one for more.`,
       value: (r) => known(r) ? units(r) : null, cell: (r) => stationSalesCell({ stationSales: sales(r), daily: r.dailyVolume }, kind) },
     /** An amount for what sells in a day at the station, and below it the same for the whole region. each: for one unit */
@@ -1512,7 +1514,7 @@ async function showMargins() {
     const max = marginFilter.max === '' ? Infinity : Number(marginFilter.max);
     const least = marginFilter.dayProfit === '' ? -Infinity : Number(marginFilter.dayProfit) * 1e6;
     // While the station has no estimates, nothing can be told about its sales.
-    const sellsEnough = (r) => local.units(r) === null || (local.units(r) >= Number(marginFilter.sales) && dayProfit(r) >= least);
+    const sellsEnough = (r) => local.units(r) === null || (toBuy.low(r) >= 1 && local.units(r) >= Number(marginFilter.sales) && dayProfit(r) >= least);
     return rows.filter((r) => r.margin >= min && r.margin <= max && sellsEnough(r) &&
       `${r.name} ${r.group}`.toLowerCase().includes(text));
   };
@@ -1535,7 +1537,7 @@ async function showMargins() {
   fill(main,
     h('div', { class: 'page-top' }, h('h1', {}, 'Margin Finder'),
       stationSelect('Station', marginFilter.station, (v) => { marginFilter.station = v; })),
-    h('p', { class: 'quiet' }, `What is left when you buy an item with a buy order in ${station.short} and sell it there with a sell order, for everything that sells at least once a day.`),
+    h('p', { class: 'quiet' }, `What is left when you buy an item with a buy order in ${station.short} and sell it there with a sell order, for everything with at least 1 unit a day sold to buy orders.`),
     h('div', { class: 'filters' },
       h('input', { type: 'search', placeholder: 'Search items', 'aria-label': 'Search items', value: marginFilter.text,
         oninput: (e) => { marginFilter.text = e.target.value; refilter(); } }),

@@ -406,7 +406,7 @@ The margin is what is left when you buy with a buy order at the highest buy pric
   Rens VI - Moon 8 - Brutor Tribe Treasury and Hek VIII - Moon 12 - Boundless Creation Factory. Buying at one and selling at another isn't covered. Their prices are read right after Jita's.
   The choice here is separate from the one that [What To Build, the Build Queue and item pages](#how-costs-are-worked-out) share. All other pages use Jita prices.
 - **The filters** for profit per day and for how many sell a day go by what sells from sell orders at the station you picked, in the middle of the estimate, the same as the columns. While the app has no estimate for
-  that station, both do nothing. Items that sell below 1 a day in the station's whole region (The Forge, Domain, Sinq Laison, Heimatar or Metropolis), and items whose sales history hasn't loaded yet, are never listed.
+  that station, both do nothing. Items with less than 1 unit a day sold to buy orders there, by the low figure of the estimate, are never listed once the app has one, because a buy order would hardly fill. Items that sell below 1 a day in the station's whole region (The Forge, Domain, Sinq Laison, Heimatar or Metropolis), and items whose sales history hasn't loaded yet, are never listed.
 - **Sold to buy orders** and **Sold from sell orders** are about how many units a day go to buy orders and are bought from sell orders at the station itself, over the period you pick but never more than the last 30 days. Point at one for
   how many days it is based on. It is the same [estimate](#data-limitations) as on Market Orders, because EVE doesn't publish sales per station.
 - **Very high margins** usually come from a 0.01 ISK buy order or a lone overpriced sell order. The maximum margin hides them.
