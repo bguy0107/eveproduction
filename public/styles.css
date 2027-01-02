@@ -276,6 +276,8 @@ td .units { width: 5.5rem; padding: .2rem .5rem; text-align: right; }
 /* Red with a white bar, so it can be told from the yellow one without its color too */
 .sign.stop { width: 1.25rem; }
 .sign.stop::before { content: ''; padding: 0; background: linear-gradient(#fff, #fff) center / 60% 20% no-repeat #d5383f; clip-path: polygon(30% 0, 70% 0, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0 70%, 0 30%); }
+.sign.hammer { width: 1.25rem; }
+.sign.hammer::before { content: ''; padding: 0; background: linear-gradient(var(--text) 44%, #d9952b 44%); clip-path: polygon(4% 0, 28% 0, 28% 7%, 64% 7%, 100% 30%, 62% 34%, 62% 100%, 40% 100%, 40% 38%, 28% 38%, 28% 44%, 4% 44%); transform: rotate(35deg); }
 .activity { display: inline-block; font-size: 1.1rem; line-height: 1.25rem; cursor: help; }
 .with-sign { display: flex; align-items: center; gap: .5rem; }
 .with-sign > .sign { flex: none; }

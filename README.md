@@ -414,7 +414,7 @@ The margin is what is left when you buy with a buy order at the highest buy pric
   what one trader can expect.
 - **Items you already trade** are left out: those with an open buy or sell order at the station you picked. An order at another station doesn't hide them. They come back once the
   last of those orders is filled, cancelled or expired. EVE updates the list of your orders every 20 minutes, so both can take that long.
-- **The yellow caution sign** next to Open means that building the item costs less than its highest buy order at the station, with materials at Jita prices. Point at it for the numbers. It uses the
+- **The hammer** next to Open means that building the item costs less than its highest buy order at the station, with materials at Jita prices. Point at it for the numbers. It uses the
   [build cost](#how-costs-are-worked-out) with your settings, so the price of a blueprint original you don't own isn't included. Items that need a copy nobody sells never show it.
 - **Open** opens the item's market window in the game. Until you close it, the middle of the page shows about how many sell per day from sell orders at the station, the lowest sell price at the station, and the average number of units
   left in the ten highest buy orders at the station, without the three largest, read from EVE at that moment. With fewer than six orders, it leaves out only the largest, and with one or two, none. Orders that only take a larger minimum amount are left out.
