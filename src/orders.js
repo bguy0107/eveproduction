@@ -469,6 +469,9 @@ export function orderCounts(db, characters, visible, now) {
     limit: c.order_limit, needsLogin: c.order_limit === null && !(c.refresh_token && c.scopes.split(' ').includes(SKILLS_SCOPE)) }));
 }
 
+/** The items these owners have an order for anywhere, to buy or to sell, without orders that are gone from the market since the list was read. */
+export const itemsOnMarket = (db, visible, now) => new Set(openOrders(db, visible, visible, now).filter((o) => o.state !== 'gone').map((o) => o.typeId));
+
 /** The items these orders buy or sell at one station. */
 export const itemsOrdered = (orders, stationId) => new Set(orders.filter((o) => o.locationId === stationId).map((o) => o.typeId));
 

@@ -926,7 +926,7 @@ function dashboardCard({ title, note, wide }, d) {
 }
 
 const SOLD_CARDS = [
-  { key: 'bought', title: 'Top 10 items by trading profit', from: 'after being bought on the market', cost: 'Bought for',
+  { key: 'bought', market: true, title: 'Top 10 items by trading profit', from: 'after being bought on the market', cost: 'Bought for',
     none: 'Nothing that was bought on the market has been sold again at a profit in this time.',
     note: (d) => `Fees are a ${feeText(d.brokerFee)} broker fee on both the purchase and the sale, and ${feeText(d.salesTax)} sales tax. ` },
   { key: 'built', title: 'Top 10 items by building profit', from: 'after being built', cost: 'Build cost',
@@ -934,21 +934,25 @@ const SOLD_CARDS = [
     note: (d) => `Built units come from your delivered industry jobs. Their build cost is an estimate of what you really paid: each job counts the oldest materials you had, and Jita prices for what isn’t on record. Build Ledger has the details. Fees are a ${feeText(d.brokerFee)} broker fee and ${feeText(d.salesTax)} sales tax on the sale. ` },
 ];
 
-function soldCard({ key, title, from, cost, none, note }, d) {
+/** market: whether items without an open order get a button to their market window */
+function soldCard({ key, market, title, from, cost, none, note }, d) {
   const short = d.since !== null && d.since > Date.now() + clock.ahead - (d.days - 1) * 86_400_000;
   return h('section', { class: 'panel card traded' }, h('h2', {}, title),
     h('p', { class: 'quiet small' }, `Sold in the past ${d.days} days, ${from}.${short ? ` Sales are on record since ${shortTime(d.since)}.` : ''}`),
     d[key].length ? h('div', { class: 'scroll' }, h('table', {},
-      h('thead', {}, h('tr', {}, ['Item', 'Units sold', cost, 'Sold for', 'Fees', 'Margin', 'Profit'].map((label) => h('th', {}, label)))),
+      h('thead', {}, h('tr', {}, ['Item', market && 'In game', 'Units sold', cost, 'Sold for', 'Fees', 'Margin', 'Profit'].filter(Boolean).map((label) => h('th', {}, label)))),
       h('tbody', {}, d[key].map((r, i) => h('tr', {},
         h('td', {}, h('div', { class: 'ranked' }, h('span', { class: 'quiet' }, i + 1), r.hasPage ? itemCell(r) : wishable(h('div', { class: 'item' }, itemPicture(r), h('div', {}, r.name)), r))),
+        market && h('td', {}, r.ordered ? h('span', { class: 'quiet', title: 'You have an open market order for this item' }, 'Has an order')
+          : marketButton(r.typeId, r.name, 'Open market in game', { class: 'small', 'aria-label': `Open ${r.name} in the in-game market` })),
         h('td', {}, whole.format(r.units)),
         h('td', {}, isk(r.paid), h('small', {}, `${isk(r.paid / r.units)} each`)),
         h('td', {}, isk(r.received), h('small', {}, `${isk(r.received / r.units)} each`)),
         h('td', {}, isk(r.fees)), h('td', {}, percent(r.margin)),
         h('td', {}, h('strong', { class: 'good' }, signed(r.profit))))))))
       : h('p', {}, d.since === null ? 'No market sales or purchases on record yet. The app reads them every hour.' : none),
-    h('p', { class: 'quiet small' }, note(d), feesFrom()));
+    h('p', { class: 'quiet small' }, note(d), feesFrom()),
+    market && h('p', { class: 'quiet small' }, 'Open market in game shows for items without an open buy or sell order of any of your characters or your corporation. EVE updates the list of your orders every 20 minutes.'));
 }
 
 async function showDashboard() {

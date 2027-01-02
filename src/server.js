@@ -34,7 +34,7 @@ import { JOBS, jobRows, jobWaits } from './jobs.js';
 import { buildAsks, deliveredJobs, findStepJobs, inventionAsks } from './step-jobs.js';
 import { jobSlots } from './slots.js';
 import { contractDetails, contractRows, CONTRACTS, openContracts } from './contracts.js';
-import { comparedOrders, itemsOrdered, marginOf, orderCounts, orderOpened, orderRows, ORDERS } from './orders.js';
+import { comparedOrders, itemsOnMarket, itemsOrdered, marginOf, orderCounts, orderOpened, orderRows, ORDERS } from './orders.js';
 import { WALLETS } from './wallets.js';
 import { colonyRows, extractorWaits, PLANETS } from './planets.js';
 import { topSold } from './trading.js';
@@ -610,10 +610,12 @@ export function createServer({ db, config, activity = null, gaps = null, esi, ss
     // Materials count whoever bought them, also when the page only shows what the corporation built.
     const buildCosts = new Map(buildsOf(req).rows.map((b) => [b.id, b.each]));
     const sold = topSold(db, data, owners, Date.now(), buildCosts, { salesTax, brokerFee });
+    // Orders count whoever of this person's owners placed them, whichever totals the page shows.
+    const ordered = itemsOnMarket(db, visibleOwners(req.user.id), Date.now());
     for (const list of ['bought', 'built']) {
       sold[list] = sold[list].map((r) => {
         const type = data.types.get(r.typeId);
-        return { ...r, name: type?.name ?? `Type ${r.typeId}`, hasPage: isListed(type), blueprint: type?.categoryId === 9 };
+        return { ...r, name: type?.name ?? `Type ${r.typeId}`, hasPage: isListed(type), blueprint: type?.categoryId === 9, ordered: ordered.has(r.typeId) };
       });
     }
     res.json({ ...dashboard(db, data, market(), owners, Date.now(), days), sold, problems: { wallets: problems(WALLETS), orders: problems(ORDERS) } });

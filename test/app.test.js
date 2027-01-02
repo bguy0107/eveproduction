@@ -2139,6 +2139,19 @@ test('the dashboard lists what was traded and what was built, apart for the corp
   const corporation = await sold(pilot, 'corporation');
   assert.deepEqual(names(corporation.bought), [['Rifter', 2]]);
   assert.ok(Math.abs(corporation.bought[0].profit - (600 * (1 - 0.03375 - 0.015) - 200 * 1.015)) < 1e-6);
+  // Any order counts, also a personal one while the page shows the corporation's totals, until it is gone from the market.
+  const ordered = async () => (await sold(pilot, 'corporation')).bought.map((r) => r.ordered);
+  const order = { order_id: 900, type_id: 587, is_buy_order: true, price: 90, volume_remain: 5, volume_total: 5, range: 'station', region_id: 10000002, location_id: STATION, issued: new Date(Date.now() - 3600_000).toISOString(), duration: 90 };
+  for (const owner of ['char:1', `corp:${HOME}`]) saveOrders(db, owner, []);
+  assert.deepEqual(await ordered(), [false]);
+  saveOrders(db, 'char:1', [{ ...order, type_id: 34 }]);
+  assert.deepEqual(await ordered(), [false]);
+  saveOrders(db, 'char:2', [order]); // someone else's
+  assert.deepEqual(await ordered(), [false]);
+  saveOrders(db, 'char:1', [order]);
+  assert.deepEqual(await ordered(), [true]);
+  saveBook(db, STATION, 587, []);
+  assert.deepEqual(await ordered(), [false]);
   // 4 were built, though 10 were sold, at the cost on Build Ledger
   assert.deepEqual(names(corporation.built), [['Sample Armor Plate', 4]]);
   const real = await pilot.get('/build-ledger');
