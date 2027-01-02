@@ -654,7 +654,13 @@ test('the Margin Finder warns when building costs less than the highest buy orde
     db.prepare("INSERT OR REPLACE INTO meta VALUES ('prices_at', ?)").run(String(++version));
     return (await pilot.get('/margins')).rows.find((r) => r.typeId === 587).build;
   };
-  assert.deepEqual(await buildAt(buildCost + 1), { cost: buildCost, blueprint: 'owned' });
+  const { blueprintId, ...build } = await buildAt(buildCost + 1);
+  assert.deepEqual(build, { cost: buildCost, blueprint: 'owned', owned: true, original: db.prepare('SELECT 1 FROM blueprints WHERE type_id = ? AND runs = -1').get(blueprintId) !== undefined,
+    count: db.prepare('SELECT COUNT(*) AS n FROM blueprints WHERE type_id = ?').get(blueprintId).n, queued: 0 });
+  // The button on the wrench adds the best blueprint they have
+  assert.equal((await pilot.send('/api/queue?owner=all', { method: 'POST', body: JSON.stringify({ blueprintId, best: {} }) })).status, 200);
+  assert.equal((await buildAt(buildCost + 1)).queued, 1);
+  assert.equal((await pilot.get('/queue')).jobs[0].name, 'Rifter');
   assert.equal(await buildAt(buildCost), null);
   assert.equal((await pilot.get('/margins')).rows.find((r) => r.typeId === 20172).build, null); // can't be built
   // Without a price for a material there is no telling
@@ -1856,10 +1862,16 @@ test('market orders show when building costs less than the highest buy order, as
     db.prepare('UPDATE market_books SET orders = ? WHERE type_id = 587').run(JSON.stringify(book));
     return (await pilot.get('/orders')).rows.find((r) => r.id === 31).build;
   };
-  assert.equal((await buildAt(buildCost + 1)).cost, buildCost);
+  const { cost, blueprintId, queued } = await buildAt(buildCost + 1);
+  assert.deepEqual([cost, queued], [buildCost, 0]);
   assert.equal(await buildAt(buildCost), null);
   assert.equal(await buildAt(null), null); // nobody buys it there
   assert.equal((await pilot.get('/orders')).rows.find((r) => r.id === 32).build, null); // can't be built
+  // Without a blueprint, the button on the wrench adds the item with getting one as the first step.
+  db.prepare('DELETE FROM blueprints WHERE type_id = ?').run(blueprintId);
+  assert.equal((await pilot.send('/api/queue', { method: 'POST', body: JSON.stringify({ blueprintId }) })).status, 200);
+  const build = await buildAt(buildCost * 2);
+  assert.deepEqual([build.owned, build.count, build.queued], [false, 0, 1]);
 });
 
 test('open orders are counted out of what the skills of a character allow', async (t) => {

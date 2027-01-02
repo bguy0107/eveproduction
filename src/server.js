@@ -280,6 +280,16 @@ export function createServer({ db, config, activity = null, gaps = null, esi, ss
     return { data, prices, holdings, owned, settings, calculator: createCalculator(data, prices, settings, owned) };
   }
 
+  /** Adds what the button on the wrench needs to items that are cheaper to build: the blueprints for it that someone has, and how many are in the build queue. */
+  function withPrints(req, { blueprints }, rows) {
+    const queued = queuedCounter(db, req.user.id, blueprints), prints = Map.groupBy(blueprints, (b) => b.type_id);
+    return rows.map((r) => {
+      if (!r.build) return r;
+      const id = r.build.blueprintId, mine = prints.get(id) ?? [];
+      return { ...r, build: { ...r.build, owned: mine.length > 0, original: mine.some((b) => b.runs === -1), count: mine.length, queued: mine.length ? queued.of(id) : queued.toGet(id) } };
+    });
+  }
+
   /** For long lists, which shrink to about a sixth. */
   async function sendPacked(req, res, body) {
     res.vary('Accept-Encoding');
@@ -529,13 +539,13 @@ export function createServer({ db, config, activity = null, gaps = null, esi, ss
   });
 
   api.get('/margins', async (req, res) => {
-    const { data, settings, calculator } = context(req);
+    const { data, holdings, settings, calculator } = context(req);
     // The calculator goes on with Jita's prices and fees, because that is where materials are bought.
     const { station, prices, ...fees } = tradingAt(req, data, settings);
     const visible = visibleOwners(req.user.id);
     const ordered = itemsOrdered(comparedOrders(db, visible, Date.now()), station.id);
     const send = async (span, traded) => sendPacked(req, res, {
-      ...span, station: station.id, ...fees, ...await withStationSales(station, span.period, marginRows(data, prices, traded, fees, calculator, ordered)),
+      ...span, station: station.id, ...fees, ...await withStationSales(station, span.period, withPrints(req, holdings, marginRows(data, prices, traded, fees, calculator, ordered))),
     });
     if (station === JITA) {
       const span = periodsFor(req, data, 30);
@@ -590,10 +600,10 @@ export function createServer({ db, config, activity = null, gaps = null, esi, ss
     if (req.query.opened && !config.demo) {
       await atMost(OPENING_PATIENCE_MS, orders.opened(req.user.id).catch((err) => console.error(`Comparing market orders failed: ${err.message}`)));
     }
-    const { data, calculator } = context(req);
+    const { data, holdings, calculator } = context(req);
     const trader = tradingCharacter(req), visible = visibleOwners(req.user.id);
     res.json({
-      rows: orderRows(db, data, visible, Date.now(), trader.id, feesAt(req), calculator),
+      rows: withPrints(req, holdings, orderRows(db, data, visible, Date.now(), trader.id, feesAt(req), calculator)),
       counts: orderCounts(db, [trader], visible, Date.now()),
       // EVE lists what a character placed for a corporation among its own orders too.
       problems: config.demo ? null : readProblems(db, ORDERS, accounts, req.user.id, 'personal', trader.id),

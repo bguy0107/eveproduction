@@ -19,7 +19,7 @@ export function cheaperBuild(recipe, calculator, buy) {
   if (!recipe) return null;
   const { buildCost, blueprint } = calculator.evaluate(recipe);
   if (buildCost === null || blueprint.unknown || buildCost >= buy) return null;
-  return { cost: buildCost, blueprint: blueprint.source };
+  return { cost: buildCost, blueprint: blueprint.source, blueprintId: recipe.blueprintId };
 }
 
 /**

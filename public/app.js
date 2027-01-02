@@ -865,13 +865,44 @@ const saving = (row) => Math.abs(row.difference) / Math.max(row.jita, row.buildC
 const hoverCard = h('div', { class: 'hover-card', id: 'hover-card', role: 'tooltip', popover: 'manual' });
 document.body.append(hoverCard);
 let cardFor = null; // the element it belongs to
-const hideCard = () => hoverCard.hidePopover();
+let cardTimer = null; // runs while a card with a button waits for the pointer to get to it
+const CARD_PATIENCE_MS = 300;
+function hideCard() {
+  clearTimeout(cardTimer);
+  cardTimer = null;
+  hoverCard.hidePopover();
+}
+/** Closes a card with a button in it unless the pointer gets there in time, or the keyboard is there. */
+function leaveCard() {
+  clearTimeout(cardTimer);
+  cardTimer = setTimeout(() => { if (!hoverCard.querySelector(':focus-visible')) hideCard(); }, CARD_PATIENCE_MS);
+}
+function stayOnCard() {
+  clearTimeout(cardTimer);
+  cardTimer = null;
+}
+hoverCard.addEventListener('mouseenter', stayOnCard);
+hoverCard.addEventListener('mouseleave', leaveCard);
+hoverCard.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' && e.key !== 'Tab') return;
+  // From the element, Tab goes on to what is next to it.
+  cardFor.focus({ preventScroll: true });
+  if (e.key === 'Escape') hideCard();
+});
 // Leaving the page or scrolling would strand the card. Moving the pointer brings it back.
 for (const event of ['scroll', 'hashchange', 'resize']) window.addEventListener(event, hideCard, true);
-function withCard(el, content) {
+/** buttons: what to call a card that has buttons. It stays open while the pointer is on it, and a click or Enter on the element goes to its first button. */
+function withCard(el, content, { buttons = null } = {}) {
   const open = () => {
-    if (hoverCard.matches(':popover-open')) return;
+    if (hoverCard.matches(':popover-open')) {
+      if (cardFor === el) return stayOnCard();
+      if (!cardTimer) return;
+      hideCard();
+    }
     cardFor = el;
+    hoverCard.classList.toggle('with-buttons', Boolean(buttons));
+    hoverCard.role = buttons ? 'dialog' : 'tooltip';
+    hoverCard.ariaLabel = buttons;
     fill(hoverCard, content());
     hoverCard.showPopover();
     const at = el.getBoundingClientRect(), card = hoverCard.getBoundingClientRect();
@@ -880,7 +911,20 @@ function withCard(el, content) {
     hoverCard.style.top = `${Math.max(8, below + card.height > innerHeight ? at.top - card.height - 6 : below)}px`;
   };
   for (const event of ['mousemove', 'focusin']) el.addEventListener(event, open);
-  for (const event of ['mouseleave', 'focusout']) el.addEventListener(event, hideCard);
+  if (!buttons) {
+    for (const event of ['mouseleave', 'focusout']) el.addEventListener(event, hideCard);
+    return el;
+  }
+  el.addEventListener('mouseleave', leaveCard);
+  el.addEventListener('focusout', (e) => { if (!hoverCard.contains(e.relatedTarget)) leaveCard(); });
+  const enter = () => { open(); hoverCard.querySelector('button')?.focus({ preventScroll: true }); };
+  el.addEventListener('click', enter);
+  el.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') return hideCard();
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault();
+    enter();
+  });
   return el;
 }
 
@@ -1362,15 +1406,19 @@ const marginWithPrices = ({ sell, buy, margin }, color) => withCard(h('span', { 
   [h('strong', {}, 'Margin after fees'), h('strong', {}, marginText(margin))],
 ].map(([label, value]) => h('tr', {}, h('td', {}, label), h('td', {}, value))))));
 
-/** A wrench: tells that building an item is cheaper than buying it, even with a buy order. */
-const buildSign = (r) => withCard(h('span', { class: 'sign wrench', tabIndex: 0, role: 'img', 'aria-label': `Cheaper to build ${r.name}`, 'aria-describedby': 'hover-card' }),
-  () => h('table', {}, h('tbody', {}, [
+/** A wrench: tells that building an item is cheaper than buying it, even with a buy order, and can put it in the build queue. */
+const buildSign = (r) => withCard(h('span', { class: 'sign wrench', tabIndex: 0, role: 'button', 'aria-haspopup': 'dialog', 'aria-label': `Cheaper to build ${r.name}` }),
+  () => [h('table', {}, h('tbody', {}, [
     ['Build cost for one', isk(r.build.cost)],
     ['Highest buy order', isk(r.buy)],
     ['Building saves', `${isk(r.buy - r.build.cost)} (${((1 - r.build.cost / r.buy) * 100).toFixed(1)}%)`],
     r.build.blueprint === 'market' && ['Blueprint original', 'Not included, you’d have to buy it'],
     r.build.blueprint === 'invention-ignored' && ['Invention', 'Not included, see Settings'],
-  ].filter(Boolean).map(([label, value]) => h('tr', {}, h('td', {}, label), h('td', {}, value))))));
+  ].filter(Boolean).map(([label, value]) => h('tr', {}, h('td', {}, label), h('td', {}, value))))),
+  // The build cost counts with everyone's blueprints, whoever is picked on other pages.
+  queueCell({ queued: r.build.queued, original: !r.build.owned || r.build.original, count: r.build.count }, r.name,
+    { blueprintId: r.build.blueprintId, ...(r.build.owned && { best: {}, whose: 'all' }) }, r.build, 'Add to build queue')],
+  { buttons: `Building ${r.name}` });
 
 async function showMargins() {
   const data = await pageData(`/margins?station=${marginFilter.station}&period=${marginFilter.period}`);
@@ -1436,7 +1484,7 @@ async function showMargins() {
       traderSelect()),
     total, grid.box, archiveNote(data.archive, inJita ? undefined : `Sales history for ${station.region}`),
     h('p', { class: 'quiet small' }, `After a ${feeText(data.brokerFee)} broker fee on both orders and ${feeText(data.salesTax)} sales tax on the sale. Prices in ${station.short} from ${time(station.pricesAt)}. `, feesFrom(station.short, data.standingsKnown)),
-    h('p', { class: 'quiet small' }, h('span', { class: 'sign wrench' }), ` Building this item costs less than the highest buy order, with your build settings${inJita ? '' : ' and materials from Jita'}. Point at the wrench for the numbers.`),
+    h('p', { class: 'quiet small' }, h('span', { class: 'sign wrench' }), ` Building this item costs less than the highest buy order, with your build settings${inJita ? '' : ' and materials from Jita'}. Point at the wrench for the numbers and a button that adds the item to the build queue.`),
     h('p', { class: 'quiet small' }, `Very high margins usually come from a buy order far below what the item is worth, such as 0.01 ISK, or from a lone sell order far above it. The maximum margin hides them. Items with an open buy or sell order in ${station.short} on the Market Orders page aren’t listed. To see more, empty the margin and profit fields and pick Sells 1+ a day. ${local.note} Blueprints aren’t listed, because the app keeps no sales history for them.`));
 }
 
@@ -1747,13 +1795,13 @@ async function showBpcStock() {
 
 /**
  * Adds a blueprint to the build queue. what: { itemId } for one they have, { blueprintId } for one they still have to get, or { blueprintId, best }
- * for the best one that isn't queued yet of whoever is picked on the page. best: { original, me } when only those will do, or {}
+ * for the best one that isn't queued yet of whoever is picked on the page, or of whose. best: { original, me } when only those will do, or {}
  */
 const queueButton = (what, name, { label = 'Add to build queue', onadded = () => {} } = {}) => h('button', { type: 'button', class: 'small', 'aria-label': `Add ${name} to the build queue`, onclick: async (e) => {
-  const button = e.currentTarget;
+  const button = e.currentTarget, { whose = owner, ...asked } = what;
   button.disabled = true;
   try {
-    const job = await api(`/queue${what.best ? `?owner=${owner}` : ''}`, { method: 'POST', body: JSON.stringify(what) });
+    const job = await api(`/queue${what.best ? `?owner=${whose}` : ''}`, { method: 'POST', body: JSON.stringify(asked) });
     kept.clear(); // pages show how many are queued
     notify(`Added ${job.name}, ${plural(job.runs, 'run')}, to the build queue. `, h('a', { href: '#queue' }, 'Open Build Queue'));
     onadded();
@@ -3212,7 +3260,7 @@ async function showOrders() {
     h('p', { class: 'quiet small' }, 'Each item is checked on its own, every 5 minutes at first. After its status has stayed the same for more than 2 checks, the wait doubles each time, up to 1 hour. It goes back to 5 minutes when the status changes, or when you place an order for the item or change your price. Opening this page, or pressing Refresh all orders, checks everything older than 5 minutes right away. EVE has nothing newer before that. After you press Open, an item says Pending Refresh until it is checked again about 5 minutes later. EVE updates the list of your own orders every 20 minutes, so a new order can take that long to show.'),
     h('p', { class: 'quiet small' }, 'Margin is what is left when you buy at the highest buy order and sell at the lowest sell order at the station right now, after broker fees and sales tax, as a share of what buying costs. Your own orders count among those two, and it is red below the minimum margin you fill in at the top and green from there up. Without a minimum, only a loss is red. Point at it for both prices and the margin before fees.'),
     h('p', { class: 'quiet small' }, 'Station sell per day is about how many units people buy per day from sell orders at the station your order is in. Sales to buy orders don’t count. It is the average of the last 30 days, or of as many of them as the app has. EVE doesn’t publish sales for a single station, so the app estimates them from how orders change: the low figure surely sold, and the high one adds orders that sold out or were cancelled. Point at it for the sales to buy orders and the real figure of the whole region. It shows – outside the five trade hubs, and while the station has no estimates yet.'),
-    anyBuild && h('p', { class: 'quiet small' }, h('span', { class: 'sign wrench' }), ' Building this item costs less than the highest buy order at the station, with your build settings and materials from Jita, so it leaves a higher margin than buying it there. Point at the wrench for the numbers. Your own orders count among the buy orders.'),
+    anyBuild && h('p', { class: 'quiet small' }, h('span', { class: 'sign wrench' }), ' Building this item costs less than the highest buy order at the station, with your build settings and materials from Jita, so it leaves a higher margin than buying it there. Point at the wrench for the numbers and a button that adds the item to the build queue. Your own orders count among the buy orders.'),
     h('p', { class: 'quiet small' }, 'A flame 🔥 means that prices keep changing: others placed an order or changed a price 3 or more times in the last 4 hours. An ice cube 🧊 means that nobody did in the last 24 hours. Items in between get neither. Only the 10 best-priced orders of others count, on the same side as yours at the same station. Units that sell aren’t a change. These two only inform: they don’t change the order of the list or the number in the menu.'),
     h('p', { class: 'quiet small' }, 'A red stop sign means that the item’s margin is below the minimum you fill in at the top. That is what is left when you buy at the highest buy order and sell at the lowest sell order at the station, with your own orders among them, after broker fees and sales tax. An item without a buy or a sell order there has no margin, so it gets no sign. Point at the sign to see whether small orders are the cause. Orders in front are small while together they are 10% or less of what sells in a day, on the buy and on the sell side each. If the margin is high enough without them, the sign says to leave your order alone, because the margin should recover once they sell. If it isn’t, the margin really is too thin. Your own orders are never skipped. The number in the menu leaves out all orders with a stop sign. ', feesFrom('each trade hub')),
     h('p', { class: 'quiet small' }, 'A yellow sign means that only one order of someone else is ahead of yours at the station, and that it is small, so it may be better to wait than to change your price. It is small when it has 10% or less of what sells in a day, or 10% or less of your order and no more than half a day of sales. With 2 or more orders ahead there is no sign, however small they are. Sales are the average of the last 30 days in the whole region, buy and sell orders together, so the wait can be longer than that suggests. Without sales in that time, or in regions other than those of the five trade hubs, there is no sign. Orders with this sign come after the others that are undercut or outbid, and the number in the menu leaves them out.'));
