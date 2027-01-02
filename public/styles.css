@@ -286,7 +286,7 @@ td .units { width: 5.5rem; padding: .2rem .5rem; text-align: right; }
 .with-sign > .sign { flex: none; }
 .with-sign > .place { max-width: 10rem; }
 .sign-place { flex: none; width: 1.4rem; line-height: 0; }
-.popup { position: fixed; inset: 0; margin: auto; width: max-content; min-width: min(20rem, calc(100vw - 2rem)); max-width: min(28rem, calc(100vw - 2rem)); height: fit-content; padding: 1.5rem; text-align: center; color: var(--text); background: var(--panel); border: 1px solid var(--accent); border-radius: 8px; }
+.popup { position: fixed; inset: 0; margin: auto; width: max-content; min-width: min(20rem, calc(100vw - 2rem)); max-width: min(28rem, calc(100vw - 2rem)); height: fit-content; max-height: calc(100dvh - 2rem); overflow-y: auto; padding: 1.5rem; text-align: center; color: var(--text); background: var(--panel); border: 1px solid var(--accent); border-radius: 8px; }
 .popup::backdrop { background: rgb(0 0 0 / .35); }
 .popup h2, .popup p { margin: 0 0 .5rem; }
 .popup .figure { font-size: 2.6rem; font-weight: 650; line-height: 1.2; }
@@ -294,13 +294,20 @@ td .units { width: 5.5rem; padding: .2rem .5rem; text-align: right; }
 .popup p > small { display: block; }
 .popup .figure > small { display: inline; }
 .popup button { margin-top: .75rem; }
-.figures { margin: 0 0 .75rem; font-variant-numeric: tabular-nums; }
-.figures th, .figures td { position: static; padding: .55rem 0; border: 0; border-top: 1px solid var(--line); background: none; color: var(--text); font-size: 1rem; text-align: left; }
+.popup:has(.figures) { max-width: min(36rem, calc(100vw - 2rem)); padding: 1rem 1.5rem; }
+.figures { margin: 0 0 .5rem; font-variant-numeric: tabular-nums; }
+.figures th, .figures td { position: static; padding: .4rem 0; border: 0; border-top: 1px solid var(--line); background: none; color: var(--text); font-size: 1rem; text-align: left; }
 .figures th { font-weight: 400; white-space: normal; }
 .figures tr:hover td { background: none; }
 .figures th small { display: block; color: var(--quiet); }
 .figures td { padding-left: 1.5rem; font-size: 1.3rem; font-weight: 650; text-align: right; }
 .figures .failed { padding-left: 0; color: var(--quiet); font-size: 1rem; font-weight: 400; text-align: center; white-space: normal; }
+.trade-time { padding-top: .75rem; border-top: 1px solid var(--line); }
+.trade-time .figures { margin-top: .5rem; }
+.trade-time .figures td { font-size: 1rem; }
+.trade-time tbody th, .trade-time tbody td { padding: .25rem 0; }
+.trade-time thead th, .trade-time thead td { padding-top: 0; border: 0; color: var(--quiet); font-size: .85rem; }
+.trade-time thead th { padding-left: 1rem; text-align: right; }
 .places-popup { max-width: min(38rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); overflow: auto; }
 .places-popup h3 { margin: 1rem 0 0; font-size: 1rem; }
 .places-popup table { width: 100%; }

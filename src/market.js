@@ -78,14 +78,21 @@ function usualSize(orders, better) {
 /**
  * How big the best orders for an item at a station are right now: the highest-priced buy orders as { average, orders }, and the lowest-priced sell orders as sell: { average, orders }
  * lowestSell: the lowest price it is for sale at there, and how many at that price: { price, units }, or null when nobody sells it
+ * highestBuy: the same for the highest buy price, with the orders that reach the station from nearby
  */
-export async function topOrders(esi, typeId, station = JITA) {
+export async function topOrders(db, esi, typeId, station = JITA) {
   const { data } = await esi.all(`/markets/${station.regionId}/orders?order_type=all&type_id=${typeId}`);
   const there = data.filter((o) => o.location_id === station.id);
   const selling = there.filter((o) => !o.is_buy_order);
-  const price = selling.reduce((min, o) => Math.min(min, o.price), Infinity);
-  const lowestSell = selling.length ? { price, units: selling.reduce((sum, o) => sum + (o.price === price ? o.volume_remain : 0), 0) } : null;
-  return { ...usualSize(there.filter((o) => o.is_buy_order), (a, b) => b.price - a.price), sell: usualSize(selling, (a, b) => a.price - b.price), lowestSell };
+  const reaches = reaching(db, station.systemId);
+  const buying = data.filter((o) => o.is_buy_order && !(o.min_volume > 1) && (o.location_id === station.id || reaches(o)));
+  const best = (orders, pick) => {
+    if (!orders.length) return null;
+    const price = orders.reduce((found, o) => pick(found, o.price), orders[0].price);
+    return { price, units: orders.reduce((sum, o) => sum + (o.price === price ? o.volume_remain : 0), 0) };
+  };
+  return { ...usualSize(there.filter((o) => o.is_buy_order), (a, b) => b.price - a.price), sell: usualSize(selling, (a, b) => a.price - b.price),
+    lowestSell: best(selling, Math.min), highestBuy: best(buying, Math.max) };
 }
 
 /** The best prices for an item at a station right now, with the buy orders that reach it from nearby: { buy, sell }, each null without such an order */

@@ -704,7 +704,12 @@ test('the size of the ten best buy and sell orders in Jita 4-4 leaves out the la
   // The lowest sell price at that station, with everything for sale at it
   assert.equal((await pilot.get('/items/587/top-orders')).lowestSell, null);
   listed = [[60003760, 12, 5], [60003760, 11, 2], [60003760, 11, 3], [60008494, 9, 1]].map(([location_id, price, n], i) => ({ ...order(i + 1, price, n), is_buy_order: false, location_id }));
-  assert.deepEqual(await pilot.get('/items/587/top-orders'), { average: null, orders: [], sell: { average: 2.5, orders: [{ units: 2, counted: true }, { units: 3, counted: true }, { units: 5, counted: false }] }, lowestSell: { price: 11, units: 5 } });
+  assert.deepEqual(await pilot.get('/items/587/top-orders'), { average: null, orders: [], sell: { average: 2.5, orders: [{ units: 2, counted: true }, { units: 3, counted: true }, { units: 5, counted: false }] }, lowestSell: { price: 11, units: 5 }, highestBuy: null });
+  // Everything at the highest buy price, without orders for a large minimum amount
+  listed = [order(1, 90, 5), order(2, 98, 3), order(3, 98, 4)];
+  assert.deepEqual((await pilot.get('/items/587/top-orders')).highestBuy, { price: 98, units: 7 });
+  listed.push(order(4, 99, 6, { location_id: STATION + 2, system_id: 30000142, range: 'solarsystem' })); // reaches it from the same system
+  assert.deepEqual((await pilot.get('/items/587/top-orders')).highestBuy, { price: 99, units: 6 });
   // Sell orders count the same way, from the lowest price up
   listed = [900, 1, 2, 800, 3, 4, 700, 5, 6, 7, 5000].map((n, i) => ({ ...order(i + 1, 100 + i, n), is_buy_order: false })).reverse();
   const { sell } = await pilot.get('/items/587/top-orders');

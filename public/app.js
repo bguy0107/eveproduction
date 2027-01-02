@@ -743,8 +743,30 @@ function openPopup(name, ...content) {
   return (...text) => fill(outcome, text);
 }
 
-/** Shows what sold at a station on the latest day the app knows, and how big the orders there are right now. */
-function showTrade(typeId, name, station) {
+/** About how long something takes, from days: "5.5 hours" or "3.2 days" */
+const takes = (days) => days > 365 ? 'over a year' : days >= 10 ? `${whole.format(days)} days` : days >= 1 ? plural(Math.round(days * 10) / 10, 'day')
+  : days * 24 >= 10 ? `${Math.round(days * 24)} hours` : days * 24 >= 1 ? `${Math.round(days * 240) / 10} hours` : 'under 1 hour';
+
+/**
+ * About how long it takes to buy a full day's sales of an item with a buy order, and then sell them with a sell order
+ * rates: { toBuy, fromSell }, units a day at the station, and days, over how many. orders: from /top-orders, or null while those aren't known
+ */
+function timeToTrade({ toBuy, fromSell, days }, orders, station) {
+  if (toBuy === null) return h('p', { class: 'quiet small' }, `The app can’t estimate how long buying and selling takes yet, because it has no sales estimates for ${station.short} over this period.`);
+  const units = toBuy + fromSell;
+  const ahead = orders && { buy: orders.highestBuy?.units ?? 0, sell: orders.lowestSell?.units ?? 0 };
+  const time = (rate, first) => rate > 0 && first !== undefined ? (first + units) / rate : null;
+  const steps = [['Buy', time(toBuy, 0), time(toBuy, ahead?.buy)], ['Sell', time(fromSell, 0), time(fromSell, ahead?.sell)]];
+  const total = (i) => steps.some((s) => s[i] === null) ? null : steps[0][i] + steps[1][i];
+  return [h('p', {}, 'Time to buy and sell a day’s sales: ', h('strong', {}, `${perDay(units)} units`)),
+    h('table', { class: 'figures' }, h('thead', {}, h('tr', {}, h('td', {}), h('th', { scope: 'col' }, 'You have the best price'), h('th', { scope: 'col' }, 'You match the best price'))),
+      h('tbody', {}, [...steps, ['Both', total(1), total(2)]].map(([label, ...times]) => h('tr', {}, h('th', { scope: 'row' }, label), times.map((t) => h('td', {}, t === null ? '–' : takes(t))))))),
+    h('p', { class: 'quiet small' }, `With ${perDay(toBuy)} sold to buy orders and ${perDay(fromSell)} from sell orders a day, the average over ${plural(days, 'day')}. `,
+      ahead && `If you match the best price, ${whole.format(ahead.buy)} to buy and ${whole.format(ahead.sell)} to sell go before yours right now. `, 'It takes longer when others beat your price.')];
+}
+
+/** Shows what sold at a station on the latest day the app knows, how big the orders there are right now, and how long a trade takes. rates: as for timeToTrade() */
+function showTrade(typeId, name, station, rates) {
   const line = (label, value, note) => h('tr', {}, h('th', { scope: 'row' }, label, h('small', {}, note)), h('td', {}, value));
   const part = (labels, path, draw) => {
     const body = h('tbody', { 'aria-live': 'polite' }, labels.map((label) => line(label, '…', 'Loading')));
@@ -760,8 +782,12 @@ function showTrade(typeId, name, station) {
     return line(label, perDay(average), !orders.length ? `No ${kind} orders right now` : orders.length === 1 ? `The only ${kind} order`
       : `Best ${orders.length} orders${largest ? `, without the ${largest === 1 ? 'largest' : `${largest} largest`}` : ''}`);
   };
-  const sizes = part(sizeLabels, 'top-orders', ({ sell, ...buy }) => [size('buy', sizeLabels[0], buy), size('sell', sizeLabels[1], sell)]);
-  return openPopup(name, h('p', { class: 'quiet' }, `At ${station.short}`), h('table', { class: 'figures' }, sold, sizes));
+  const time = h('div', { class: 'trade-time' }, timeToTrade(rates, null, station));
+  const sizes = part(sizeLabels, 'top-orders', ({ sell, ...buy }) => {
+    fill(time, timeToTrade(rates, buy, station));
+    return [size('buy', sizeLabels[0], buy), size('sell', sizeLabels[1], sell)];
+  });
+  return openPopup(name, h('p', { class: 'quiet' }, `At ${station.short}`), h('table', { class: 'figures' }, sold, sizes), time);
 }
 
 /**
@@ -1459,6 +1485,7 @@ async function showMargins() {
   const { rows } = data;
   const station = stationNamed(marginFilter.station), inJita = marginFilter.station === JITA_STATION;
   const local = salesAtStation(data, station, 'sell', { onlyStation: true });
+  const toBuy = salesAtStation(data, station, 'buy', { onlyStation: true });
   const inDay = (r, each) => local.units(r) === null ? null : each * local.units(r);
   const dayPrice = (r) => inDay(r, r.buy);
   const dayProfit = (r) => inDay(r, r.profit);
@@ -1466,10 +1493,11 @@ async function showMargins() {
     { key: 'name', label: 'Item', value: (r) => r.name, cell: (r) => itemCell(r, r.group) },
     { key: 'game', label: 'In game', text: true, cell: (r) => h('div', { class: 'with-sign' }, h('span', { class: 'sign-place' }, r.build && buildSign(r)),
       marketButton(r.typeId, r.name, 'Open', { class: 'small', 'aria-label': `Open ${r.name} in the in-game market`,
-        onclick: (e) => openMarket(e.currentTarget, r.typeId, r.name, showTrade(r.typeId, r.name, station)) })) },
+        onclick: (e) => openMarket(e.currentTarget, r.typeId, r.name, showTrade(r.typeId, r.name, station, { toBuy: toBuy.units(r), fromSell: local.units(r), days: data.atStation.salesDays })) })) },
     { key: 'price', label: 'Unit price', help: `What you pay for one: the highest buy order in ${station.short}, or up to 1 jump away if its range reaches there, before the broker fee. Point at a price to see what it sells for.`, value: (r) => r.buy,
       cell: (r) => h('span', { title: `Lowest sell order: ${isk(r.sell)}` }, isk(r.buy)) },
-    local.column,
+    { ...toBuy.column, key: 'soldToBuy', label: ['Sold to buy orders', h('small', {}, 'per day')] },
+    { ...local.column, label: ['Sold from sell orders', h('small', {}, 'per day')] },
     { key: 'margin', label: 'Margin', help: 'What is left after broker fees and sales tax, as a share of what buying costs', value: (r) => r.margin,
       cell: (r) => h('span', { class: r.margin < 0 ? 'bad' : r.margin > 0 ? 'good' : '' }, marginText(r.margin)) },
     { key: 'profit', label: 'Profit each', help: 'After broker fees and sales tax', value: (r) => r.profit,

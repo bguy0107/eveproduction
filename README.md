@@ -407,8 +407,8 @@ The margin is what is left when you buy with a buy order at the highest buy pric
   The choice here is separate from the one that [What To Build, the Build Queue and item pages](#how-costs-are-worked-out) share. All other pages use Jita prices.
 - **The filters** for profit per day and for how many sell a day go by what sells from sell orders at the station you picked, in the middle of the estimate, the same as the columns. While the app has no estimate for
   that station, both do nothing. Items that sell below 1 a day in the station's whole region (The Forge, Domain, Sinq Laison, Heimatar or Metropolis), and items whose sales history hasn't loaded yet, are never listed.
-- **Sold per day at station** is about how many units sell per day from sell orders at the station itself, over the period you pick but never more than the last 30 days. Point at it for
-  sales to buy orders and how many days it is based on. It is the same [estimate](#data-limitations) as on Market Orders, because EVE doesn't publish sales per station.
+- **Sold to buy orders** and **Sold from sell orders** are about how many units a day go to buy orders and are bought from sell orders at the station itself, over the period you pick but never more than the last 30 days. Point at one for
+  how many days it is based on. It is the same [estimate](#data-limitations) as on Market Orders, because EVE doesn't publish sales per station.
 - **Very high margins** usually come from a 0.01 ISK buy order or a lone overpriced sell order. The maximum margin hides them.
 - **Unit price** is the highest buy order at the station, or [one from nearby that reaches it](#buy-orders-from-nearby). Price and profit per day are the unit price and the profit each, times what sells from sell orders at the station you picked, in the
   middle of the estimate. They show "–" while the app has no estimate for that station. They count every sale there, so they are the most there is to make, not
@@ -417,10 +417,13 @@ The margin is what is left when you buy with a buy order at the highest buy pric
   last of those orders is filled, cancelled or expired. EVE updates the list of your orders every 20 minutes, so both can take that long.
 - **The wrench** next to Open means that building the item costs less than its highest buy order at the station, with materials at Jita prices. Point at it for the numbers and **Add to build queue**, which takes your best blueprint for the item that isn't queued yet. Without one, getting the blueprint becomes the first step. It uses the
   [build cost](#how-costs-are-worked-out) with your settings, so the price of a blueprint original you don't own isn't included. Items that need a copy nobody sells never show it.
-- **Open** opens the item's market window in the game. Until you close it, a popup in the middle of the page shows four figures for the station you picked. **Sold from sell orders** and **Sold to buy orders** are
+- **Open** opens the item's market window in the game. Until you close it, a popup in the middle of the page shows these figures for the station you picked. **Sold from sell orders** and **Sold to buy orders** are
   [estimates](#data-limitations) for one whole day, whatever period you pick: the latest day the app has for that station, with its date next to it. **Avg buy order quantity** and **Avg sell order quantity** are the average number of units left in the ten best-priced orders, without the
   three largest, read from EVE at that moment. With fewer than six orders, only the largest is left out, and with one or two, none. Orders that only take a larger minimum amount are left out, and so are buy orders placed
   elsewhere that reach the station.
+- **Time to buy and sell** in that popup is about how long it takes to buy a full day's sales with a buy order and then sell them with a sell order. A day's sales are the units sold to buy orders and from sell orders together, the same averages as in the list. Buying goes by the
+  first of those and selling by the second: with 40 and 60 a day, buying 100 takes 2.5 days and selling them 1.7. **You have the best price** is the fastest it can go, when every sale is yours until you are done. **You match the best price** first waits for the units
+  that are at that price now, because EVE fills older orders first. Nobody knows when others will beat your price, so neither counts that, and a trade usually takes longer.
 - **Blueprints** aren't listed, because the app keeps no sales history for them.
 - **Sales outside The Forge** are 2 to 3 days older, because they only come from EVE Ref. They go back as far as `HISTORY_DAYS`, three years unless you change it. The first load takes about 40 minutes, newest
   days first. That is an estimate: 90 days took about 3 minutes in a test.
