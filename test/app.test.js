@@ -2298,8 +2298,9 @@ test('the dashboard lists what was traded and what was built, apart for the corp
   assert.deepEqual((await pilot.get('/build-ledger?owner=char:1')).rows.map((r) => r.id), [72]);
   assert.deepEqual((await member.get('/build-ledger')).rows, []);
   const personal = await sold(pilot, 'personal'), all = await sold(pilot, 'all');
-  assert.deepEqual([names(personal.bought), names(personal.built)], [[], []]);
-  assert.deepEqual([names(all.bought), names(all.built)], [[['Rifter', 2]], [['Sample Armor Plate', 5]]]); // job 71 counts once
+  assert.deepEqual([names(personal.bought), names(personal.built)], [[['Tritanium', 2]], []]); // losses are listed too
+  assert.ok(personal.bought[0].profit < 0);
+  assert.deepEqual([names(all.bought), names(all.built)], [[['Rifter', 2], ['Tritanium', 2]], [['Sample Armor Plate', 5]]]); // job 71 counts once
   assert.deepEqual(await sold(member, 'corporation'), { days: 30, since: null, salesTax: 3.375, brokerFee: 1.5, bought: [], built: [] }); // no owners at all
   assert.deepEqual((await pilot.get('/jobs')).rows, []);
   await jobs.sync();

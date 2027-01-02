@@ -50,7 +50,7 @@ import { hangarCounts, hangarsUnread, structuresToShip } from './shipping.js';
 
 // How long opening Market Orders may wait for fresher prices. Later ones show up by themselves.
 const OPENING_PATIENCE_MS = 2500;
-const MARGINS_AT_ONCE = 20; // both top 10 lists of the Dashboard
+const MARGINS_AT_ONCE = 20; // the Dashboard asks for more in several goes
 
 // Lower ids are solar systems and the like, where nothing can be built.
 const FIRST_STATION = 60_000_000;

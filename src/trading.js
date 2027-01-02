@@ -44,7 +44,7 @@ export function tradingProfits(events, { since, salesTax, brokerFee }) {
 }
 
 /**
- * The items of these owners together that earned the most, bought and built ones apart.
+ * What these owners together earned by item, the most first: bought, with every traded item, and built, with only the best ones that made a profit.
  * buildCosts: Map(job -> what one unit it made really cost, or null), see realBuilds()
  * since: from when sales are on record, null when there are no transactions at all
  */
@@ -69,6 +69,5 @@ export function topSold(db, { recipes }, owners, now, buildCosts, fees, count = 
   });
   const events = [...trades, ...builds].sort((a, b) => a.at - b.at || (a.kind === 'sell') - (b.kind === 'sell'));
   const { bought, built } = tradingProfits(events, { since: from, ...fees });
-  const top = (items) => items.filter((i) => i.profit > 0).slice(0, count);
-  return { days: TRADING_DAYS, since: first && Math.max(first, from), ...fees, bought: top(bought), built: top(built) };
+  return { days: TRADING_DAYS, since: first && Math.max(first, from), ...fees, bought, built: built.filter((i) => i.profit > 0).slice(0, count) };
 }

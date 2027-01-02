@@ -672,14 +672,14 @@ The app notes every character's and corporation's totals once an hour, and compa
   first reading fills in the past month.
 - **History:** EVE doesn't tell what assets and orders were worth earlier. Their first daily change shows a day after the update, and the weekly one
   after a week. Hours when the app was off are missing, except for wallets. Graphs have one point a day, at 00:00 EVE time, and one for now. A graph shows as much of the time frame as is on record. The totals only exist in the app's database, so [back it up](#update-and-back-up).
-- **Top 10 items by trading profit and by building profit** cover sales of the past 30 days. Each sale is set against the oldest unit of that
+- **Items by trading profit** lists everything you bought and sold again, also at a loss, and **Top 10 items by building profit** the best of what you built. Both cover sales of the past 30 days. Each sale is set against the oldest unit of that
   item that wasn't sold yet, up to a year back, and the unit decides which list the sale counts for. Units on record as neither bought nor built are left out.
   Materials you buy to build with aren't told apart from ones you trade.
   - Bought units cost what you paid. The broker fee counts for both the purchase and the sale.
   - Built units come from delivered industry jobs, as far back as EVE still lists them on the first reading. They count at the
     [real cost](#build-ledger) of the job that made them. Items without a known build cost are left out.
   - **Your margin** is what you made on the units sold. **Margin now** comes from the highest buy and lowest sell order at your default
-    station to sell at, after fees, as on Market Orders. The app reads those orders when you open the page.
+    station to sell at, after fees, as on Market Orders. The app reads those orders when an item comes into view.
   - In the list by trading profit, items you have no open order for get an **Open market in game** button. Buy and sell orders anywhere count, of
     all your characters and your corporation, whichever totals the page shows.
   - Broker fees and sales tax are [those of the character you trade with](#trading-fees) today, not what EVE charged.
@@ -887,7 +887,7 @@ How changes are counted:
 
 ## Open the market in game
 
-**Open market in game** on an item's page, **Open** on each row of Market Orders, and the button on the Dashboard's top 10 items by trading profit, show that item's market window with all its
+**Open market in game** on an item's page, **Open** on each row of Market Orders, and the button on the Dashboard's items by trading profit, show that item's market window with all its
 active orders in the running EVE client. With several characters, pick whose client under **Trading as**. It starts on the default trade character from Settings. Profits count with the fees of that same character.
 
 The character has to be logged in to the game. EVE doesn't tell the app whether the window opened. This uses
