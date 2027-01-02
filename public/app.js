@@ -1230,14 +1230,13 @@ async function showAssets() {
 }
 
 /**
- * What the lists say about sales at the station itself, next to those of the whole region. units(r): how many of an item sell there a day, in the middle
- * of the estimate, or in the region while that isn't known. kind: whether what someone sells goes to buy orders ('buy') or from their own sell orders ('sell')
- * onlyStation: leaves the region out, so units(r) is null while there is no estimate for the station
+ * What the lists say about sales at the station itself. units(r): how many of an item sell there a day, in the middle of the estimate, or null while
+ * there is no estimate for the station. kind: whether what someone sells goes to buy orders ('buy') or from their own sell orders ('sell')
  */
-function salesAtStation({ atStation }, station, kind = 'sell', { onlyStation = false } = {}) {
+function salesAtStation({ atStation }, station, kind = 'sell') {
   const at = kind === 'buy' ? 2 : 0;
   const known = (r) => r.stationSold !== null;
-  const units = (r) => known(r) ? (r.stationSold[at] + r.stationSold[at + 1]) / 2 : onlyStation ? null : r.dailyVolume;
+  const units = (r) => known(r) ? (r.stationSold[at] + r.stationSold[at + 1]) / 2 : null;
   const sales = ({ stationSold: s }) => s ? { low: s[0] + s[2], high: s[1] + s[3], bySell: { low: s[0], high: s[1] }, byBuy: { low: s[2], high: s[3] }, ...atStation } : { bySell: null };
   const span = atStation.salesDays ? `over ${plural(atStation.salesDays, 'day')}` : 'while the app has days to go by';
   return { units,
@@ -1245,11 +1244,11 @@ function salesAtStation({ atStation }, station, kind = 'sell', { onlyStation = f
     low: (r) => known(r) ? r.stationSold[at] : null,
     column: { key: 'stationSales', label: ['Sold per day', h('small', {}, 'at station')], help: `About how many units sell per day ${kind === 'buy' ? 'to buy' : 'from sell'} orders in ${station.short} itself, ${span}. Point at one for more.`,
       value: (r) => known(r) ? units(r) : null, cell: (r) => stationSalesCell({ stationSales: sales(r), daily: r.dailyVolume }, kind) },
-    /** An amount for what sells in a day at the station, and below it the same for the whole region. each: for one unit */
-    perDayCell: (r, each, text) => onlyStation && !known(r) ? h('span', { class: 'quiet', title: `The app has no sales estimates for ${station.short} over this period yet` }, '–')
-      : h('div', { class: each < 0 ? 'bad' : '' }, text(each * units(r)), !onlyStation && h('small', {}, !known(r) ? 'whole region' : r.dailyVolume !== null && `${text(each * r.dailyVolume)} in region`)),
-    note: atStation.salesDays ? `Price and profit per day count what sells ${kind === 'buy' ? 'to buy' : 'from sell'} orders in ${station.short} itself, in the middle of the app’s estimate over ${plural(atStation.salesDays, 'day')}. ${onlyStation ? '' : 'Below it is the same for the whole region. '}Other traders sell there too, so your own share will be smaller.`
-      : `The app has no sales estimates for ${station.short} over this period yet, so price and profit per day ${onlyStation ? 'show – and the filters for profit and sales per day do nothing' : `count all of ${station.region}`}.` };
+    /** An amount for what sells in a day at the station. each: for one unit */
+    perDayCell: (r, each, text) => !known(r) ? h('span', { class: 'quiet', title: `The app has no sales estimates for ${station.short} over this period yet` }, '–')
+      : h('div', { class: each < 0 ? 'bad' : '' }, text(each * units(r))),
+    note: atStation.salesDays ? `The amounts per day count what sells ${kind === 'buy' ? 'to buy' : 'from sell'} orders in ${station.short} itself, in the middle of the app’s estimate over ${plural(atStation.salesDays, 'day')}. Other traders sell there too, so your own share will be smaller.`
+      : `The app has no sales estimates for ${station.short} over this period yet, so the amounts per day show – and the filters that go by them do nothing.` };
 }
 
 /** Units sold per day. Slow sellers keep a decimal, so "0.3" doesn't turn into "0". */
@@ -1307,8 +1306,6 @@ async function showBlueprints() {
           'Depends on the copy', h('small', {}, `if under ${isk(r.profit)} each`)) },
     { key: 'margin', label: 'Margin', help: 'Profit as a share of build cost', value: (r) => needsCopy(r) ? null : r.margin,
       cell: (r) => needsCopy(r) ? '–' : h('span', { class: r.margin < 0 ? 'bad' : r.margin > 0 ? 'good' : '' }, percent(r.margin)) },
-    { key: 'sales', label: ['Sold per day', h('small', {}, 'in region')], help: `${period === 1 ? 'On the latest day the app has' : `Average over ${periodName(period)}`}, across ${station.region}`, value: (r) => r.dailyVolume,
-      cell: (r) => perDay(r.dailyVolume) },
     local.column,
     { key: 'dayProfit', label: 'Profit per day', help: `Profit each times what sells in ${station.short} itself: the most there is to make in a day, if every sale were yours`, value: dayProfit,
       cell: (r) => dayProfit(r) === null ? '–' : local.perDayCell(r, r.profit, signed) },
@@ -1317,8 +1314,8 @@ async function showBlueprints() {
   ];
   const matches = () => unread ? [] : data.rows.filter((r) => (!printFilter.ready || r.buildableRuns > 0) &&
     (!printFilter.source || source(r) === printFilter.source) &&
-    // The server already leaves out what sells less than once a day. The rest without a figure is still loading.
-    (printFilter.sales === '1' || r.dailyVolume >= Number(printFilter.sales)) &&
+    // While the station has no estimates, nothing can be told about its sales.
+    (local.units(r) === null || local.units(r) >= Number(printFilter.sales)) &&
     `${r.name} ${r.group}`.toLowerCase().includes(printFilter.text.toLowerCase()));
   const grid = table(columns, matches(), printSort,
     unread ? `Prices in ${unread.short} are still loading. This page updates by itself.` : 'Nothing matches these filters.');
@@ -1333,7 +1330,7 @@ async function showBlueprints() {
 
   fill(main, 
     h('div', { class: 'page-top' }, h('h1', {}, 'What To Build'), placeSelects()),
-    h('p', { class: 'quiet' }, 'Profit on every item in EVE that can be built and sells at least once a day over the chosen period, and how many runs your materials already cover for the blueprints you own. Each row is checked on its own, so two rows can count the same materials. The price of a blueprint original you don’t own yet isn’t in the profit, but shows next to the item, with how many you’d have to sell to earn it back.'),
+    h('p', { class: 'quiet' }, `Profit on every item in EVE that can be built and sells at least once a day ${data.atStation.salesDays ? `in ${station.short}` : `across ${station.region}`}, and how many runs your materials already cover for the blueprints you own. Each row is checked on its own, so two rows can count the same materials. The price of a blueprint original you don’t own yet isn’t in the profit, but shows next to the item, with how many you’d have to sell to earn it back.`),
     h('div', { class: 'filters' },
       h('input', { type: 'search', placeholder: 'Search items', 'aria-label': 'Search items', value: printFilter.text,
         oninput: (e) => { printFilter.text = e.target.value; refilter(); } }),
@@ -1486,8 +1483,8 @@ async function showMargins() {
   const data = await pageData(`/margins?station=${marginFilter.station}&period=${marginFilter.period}`);
   const { rows } = data;
   const station = stationNamed(marginFilter.station), inJita = marginFilter.station === JITA_STATION;
-  const local = salesAtStation(data, station, 'sell', { onlyStation: true });
-  const toBuy = salesAtStation(data, station, 'buy', { onlyStation: true });
+  const local = salesAtStation(data, station);
+  const toBuy = salesAtStation(data, station, 'buy');
   const inDay = (r, each) => local.units(r) === null ? null : each * local.units(r);
   const dayPrice = (r) => inDay(r, r.buy);
   const dayProfit = (r) => inDay(r, r.profit);

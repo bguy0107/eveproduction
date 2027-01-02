@@ -346,8 +346,9 @@ period you pick, whether or not you own the blueprint. Items whose sales history
 than 10 times the item's usual price that month, its profit counts with the usual price.
 **Sold per day at station** is about how many units sell per day at the station itself, over that period but never more than the last 30 days. It counts the sales from sell orders, or those to
 buy orders if Settings says you sell that way. It is an [estimate](#data-limitations).
-**Profit per day** is the profit each times what sells at the station: the most there is to make in a day, if every sale were yours. Below it is the same for the whole region, which is
-all there is while the app has no estimate for the station.
+**Profit per day** is the profit each times what sells at the station: the most there is to make in a day, if every sale were yours.
+**The filter for how many sell a day** goes by the same sales at the station, in the middle of the estimate, so items below 1 a day there aren't listed either. While the app has no
+estimate for the station, the filter does nothing and profit per day shows "–".
 **Add to queue** puts an item in the [Build Queue](#build-queue), and once it is there the row says so.
 
 **Blueprint** picks between the blueprints you own and those you'd have to buy, invent or find as a copy. Where NPCs sell an original you don't have, or the Tech I original to
