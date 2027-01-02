@@ -179,7 +179,11 @@ async function latePart(path, draw) {
     throw err;
   }
   if (mine === opened) lateAnswers.set(path, data);
-  if (!before) return draw(data);
+  if (!before) {
+    draw(data);
+    if (mine === opened) returnToPlace();
+    return;
+  }
   if (mine !== opened || JSON.stringify(data) === JSON.stringify(before)) return;
   const late = {};
   await readyToRedraw(late);
@@ -259,6 +263,14 @@ async function readyToRedraw(update) {
 }
 
 const scrollers = () => [...main.querySelectorAll('.scroll')];
+const insideScrolled = () => scrollers().map((s) => [s.scrollLeft, s.scrollTop]);
+/** Scrolls the tables back, unless there are more or fewer of them now. Tells whether it did. */
+function scrollInside(places) {
+  const now = scrollers();
+  if (now.length !== places.length) return false;
+  now.forEach((s, i) => { [s.scrollLeft, s.scrollTop] = places[i]; });
+  return true;
+}
 /** The elements that can't be told apart from this one by what they are for */
 const alike = (el) => {
   const purpose = (e) => e.getAttribute('aria-label') ?? e.getAttribute('href') ?? e.textContent;
@@ -270,7 +282,7 @@ function notePlace() {
   const el = main.contains(document.activeElement) ? document.activeElement : null;
   return {
     y: window.scrollY,
-    scrolled: scrollers().map((s) => [s.scrollLeft, s.scrollTop]),
+    scrolled: insideScrolled(),
     card: hoverCard.matches(':popover-open'),
     focus: el && { el, nth: alike(el).indexOf(el), cursor: el.type === 'search' && [el.selectionStart, el.selectionEnd] },
   };
@@ -284,8 +296,7 @@ function restorePlace({ y, scrolled: inside, card, focus }) {
     if (el && focus.cursor) el.setSelectionRange(...focus.cursor);
     if (!card) hideCard(); // focus opens it
   }
-  const now = scrollers();
-  if (now.length === inside.length) now.forEach((s, i) => { [s.scrollLeft, s.scrollTop] = inside[i]; });
+  scrollInside(inside);
   window.scrollTo(0, y);
 }
 
@@ -310,27 +321,28 @@ async function update(latest) {
 
 // Pages are drawn after their data arrives, which is too late for the browser to scroll back by itself.
 history.scrollRestoration = 'manual';
-const scrolled = new Map(); // history entry -> how far down it was
+const scrolled = new Map(); // history entry -> { y, inside }: how far the page and the tables in it were scrolled
 let here = null;            // { id, hash, title, from } of the open history entry
-let target = null;          // { y, at }: where to scroll once the page is drawn, and where that got to so far
+let target = null;          // { y, inside, at }: where to scroll once the page is drawn, and where that got to so far
 
 /** title: names this page in a link back to it */
 const setTitle = (title, tab = `${title} · EVE Production Manager`) => { here.title = title; document.title = tab; };
 
 /** Notes which history entry is open now. A new one remembers the page it was opened from. */
 function enter() {
-  if (here) scrolled.set(here.id, window.scrollY);
+  if (here) scrolled.set(here.id, { y: window.scrollY, inside: insideScrolled() });
   if (!history.state?.id) {
     history.replaceState({ id: Date.now(), from: here && { hash: here.hash, title: here.title } }, '');
   }
   const { id, from } = history.state;
   here = { id, from, hash: location.hash || '#assets', title: '' };
-  target = { y: scrolled.get(id) ?? 0, at: null };
+  target = { y: 0, inside: null, ...scrolled.get(id), at: null };
 }
 
 /** Scrolls to where this page was left, or to the top of a new one. Called again when a late part makes it longer. */
 function returnToPlace() {
   if (!target || (target.at !== null && target.at !== window.scrollY)) return; // someone scrolled meanwhile
+  if (target.inside && scrollInside(target.inside)) target.inside = null; // a table may still be on its way
   window.scrollTo(0, target.y);
   target.at = window.scrollY;
 }
@@ -652,7 +664,7 @@ const stationSelect = (label, value, onchange) => h('label', { class: 'station' 
 const JITA_STATION = '60003760';
 /**
  * Where someone sells what they build and gets the materials, on every page about building. It starts with the defaults from
- * their settings. The browser remembers what they pick instead, because items open in a new tab, until those defaults change.
+ * their settings. The browser remembers what they pick instead, also for other tabs, until those defaults change.
  * An open tab keeps its own, so its numbers don't change behind someone's back.
  */
 const PICKED_STATIONS = 'picked-stations';
@@ -796,9 +808,9 @@ function wishable(el, ...things) {
   return el;
 }
 
-/** Tables open items in a new tab. Materials on an item's page stay in that tab, so tabs don't pile up. */
-const itemCell = (row, note, { whose = owner, newTab = true, print } = {}) => wishable(h('div', { class: 'item' }, icon(row.typeId),
-  h('div', {}, h('a', { href: `#item/${row.typeId}${whose === 'all' ? '' : `/${whose}`}`, target: newTab && '_blank' }, row.name),
+/** An item in a table, with a link to its page. whose: whose assets count there */
+const itemCell = (row, note, { whose = owner, print } = {}) => wishable(h('div', { class: 'item' }, icon(row.typeId),
+  h('div', {}, h('a', { href: `#item/${row.typeId}${whose === 'all' ? '' : `/${whose}`}` }, row.name),
     note && h('small', {}, note))), row, print && { typeId: print, name: 'its blueprint' });
 
 /** A price, marked when it is only the EVE-wide average. */
@@ -964,7 +976,7 @@ function dashboardCard({ title, note, wide }, d) {
     h('p', { class: 'quiet small' }, note(d)),
     h('dl', { class: 'changes' }, d.changes.map(changeLine)),
     hours >= 1 ? [valueChart(points, { start: points[0].at, now, format: isk, label: title }),
-      h('details', {}, h('summary', { class: 'quiet small' }, 'Show the numbers'), h('div', { class: 'scroll tall' }, h('table', {},
+      h('details', { open: unfolded.has(`numbers/${title}`), ontoggle: (e) => unfolded[e.target.open ? 'add' : 'delete'](`numbers/${title}`) }, h('summary', { class: 'quiet small' }, 'Show the numbers'), h('div', { class: 'scroll tall' }, h('table', {},
         h('thead', {}, h('tr', {}, h('th', {}, 'EVE time'), h('th', {}, 'ISK'))),
         h('tbody', {}, points.toReversed().map((p) => h('tr', {}, h('td', {}, shortTime(p.at)), h('td', {}, isk(p.value)))))))) ]
       : h('p', { class: 'quiet small' }, 'The graph starts in about an hour, when the app has noted this total twice. After that it gets a point a day.'),
@@ -1069,7 +1081,7 @@ async function showOwnedBlueprints() {
   const owners = new Map(ownerOptions());
   const columns = [
     { key: 'name', label: 'Blueprint', value: (r) => r.name, cell: (r) => wishable(h('div', { class: 'item' }, icon(r.typeId, r.original ? 'bp' : 'bpc'),
-      h('div', {}, r.hasPage ? h('a', { href: `#item/${r.productId}${owner === 'all' ? '' : `/${owner}`}`, target: '_blank' }, r.name) : r.name)), r) },
+      h('div', {}, r.hasPage ? h('a', { href: `#item/${r.productId}${owner === 'all' ? '' : `/${owner}`}` }, r.name) : r.name)), r) },
     { key: 'kind', label: 'Kind', text: true, value: (r) => r.original ? 'Original' : 'Copy', cell: (r) => r.original ? (r.count > 1 ? `${whole.format(r.count)} originals` : 'Original') : plural(r.count, 'copy', 'copies') },
     { key: 'runs', label: 'Runs', help: 'Of all copies in the row together', value: (r) => r.original ? null : r.runs, cell: (r) => r.original ? h('span', { class: 'quiet', title: 'An original never runs out' }, '–') : whole.format(r.runs) },
     { key: 'me', label: 'ME', value: (r) => r.me, cell: (r) => r.me },
@@ -1332,7 +1344,7 @@ function drawResearch() {
   fill(researchList, h('div', { class: 'scroll tight' }, h('table', {},
     h('thead', {}, h('tr', {}, heads.map(([label, title]) => h('th', { scope: 'col' }, h('span', { title }, label))))),
     h('tbody', {}, rows.map((r) => h('tr', {},
-      h('td', {}, wishable(h('div', { class: 'item' }, itemPicture(r), h('div', {}, h('a', { href: `#item/${r.pageId}`, target: '_blank' }, r.name),
+      h('td', {}, wishable(h('div', { class: 'item' }, itemPicture(r), h('div', {}, h('a', { href: `#item/${r.pageId}` }, r.name),
         h('small', {}, r.blueprint ? `Opens what it makes: ${r.product}` : r.group))), r)),
       h('td', {}, r.held ? whole.format(r.held) : h('span', { class: 'quiet' }, '–')),
       h('td', {}, researchWorth(r)),
@@ -1374,7 +1386,7 @@ async function showResearch() {
   const redraw = Boolean(updating), station = stationNamed(research.station), inJita = research.station === JITA_STATION;
   fill(main,
     h('div', { class: 'page-top' }, h('h1', {}, 'Market Research'), stationSelect('Prices at', research.station, (v) => { research.station = v; })),
-    h('p', { class: 'quiet' }, 'Find any item in the game, whether you own it or not. Its details open in a new tab. Press Enter to open the first match.'),
+    h('p', { class: 'quiet' }, 'Find any item in the game, whether you own it or not. Press Enter to open the first match.'),
     h('form', { class: 'filters', role: 'search', onsubmit: async (e) => {
       e.preventDefault();
       if (!isFound()) await searchNow();
@@ -1561,7 +1573,7 @@ async function showPlanets() {
     return h('div', { class: 'extractor' },
       h('span', { class: 'sign-place' }, off && h('span', { class: 'sign', role: 'img', 'aria-label': 'Stopped', title: 'This extractor has stopped. Start it again in game.' })),
       x.typeId ? icon(x.typeId) : h('span', { class: 'no-icon' }),
-      h('div', {}, x.hasPage ? h('a', { href: `#item/${x.typeId}`, target: '_blank' }, x.name) : x.name ?? 'Nothing picked',
+      h('div', {}, x.hasPage ? h('a', { href: `#item/${x.typeId}` }, x.name) : x.name ?? 'Nothing picked',
         off ? h('small', { class: 'caution-text' }, x.endsAt ? `Stopped ${timeAgo(x.endsAt)}` : 'Not running')
           : h('small', { 'data-ends': x.endsAt }, `${jobTimeLeft(x.endsAt - now())} left`)),
       !off && x.startsAt && h('progress', { max: 100, value: Math.min(100, Math.max(0, (now() - x.startsAt) / (x.endsAt - x.startsAt) * 100)), 'aria-label': 'Done so far' }));
@@ -2178,7 +2190,7 @@ function queuePanel(job, change, places, place, setups) {
   const lacks = !job.finished && job.lacking.some((l) => !has(l.step));
   const panel = h('section', { class: 'panel queued', 'aria-label': job.name },
     wishable(h('div', { class: 'heading' }, folder.button, icon(job.typeId),
-      h('div', {}, h('h2', {}, h('a', { href: `#item/${job.typeId}`, target: '_blank' }, job.name)), h('p', { class: job.printThere && !job.finished ? 'good small' : 'quiet small' }, print, job.printThere && !job.finished && ` · Blueprint is at ${places[job.printPlace] ?? 'an unknown place'}`)),
+      h('div', {}, h('h2', {}, h('a', { href: `#item/${job.typeId}` }, job.name)), h('p', { class: job.printThere && !job.finished ? 'good small' : 'quiet small' }, print, job.printThere && !job.finished && ` · Blueprint is at ${places[job.printPlace] ?? 'an unknown place'}`)),
       h('div', { class: 'job-line' }, lacks && h('span', { class: 'sign', role: 'img', 'aria-label': 'Blueprints missing', title: 'You don’t have every blueprint this job needs' }),
         h('span', {}, plural(b.runs, 'run')), h('span', {}, money(job.profit === null ? null : job.profit * job.units), ' profit'), h('strong', { class: job.finished && 'good' }, done)),
       h('div', { class: 'in-game' }, h('label', { class: 'check' }, 'Runs', runs),
@@ -2344,7 +2356,7 @@ function inventionPanel(job, change, places, place, setups) {
   const fees = (label, f, known, where) => `${label} fees are for ${f.system}, cost index ${(f.index * 100).toFixed(2)}%.${known ? '' : where ? ` That is from your settings, because the app can’t tell which system “${where}” is in.` : ' That is from your settings, until you fill in where to do it.'}`;
   const panel = h('section', { class: 'panel queued', 'aria-label': job.name },
     wishable(h('div', { class: 'heading' }, folder.button, icon(job.blueprintId, 'bpc'),
-      h('div', {}, h('h2', {}, h('a', { href: `#item/${job.productId}`, target: '_blank' }, job.name), originalNote(job, places), copiesNote(job, places)), h('p', { class: 'quiet small' }, `From the ${job.source}`)),
+      h('div', {}, h('h2', {}, h('a', { href: `#item/${job.productId}` }, job.name), originalNote(job, places), copiesNote(job, places)), h('p', { class: 'quiet small' }, `From the ${job.source}`)),
       h('div', { class: 'job-line' }, h('span', {}, plural(job.attempts, 'attempt')), h('span', {}, expected), h('span', {}, money(profit), ' profit'), h('strong', { class: job.finished && 'good' }, done)),
       h('div', { class: 'in-game' }, h('label', { class: 'check' }, 'Attempts', h('input', { type: 'number', class: 'limit', min: 1, max: 10_000, step: 1, value: job.attempts, 'data-saved': job.attempts, 'aria-label': `Attempts at ${job.name}`,
         onchange: (e) => change(job.id, { runs: Number(e.target.value) }) })),
@@ -2509,7 +2521,7 @@ async function showWishlist() {
     refreshMenu();
   };
   const nameCell = (r) => !r.blueprint ? itemCell(r, r.group, { whose: 'all' }) : wishable(h('div', { class: 'item' }, icon(r.typeId, 'bp'),
-    h('div', {}, r.pageId ? h('a', { href: `#item/${r.pageId}`, target: '_blank' }, r.name) : r.name, h('small', {}, 'Blueprint'))), r);
+    h('div', {}, r.pageId ? h('a', { href: `#item/${r.pageId}` }, r.name) : r.name, h('small', {}, 'Blueprint'))), r);
   const columns = [
     { key: 'name', label: 'Item', value: (r) => r.name, cell: nameCell },
     { key: 'game', label: 'In game', text: true, cell: (r) => r.onMarket ? marketButton(r.typeId, r.name, 'Open', { class: 'small', 'aria-label': `Open ${r.name} in the in-game market` })
@@ -2600,7 +2612,7 @@ function bookmarkButton(typeId, name) {
 async function showBookmarks() {
   const { rows } = await forThisPage(api('/bookmarks'));
   const nameCell = (r) => wishable(h('div', { class: 'item' }, itemPicture(r),
-    h('div', {}, h('a', { href: `#item/${r.pageId}`, target: '_blank' }, r.name), h('small', {}, r.blueprint ? 'Blueprint' : r.group))), r);
+    h('div', {}, h('a', { href: `#item/${r.pageId}` }, r.name), h('small', {}, r.blueprint ? 'Blueprint' : r.group))), r);
   const columns = [
     { key: 'name', label: 'Item', value: (r) => r.name, cell: nameCell },
     { key: 'game', label: 'In game', text: true, cell: (r) => r.onMarket ? marketButton(r.typeId, r.name, 'Open', { class: 'small', 'aria-label': `Open ${r.name} in the in-game market` })
@@ -2968,7 +2980,7 @@ async function showContracts() {
     return button;
   };
   const nameCell = (c) => wishable(h('div', { class: 'item' }, unfoldButton(c), c.first ? itemPicture(c.first) : h('img', { alt: '', style: 'visibility: hidden' }),
-    h('div', {}, h('a', { href: `#contract/${c.id}`, target: '_blank' }, contractName(c), c.first?.copy && ' (copy)'),
+    h('div', {}, h('a', { href: `#contract/${c.id}` }, contractName(c), c.first?.copy && ' (copy)'),
       h('small', {}, !c.first ? NO_ITEMS[c.itemsState] : [c.onlyWants && 'Wanted: ', c.first.quantity > 1 && `${whole.format(c.first.quantity)} units`,
         c.first.quantity > 1 && c.kinds > 1 && ', ', c.kinds > 1 && `and ${c.kinds - 1} more kind${c.kinds > 2 ? 's' : ''}`]),
       c.title && c.first && h('small', {}, `“${c.title}”`))), c.kinds === 1 && { typeId: c.first?.typeId, name: contractName(c) });
@@ -3602,7 +3614,7 @@ function buildBreakdown(d, whose, { station, from, place }) {
     h('div', { class: 'scroll' }, h('table', {},
       h('thead', {}, h('tr', {}, ['Material', 'Needed', 'You have', 'Each', 'Total'].map((t) => h('th', { scope: 'col' }, t)))),
       h('tbody', {}, d.materials.map((m) => h('tr', {},
-        h('td', {}, itemCell(m, m.build ? 'Cheaper to build, priced that way' : supplyNote(m, m.quantity), { whose, newTab: false })),
+        h('td', {}, itemCell(m, m.build ? 'Cheaper to build, priced that way' : supplyNote(m, m.quantity), { whose })),
         h('td', {}, whole.format(m.quantity)),
         h('td', { class: m.held < m.quantity ? 'quiet' : '' }, whole.format(m.held)),
         h('td', {}, isk(m.each)), h('td', {}, isk(m.total)))))))),

@@ -31,7 +31,7 @@ each item costs to build, and compares that with current Jita 4-4 prices.
   you can pick Amarr, Dodixie, Rens, Hek, any other station where you have orders, or all of them. The menu shows how many of that character's are undercut or outbid at any station,
   without those that have a [yellow caution sign](#the-caution-sign) or a [red stop sign](#the-stop-sign).
 - **Market Research**: a search bar for every item in the game, whether you own it or not. It shows how many you have, what those are worth, and how the price
-  moved over 7, 30 and 90 days, in Jita or at another trade hub you pick. A match opens its details in a new tab. Blueprints open the page of what they make.
+  moved over 7, 30 and 90 days, in Jita or at another trade hub you pick. Blueprints open the page of what they make.
 - **Buying and shipping**: a part of the menu with Wish List, Ready To Sell, Shipping Calculator and Contracts.
 - **Wish List**: things you want to buy. Right-click an item or blueprint on any page to add it, then copy the whole list into the game's Multibuy.
   The menu shows how many are on it.
