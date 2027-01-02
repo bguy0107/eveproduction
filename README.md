@@ -415,7 +415,7 @@ The margin is what is left when you buy with a buy order at the highest buy pric
   what one trader can expect.
 - **Items you already trade** are left out: those with an open buy or sell order at the station you picked. An order at another station doesn't hide them. They come back once the
   last of those orders is filled, cancelled or expired. EVE updates the list of your orders every 20 minutes, so both can take that long.
-- **The hammer** next to Open means that building the item costs less than its highest buy order at the station, with materials at Jita prices. Point at it for the numbers. It uses the
+- **The wrench** next to Open means that building the item costs less than its highest buy order at the station, with materials at Jita prices. Point at it for the numbers. It uses the
   [build cost](#how-costs-are-worked-out) with your settings, so the price of a blueprint original you don't own isn't included. Items that need a copy nobody sells never show it.
 - **Open** opens the item's market window in the game. Until you close it, the middle of the page shows about how many sell per day from sell orders at the station, the lowest sell price at the station, and the average number of units
   left in the ten highest buy orders at the station, without the three largest, read from EVE at that moment. With fewer than six orders, it leaves out only the largest, and with one or two, none. Orders that only take a larger minimum amount are left out.
@@ -741,9 +741,9 @@ Each order is compared with everyone else's orders for the same item at the same
 - **Signs** left of the Open button help to decide whether an order needs a new price: a [yellow caution sign](#the-caution-sign) when only
   one small order is ahead of it, and a [red stop sign](#the-stop-sign) when the item's margin is low, which also tells whether small orders are the cause. An order can have both.
   A [flame or an ice cube](#the-flame-and-the-ice-cube) next to those tells how often others change their prices.
-- **The hammer** left of the Open button means that building the item costs less than the highest buy order at that station, so it leaves a higher margin than buying it there. It follows the
+- **The wrench** left of the Open button means that building the item costs less than the highest buy order at that station, so it leaves a higher margin than buying it there. It follows the
   same rule as [on the Margin Finder](#margin-finder), with your build settings and materials at Jita prices. Point at it for the build cost and how much building saves. Your own orders count
-  among the buy orders, and an item without both a buy and a sell order at the station never shows it. The hammer doesn't change the order of the list, the number in the menu or the other signs.
+  among the buy orders, and an item without both a buy and a sell order at the station never shows it. The wrench doesn't change the order of the list, the number in the menu or the other signs.
 - **Buy orders placed elsewhere** don't count, even when their range reaches the station.
 - **Buy orders with a minimum amount** higher than yours don't count, because they don't take smaller sales.
 - **Player structures** only show their market to characters who can use it, which is what `esi-markets.structure_markets.v1` is for. If EVE
