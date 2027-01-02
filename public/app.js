@@ -3,7 +3,6 @@ import { historyChart, valueChart } from './chart.js';
 const main = document.querySelector('#main');
 const header = document.querySelector('#header');
 const menu = document.querySelector('#menu');
-const bookmarkList = document.querySelector('#bookmarks');
 
 // A list of pages is a part of the menu that folds.
 const MENU = {
@@ -13,6 +12,7 @@ const MENU = {
   Market: { margins: 'Margin Finder', signals: 'Market Signals', orders: 'Market Orders', research: 'Market Research' },
   'Buying and shipping': { wishlist: 'Wish List', shipping: 'Ready To Sell', courier: 'Shipping Calculator', contracts: 'Contracts' },
   planets: 'Planetary Industry',
+  bookmarks: 'Bookmarks',
 };
 const BANNER_PAGES = { settings: 'Settings', characters: 'Characters' };
 const PAGES = { ...Object.fromEntries(Object.entries(MENU).flatMap(([key, entry]) => typeof entry === 'string' ? [[key, entry]] : Object.entries(entry))), ...BANNER_PAGES };
@@ -83,7 +83,6 @@ const icon = (id, kind = 'icon') => h('img', { src: `https://images.evetech.net/
 function showSignIn() {
   fill(header);
   fill(menu);
-  setBookmarks([]);
   const error = {
     corporation: 'That character isn’t in a corporation that can use this app.',
     login: 'EVE sign-in didn’t finish. Try again.',
@@ -126,7 +125,6 @@ function drawNavigation(page) {
   const links = (pages) => Object.entries(pages).map(([key, label]) => typeof label !== 'string' ? menuGroup(key, label, page, links) :
     h('a', { href: `#${key}`, 'aria-current': key === page && 'page' }, label, bubbles[key]));
   fill(menu, links(MENU));
-  markOpenBookmark();
   fill(header, updateNotice, loadWarning,
     h('div', { class: 'bar' },
       h('span', { class: 'brand' }, 'EVE Production Manager'),
@@ -137,68 +135,6 @@ function drawNavigation(page) {
       ? 'Sample data. The pilot, assets and prices are all made up.'
       : 'Sample data. The pilot and assets are made up. Prices are live from Jita.'));
 }
-
-// ---- Bookmarks ----
-
-let bookmarks = []; // [{ typeId, name, blueprint, pageId }]
-const isBookmarked = (typeId) => bookmarks.some((b) => b.typeId === Number(typeId));
-let drawBookmarkButton = () => {}; // brings the button on an item's page up to date
-
-/** Shows which bookmark the open page is from. */
-function markOpenBookmark() {
-  const { page, id } = route();
-  for (const link of bookmarkList.querySelectorAll('a')) {
-    if (page === 'item' && link.dataset.page === id) link.setAttribute('aria-current', 'page');
-    else link.removeAttribute('aria-current');
-  }
-}
-
-/** Shows these at the bottom of the menu. Without a change it leaves the list alone, so it keeps its place and focus. */
-function setBookmarks(list) {
-  if (JSON.stringify(list) === JSON.stringify(bookmarks)) return;
-  bookmarks = list;
-  bookmarkList.hidden = !list.length;
-  const scrolled = bookmarkList.querySelector('ul')?.scrollTop ?? 0;
-  const entries = h('ul', {}, list.map((b) => h('li', {},
-    h('a', { href: `#item/${b.pageId}`, title: b.name, 'data-page': b.pageId }, icon(b.typeId, b.blueprint ? 'bp' : 'icon'), h('span', {}, b.name)),
-    h('button', { type: 'button', title: 'Remove bookmark', 'aria-label': `Remove the bookmark for ${b.name}`, onclick: () => toggleBookmark(b.typeId) }, '×'))));
-  fill(bookmarkList, list.length > 0 && [h('h2', {}, 'Bookmarks'), entries]);
-  entries.scrollTop = scrolled;
-  markOpenBookmark();
-  drawBookmarkButton();
-}
-
-// Items open in tabs of their own, so the other tabs hear about a change too.
-const otherTabs = new BroadcastChannel('bookmarks');
-otherTabs.onmessage = () => { if (me) refreshMenu(); };
-
-async function toggleBookmark(typeId) {
-  const remove = isBookmarked(typeId);
-  try {
-    const { bookmarks: list } = await (remove ? api(`/bookmarks/${typeId}`, { method: 'DELETE' }) : api('/bookmarks', { method: 'POST', body: JSON.stringify({ typeId: Number(typeId) }) }));
-    setBookmarks(list);
-    if (!remove) bookmarkList.querySelector('li:last-child').scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    otherTabs.postMessage('changed');
-  } catch (err) { if (me) notify(err.message); }
-}
-
-/** Adds the item of the open page to the bookmarks, or takes it off. */
-function bookmarkButton(typeId) {
-  const button = h('button', { type: 'button', class: 'bookmark', onclick: () => toggleBookmark(typeId) });
-  drawBookmarkButton = () => {
-    const on = isBookmarked(typeId);
-    button.title = on ? 'Remove it from the bookmarks in the menu' : 'Keep it at the bottom of the menu';
-    fill(button, h('span', { 'aria-hidden': 'true' }, on ? '★' : '☆'), on ? ' Bookmarked' : ' Bookmark');
-  };
-  drawBookmarkButton();
-  return button;
-}
-
-/** Keeps the menu as tall as what the window shows of it, so the bookmarks are at the bottom left wherever the page is scrolled to. */
-const side = document.querySelector('.side');
-const fitSide = () => side.style.setProperty('--above', `${Math.max(0, side.getBoundingClientRect().top)}px`);
-window.addEventListener('scroll', fitSide, { passive: true });
-new ResizeObserver(fitSide).observe(header);
 
 // ---- Page data ----
 
@@ -258,7 +194,7 @@ function route() {
   return { page: Object.hasOwn(PAGES, page) ? page : 'assets' };
 }
 
-const drawPage = ({ page, id, whose }) => ({ dashboard: showDashboard, assets: showAssets, blueprints: showBlueprints, margins: showMargins, signals: showSignals, research: showResearch, 'invention-jobs': showInventionJobs, queue: () => showQueue(), 'invention-queue': () => showInventionQueue(), 'bpc-stock': showBpcStock, wishlist: showWishlist, settings: showSettings, characters: showCharacters, jobs: showJobs, 'build-ledger': showBuildLedger, contracts: showContracts, orders: showOrders, shipping: showShipping, courier: showCourier, planets: showPlanets, contract: () => showContract(id), item: () => showItem(id, whose) }[page]());
+const drawPage = ({ page, id, whose }) => ({ dashboard: showDashboard, assets: showAssets, blueprints: showBlueprints, margins: showMargins, signals: showSignals, research: showResearch, 'invention-jobs': showInventionJobs, queue: () => showQueue(), 'invention-queue': () => showInventionQueue(), 'bpc-stock': showBpcStock, wishlist: showWishlist, bookmarks: showBookmarks, settings: showSettings, characters: showCharacters, jobs: showJobs, 'build-ledger': showBuildLedger, contracts: showContracts, orders: showOrders, shipping: showShipping, courier: showCourier, planets: showPlanets, contract: () => showContract(id), item: () => showItem(id, whose) }[page]());
 
 async function show() {
   const asked = route();
@@ -425,7 +361,7 @@ const timers = h('div', { class: 'timers' });
 let clock = null; // { page, shown, latest, ahead, prices, assets, loads, askedAt }
 
 /** Pages whose data has a timer of its own */
-const READ_FOR = { queue: 'queue', 'invention-queue': 'queue', wishlist: 'wishlist', jobs: 'jobs', contracts: 'contracts', contract: 'contracts', orders: 'orders', dashboard: 'dashboard', 'build-ledger': 'dashboard', margins: 'margins', signals: 'signals', planets: 'planets' };
+const READ_FOR = { queue: 'queue', 'invention-queue': 'queue', wishlist: 'wishlist', bookmarks: 'bookmarks', jobs: 'jobs', contracts: 'contracts', contract: 'contracts', orders: 'orders', dashboard: 'dashboard', 'build-ledger': 'dashboard', margins: 'margins', signals: 'signals', planets: 'planets' };
 /** The stations picked on a page that has prices for several */
 const stationsOn = (page) => page === 'margins' ? [marginFilter.station] : page === 'research' ? [research.station] : page === 'signals' ? [signalStation()] : ['blueprints', 'item', 'queue', 'invention-queue', 'bpc-stock'].includes(page) ? [pickedAt.station, pickedAt.materials] : [];
 /** Tells whether the server has read anything since that the page shows. */
@@ -447,7 +383,8 @@ function setClock(m) {
   clock.queued = m.queuedJobs;
   clock.toInvent = m.queuedInventions;
   clock.wishes = m.wishes;
-  setBookmarks(m.bookmarks);
+  bookmarked = new Set(m.bookmarks);
+  drawBookmarkButton();
   clock.beaten = m.beatenMargins;
   clock.signals = m.signals ?? 0;
   clock.toShip = m.structuresToShip;
@@ -1304,6 +1241,10 @@ function researchWorth(r) {
   return r.sell === null ? h('span', { title: 'At the average price across EVE' }, `~${isk(each * r.held)}`) : isk(each * r.held);
 }
 
+/** How much a price moved, or a dash that says why that isn't known. */
+const changeCell = (pct, unknown) => pct === null ? h('span', { class: 'quiet', title: unknown }, '–')
+  : h('span', { class: pct > 0 ? 'good' : pct < 0 ? 'bad' : '' }, percent(pct));
+
 function drawResearch() {
   const { rows = [], total = 0, shortest } = research.found ?? {};
   const tooShort = !research.found || research.found.text.length < shortest;
@@ -1323,8 +1264,7 @@ function drawResearch() {
       h('td', {}, researchWorth(r)),
       h('td', {}, priceCell({ sell: r.sell, estimate: r.sell === null && r.average !== null, jita: r.sell ?? r.average }, place)),
       h('td', {}, isk(r.buy)),
-      r.changes.map(({ changePct }) => h('td', {}, changePct === null ? h('span', { class: 'quiet', title: inJita ? 'No dependable Jita sell price for now or for back then' : `Too few days with sales in ${station.region}` }, '–')
-        : h('span', { class: changePct > 0 ? 'good' : changePct < 0 ? 'bad' : '' }, percent(changePct))))))))));
+      r.changes.map(({ changePct }) => h('td', {}, changeCell(changePct, inJita ? 'No dependable Jita sell price for now or for back then' : `Too few days with sales in ${station.region}`)))))))));
 }
 
 let researchTimer;
@@ -2431,7 +2371,7 @@ document.addEventListener('contextmenu', (e) => {
   const before = document.activeElement, link = target.closest('a[href]');
   const [thing] = wishing.get(el);
   fill(itemMenu, wishing.get(el).map(({ typeId, name }) => h('button', { type: 'button', role: 'menuitem', onclick: () => { closeMenu(); addWish(typeId); } }, `Add ${name} to Wish List`)),
-    h('button', { type: 'button', role: 'menuitem', onclick: () => { closeMenu(); toggleBookmark(thing.typeId); } }, isBookmarked(thing.typeId) ? `Remove bookmark for ${thing.name}` : `Bookmark ${thing.name}`),
+    h('button', { type: 'button', role: 'menuitem', onclick: () => { closeMenu(); toggleBookmark(thing.typeId, thing.name); } }, bookmarked.has(thing.typeId) ? `Remove ${thing.name} from Bookmarks` : `Bookmark ${thing.name}`),
     // The browser's own menu had this.
     link && h('a', { href: link.getAttribute('href'), target: '_blank', role: 'menuitem', onclick: closeMenu }, 'Open in new tab'));
   itemMenu.onkeydown = (key) => {
@@ -2519,6 +2459,81 @@ async function showWishlist() {
       forGame.length > 0 && copyButton('Wish List', multibuy(forGame), 'Copy for Multibuy'), removeAll),
       grid.box,
       h('p', { class: 'quiet small' }, `The copied list can be pasted into Multibuy in the game. Adding something again raises its number by one. Things stay here until you remove them, also after you bought them. Jita prices from ${time(me.pricesAt)}. A price with ~ is the average across EVE, for things without a price in Jita.`)]);
+}
+
+// ---- Bookmarks ----
+
+let bookmarked = new Set(); // types
+let drawBookmarkButton = () => {}; // brings the button on an item's page up to date
+const bookmarkSort = { key: 'added', down: true };
+
+/** Draws the Bookmarks page again where it was, if it is open. */
+async function redrawBookmarks() {
+  if (route().page !== 'bookmarks') return;
+  const place = notePlace();
+  try { await showBookmarks(); restorePlace(place); } catch (err) { if (me && !(err instanceof LeftPage)) notify(err.message); }
+}
+
+// Items open in tabs of their own, so the other tabs hear about a change too.
+const otherTabs = new BroadcastChannel('bookmarks');
+otherTabs.onmessage = () => { if (me) { refreshMenu(); redrawBookmarks(); } };
+
+async function toggleBookmark(typeId, name) {
+  const remove = bookmarked.has(typeId);
+  try {
+    if (remove) {
+      await api(`/bookmarks/${typeId}`, { method: 'DELETE' });
+      bookmarked.delete(typeId);
+      notify(`Removed ${name} from your Bookmarks.`);
+    } else {
+      const added = await api('/bookmarks', { method: 'POST', body: JSON.stringify({ typeId }) });
+      bookmarked.add(typeId);
+      notify(`Added ${added.name} to your Bookmarks. `, h('a', { href: '#bookmarks' }, 'Open Bookmarks'));
+    }
+  } catch (err) { if (me) notify(err.message); return; }
+  drawBookmarkButton();
+  otherTabs.postMessage('changed');
+  await redrawBookmarks();
+  refreshMenu();
+}
+
+/** Adds the item of the open page to the bookmarks, or takes it off. */
+function bookmarkButton(typeId, name) {
+  const button = h('button', { type: 'button', class: 'bookmark', onclick: () => toggleBookmark(typeId, name) });
+  drawBookmarkButton = () => {
+    const on = bookmarked.has(typeId);
+    button.title = on ? 'Remove it from your Bookmarks' : 'Add it to your Bookmarks';
+    fill(button, h('span', { 'aria-hidden': 'true' }, on ? '★' : '☆'), on ? ' Bookmarked' : ' Bookmark');
+  };
+  drawBookmarkButton();
+  return button;
+}
+
+async function showBookmarks() {
+  const { rows } = await forThisPage(api('/bookmarks'));
+  const nameCell = (r) => wishable(h('div', { class: 'item' }, itemPicture(r),
+    h('div', {}, h('a', { href: `#item/${r.pageId}`, target: '_blank' }, r.name), h('small', {}, r.blueprint ? 'Blueprint' : r.group))), r);
+  const columns = [
+    { key: 'name', label: 'Item', value: (r) => r.name, cell: nameCell },
+    { key: 'game', label: 'In game', text: true, cell: (r) => r.onMarket ? marketButton(r.typeId, r.name, 'Open', { class: 'small', 'aria-label': `Open ${r.name} in the in-game market` })
+      : h('span', { class: 'quiet', title: 'The market doesn’t trade this. Look for it on contracts.' }, 'Not on the market') },
+    { key: 'held', label: 'You own', help: 'Everywhere, yours and your corporation’s', value: (r) => r.held, cell: (r) => r.held ? whole.format(r.held) : h('span', { class: 'quiet' }, '–') },
+    { key: 'sell', label: 'Jita sell price', help: 'The lowest sell order', value: (r) => r.sell ?? r.average, cell: (r) => priceCell({ sell: r.sell, estimate: r.sell === null && r.average !== null, jita: r.sell ?? r.average }) },
+    { key: 'buy', label: 'Jita buy price', help: 'The highest buy order', value: (r) => r.buy, cell: (r) => isk(r.buy) },
+    ...(rows[0]?.changes ?? []).map(({ period }, i) => ({ key: `change${period}`, label: periodName(period), help: `How the lowest sell price in Jita 4-4 moved over ${periodName(period)}`, value: (r) => r.changes[i].changePct,
+      cell: (r) => changeCell(r.changes[i].changePct, 'No dependable Jita sell price for now or for back then') })),
+    { key: 'added', label: 'Added', help: 'EVE time', value: (r) => r.addedAt, cell: (r) => h('span', { title: time(r.addedAt) }, new Date(r.addedAt).toISOString().slice(0, 10)) },
+    { key: 'remove', label: '', cell: (r) => h('button', { type: 'button', class: 'small', 'aria-label': `Remove ${r.name} from your Bookmarks`, onclick: () => toggleBookmark(r.typeId, r.name) }, 'Remove') },
+  ];
+  const grid = table(columns, rows, bookmarkSort, '');
+  grid.box.classList.add('tight');
+  fill(main,
+    h('h1', {}, 'Bookmarks'),
+    h('p', { class: 'quiet' }, 'Items you want to find again. Press Bookmark on an item’s page, or right-click an item or blueprint on any page. Only you see this list.'),
+    !rows.length ? h('div', { class: 'empty' }, 'Nothing here yet. Find an item under ', h('a', { href: '#research' }, 'Market Research'), ', right-click it and pick “Bookmark”.') : [
+      h('div', { class: 'filters' }, traderSelect()),
+      grid.box,
+      h('p', { class: 'quiet small' }, `Jita prices from ${time(me.pricesAt)}. A price with ~ is the average across EVE, for things nobody sells in Jita.`)]);
 }
 
 // ---- Jobs ----
@@ -3638,7 +3653,7 @@ async function showItem(typeId, asked) {
     wishable(h('div', { class: 'heading' }, icon(typeId),
       h('div', {}, h('div', { class: 'name' }, h('h1', {}, d.name),
         h('div', { class: 'moves' }, h('span', {}, 'Jita'), priceMoves(d.changes))), d.onMarket && station.pricesAt && tradeLine(d, station), h('p', { class: 'quiet small' }, job ?? 'Can’t be built')),
-      h('div', { class: 'in-game' }, bookmarkButton(typeId), d.onMarket && [traderSelect(), marketButton(typeId, d.name, 'Open market in game')])),
+      h('div', { class: 'in-game' }, bookmarkButton(Number(typeId), d.name), d.onMarket && [traderSelect(), marketButton(typeId, d.name, 'Open market in game')])),
     { typeId: Number(typeId), name: d.name }, d.kind && !d.blueprints.length && { typeId: d.blueprintId, name: 'its blueprint' }),
     d.kind ? placeSelects() : d.onMarket && h('div', { class: 'stations' }, stationSelect('Prices at', pickedAt.station, sellAt)),
     unreadNote(picked),

@@ -8,7 +8,6 @@ each item costs to build, and compares that with current Jita 4-4 prices.
 - **Assets**: every item you own and where it is (point at one kept in several places to see them all), how its value moved over a period you pick, and whether it's cheaper
   to build or buy right now. Blueprints are under What To Build.
 - **The menu** has four groups. Only the one with the page you are on is open. Press a group's name to open or close it yourself, until you go to another page. While a group is closed, the counts of its pages show next to its name, except those of Market Signals and the Wish List.
-- **Bookmarks**: items you want at hand, at the bottom left of the menu on every page. Press **Bookmark** on an item's page, or right-click an item anywhere. See [Bookmarks](#bookmarks).
 - **Production**: a part of the menu with Jobs, What To Build, Build Queue and Build Ledger.
 - **Jobs**: the industry jobs of your characters and corporation that are running, paused or ready to deliver. The menu shows
   how many are ready, and tiles at the top count the running ones by activity. A table shows how many job slots each of your characters has free.
@@ -48,6 +47,7 @@ each item costs to build, and compares that with current Jita 4-4 prices.
 - **Planetary Industry**: how many planets of each of your characters need attention, because an extractor stopped, and when the next one stops. Open a character to see its colonies and how
   long each extractor keeps running. The menu shows how long until the first extractor stops, such as 2d or 5h. Once one has
   stopped, it shows in yellow how many characters have a planet that needs attention.
+- **Bookmarks**: items you want to find again, with their Jita prices. Press **Bookmark** on an item's page, or right-click an item or blueprint on any page. See [Bookmarks](#bookmarks).
 - **Settings**: each person picks their own price basis, default stations to sell at and buy materials at, [industry setups](#industry-setups) with stations, structures, rigs and taxes, and the hangar to sell from.
   Sales tax and broker fee come from the skills and standings of the character they trade with, unless they fill those in.
 - **Characters**: add alts, connect corporation assets, and choose which corpmates can see them.
@@ -642,13 +642,11 @@ Everyone has a list of their own. Right-click an item or blueprint, or anywhere 
 
 ## Bookmarks
 
-Everyone has bookmarks of their own, at the bottom left of the menu on every page. Press one to open that item's page.
+The last page in the menu lists the items you bookmarked, with how many you own, their Jita prices and how the sell price moved. Everyone has a list of their own.
 
-- **To add one**, press **Bookmark** on the item's page, or right-click an item or blueprint, or anywhere in its table row, and pick **Bookmark**.
-- **To remove one**, press the × next to it in the menu, or use the same button or right-click again.
-- **Order:** the one you added last is at the bottom. When they don't all fit, the list scrolls.
+- **To add one**, press **Bookmark** on an item's page, or right-click an item or blueprint, or anywhere in its table row, and pick **Bookmark**.
+- **To remove one**, press **Remove** on the Bookmarks page, or use the same button or right-click again.
 - **Blueprints** open the page of what they make. Things without a page in the app can't be bookmarked.
-- In a narrow window they are in a row under the menu.
 
 ## Times
 

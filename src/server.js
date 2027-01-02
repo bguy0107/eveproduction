@@ -29,7 +29,7 @@ import { copyStock, inventionJobs, techTwoCopies } from './invention.js';
 import { addInvention, changeInvention, changeInventionSetup, copiesThere, inventedFrom, inventionPlacesToFill, planInventions, queuedInventions, readyToMove, removeInvention, unfinishedInventions, withCopies } from './invention-queue.js';
 import { bestRefiner, onTopOf, oreInstead, withOreAt } from './ore.js';
 import { addToQueue, bestToQueue, changeJob, changeJobSetup, createStock, defaultPlaces, materialsOf, needMore, placeNamed, placesToFill, plain, planQueue, QueueError, queuedCounter, queuedJobs, removeJob, shoppingList, stepChecks, unfinishedJobs, useOreInAll } from './queue.js';
-import { addBookmark, BookmarkError, bookmarks, removeBookmark } from './bookmarks.js';
+import { addBookmark, BookmarkError, bookmarkRows, bookmarks, removeBookmark } from './bookmarks.js';
 import { addWish, changeWish, clearWishes, removeWish, WishError, wishes, wishRows } from './wishlist.js';
 import { JOBS, jobRows, jobWaits } from './jobs.js';
 import { buildAsks, deliveredJobs, findStepJobs, inventionAsks } from './step-jobs.js';
@@ -346,7 +346,9 @@ export function createServer({ db, config, activity = null, gaps = null, esi, ss
       // Of both queues, because they share what someone has
       queueVersion: sha256(JSON.stringify([getMeta(db, 'prices_at'), queuedJobs(db, req.user.id), queuedInventions(db, req.user.id), readsVersion(db, JOBS, visible),
         ...accounts.userCharacters(req.user.id).map((c) => c.synced_at), ...corporations.map((c) => c.synced_at)])),
-      bookmarks: getStaticData() ? bookmarks(db, getStaticData(), req.user.id) : [],
+      bookmarks: bookmarks(db, req.user.id),
+      bookmarksVersion: sha256(JSON.stringify([getMeta(db, 'prices_at'), bookmarks(db, req.user.id),
+        ...accounts.userCharacters(req.user.id).map((c) => c.synced_at), ...corporations.map((c) => c.synced_at)])),
       wishes: wishes(db, req.user.id).length,
       wishlistVersion: sha256(JSON.stringify([getMeta(db, 'prices_at'), wishes(db, req.user.id),
         ...accounts.userCharacters(req.user.id).map((c) => c.synced_at), ...corporations.map((c) => c.synced_at)])),
@@ -966,15 +968,17 @@ export function createServer({ db, config, activity = null, gaps = null, esi, ss
 
   // ---- Bookmarks ----
 
-  // Both answer with the whole list, which the menu shows on every page.
+  api.get('/bookmarks', async (req, res) => {
+    await sendPacked(req, res, { rows: await pricedRows(req, bookmarkRows(db, staticData(), req.user.id), JITA) });
+  });
+
   api.post('/bookmarks', (req, res) => {
-    try { addBookmark(db, staticData(), req.user.id, req.body?.typeId, Date.now()); } catch (err) { throw err instanceof BookmarkError ? new HttpError(400, err.message) : err; }
-    res.json({ bookmarks: bookmarks(db, staticData(), req.user.id) });
+    try { res.json(addBookmark(db, staticData(), req.user.id, req.body?.typeId, Date.now())); } catch (err) { throw err instanceof BookmarkError ? new HttpError(400, err.message) : err; }
   });
 
   api.delete('/bookmarks/:typeId', (req, res) => {
     removeBookmark(db, req.user.id, Number(req.params.typeId));
-    res.json({ bookmarks: bookmarks(db, staticData(), req.user.id) });
+    res.json({ ok: true });
   });
 
   /**
@@ -991,20 +995,26 @@ export function createServer({ db, config, activity = null, gaps = null, esi, ss
       skills: skills.map(({ id, name, level: needed, perLevel }) => ({ typeId: id, name, needed, level: levels && (levels[id] ?? 0), perLevel })) };
   }
 
-  /** Items and blueprints by name with what someone has of them, for the Market Research page. Prices are those at the station they picked. */
-  api.get('/search', async (req, res) => {
-    const { rows, total } = searchItems(staticData(), String(req.query.q ?? ''));
-    const station = stationOf(req), now = Date.now(), jita = market();
+  /** Adds to items and blueprints what someone has of them, and their prices at a station. */
+  async function pricedRows(req, rows, station) {
+    const now = Date.now(), jita = market();
     const prices = station === JITA ? jita.prices : hubPrices(db, station.id);
     const held = ownedUnits(db, visibleOwners(req.user.id), rows);
     const usualPrices = station === JITA ? overpriced(db, [...held.keys()], now, prices) : await hubTrades.overpriced(station.regionId, prices);
     // Jita's are those next to the name on an item's page. The app has no older prices of the other stations, only of sales in their regions.
     const regional = station === JITA ? null : hubTrades.changes(station.regionId, rows.map((r) => r.typeId), RESEARCH_PERIODS);
-    await sendPacked(req, res, { total, shortest: SHORTEST_SEARCH, station: station.id, rows: rows.map((r) => {
+    return rows.map((r) => {
       const { sell = null, buy = null } = prices.get(r.typeId) ?? {};
       return { ...r, sell, buy, average: jita.averages.get(r.typeId) ?? null, held: held.get(r.typeId) ?? 0, usualPrice: usualPrices.get(r.typeId) ?? null,
         changes: regional ? regional.get(r.typeId) : jitaChanges(db, r.typeId, RESEARCH_PERIODS, sell, now) };
-    }) });
+    });
+  }
+
+  /** Items and blueprints by name with what someone has of them, for the Market Research page. Prices are those at the station they picked. */
+  api.get('/search', async (req, res) => {
+    const { rows, total } = searchItems(staticData(), String(req.query.q ?? ''));
+    const station = stationOf(req);
+    await sendPacked(req, res, { total, shortest: SHORTEST_SEARCH, station: station.id, rows: await pricedRows(req, rows, station) });
   });
 
   api.get('/items/:typeId', async (req, res) => {

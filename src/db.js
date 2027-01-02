@@ -175,7 +175,7 @@ CREATE INDEX IF NOT EXISTS invention_queue_user ON invention_queue (user_id);
 CREATE TABLE IF NOT EXISTS wish_list (
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, type_id INTEGER NOT NULL, quantity INTEGER NOT NULL,
   added_at INTEGER NOT NULL, PRIMARY KEY (user_id, type_id));
--- The items and blueprints people keep at hand in the menu
+-- The items and blueprints people want to find again
 CREATE TABLE IF NOT EXISTS bookmarks (
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, type_id INTEGER NOT NULL, added_at INTEGER NOT NULL, PRIMARY KEY (user_id, type_id));
 

@@ -11,16 +11,20 @@ function pageOf(data, type) {
   return data.recipeByProduct.has(id) || isListed(data.types.get(id)) ? id : null;
 }
 
-/** What someone bookmarked, first added first, so the others stay in place when one is added. */
-export const bookmarks = (db, data, userId) => db.prepare('SELECT type_id FROM bookmarks WHERE user_id = ? ORDER BY added_at, rowid').all(userId)
-  .map((b) => data.types.get(b.type_id)).filter((type) => pageOf(data, type))
-  .map((type) => ({ typeId: type.id, name: type.name, blueprint: type.categoryId === BLUEPRINT_CATEGORY, pageId: pageOf(data, type) }));
+/** The types someone bookmarked, last added first. */
+export const bookmarks = (db, userId) => db.prepare('SELECT type_id FROM bookmarks WHERE user_id = ? ORDER BY added_at DESC, rowid DESC').all(userId).map((b) => b.type_id);
+
+/** One row per bookmark, for its page. */
+export const bookmarkRows = (db, data, userId) => db.prepare('SELECT type_id, added_at FROM bookmarks WHERE user_id = ? ORDER BY added_at DESC, rowid DESC').all(userId)
+  .map((b) => ({ type: data.types.get(b.type_id), addedAt: b.added_at })).filter(({ type }) => pageOf(data, type))
+  .map(({ type, addedAt }) => ({ typeId: type.id, name: type.name, group: type.group, blueprint: type.categoryId === BLUEPRINT_CATEGORY, pageId: pageOf(data, type), onMarket: Boolean(type.marketGroupId), addedAt }));
 
 export function addBookmark(db, data, userId, typeId, now) {
   const type = Number.isInteger(typeId) && data.types.get(typeId);
   if (!type) throw new BookmarkError('EVE has no such item.');
   if (!pageOf(data, type)) throw new BookmarkError(`${type.name} can’t be bookmarked, because it has no page here.`);
   db.prepare('INSERT INTO bookmarks (user_id, type_id, added_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING').run(userId, typeId, now);
+  return { name: type.name };
 }
 
 export const removeBookmark = (db, userId, typeId) => db.prepare('DELETE FROM bookmarks WHERE user_id = ? AND type_id = ?').run(userId, typeId);
