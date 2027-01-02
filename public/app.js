@@ -1290,7 +1290,9 @@ async function showBlueprints() {
   };
   const local = salesAtStation(data, station, data.productPrice);
   const dayProfit = (r) => needsCopy(r) || r.profit === null || local.units(r) === null ? null : r.profit * local.units(r);
-  const usual = `The ${place} price is more than 10 times what people have paid this month, so the profit counts with the usual price.`;
+  const usual = `The ${place} price is more than 3 times what people have paid this month, so the profit counts with the usual price.`;
+  const side = data.productPrice === 'buy' ? 'Highest buy price' : 'Lowest sell price';
+  const noPrices = `The app has ${plural(data.priceDays.days, 'day')} of prices for ${station.short} so far, too few to compare with ${comparedWith(period)}.`;
   const columns = [
     { key: 'name', label: 'Item', value: (r) => r.name, cell: (r) => itemCell(r, r.owned ? prints(r) : SOURCES[source(r)], { print: !r.owned && r.blueprintId }) },
     { key: 'ready', label: 'Can build now', help: 'Runs covered by the materials you hold', value: (r) => r.buildableRuns,
@@ -1309,8 +1311,9 @@ async function showBlueprints() {
     local.column,
     { key: 'dayProfit', label: 'Profit per day', help: `Profit each times what sells in ${station.short} itself: the most there is to make in a day, if every sale were yours`, value: dayProfit,
       cell: (r) => dayProfit(r) === null ? '–' : local.perDayCell(r, r.profit, signed) },
-    { key: 'change', label: ['Price vs', h('small', {}, comparedWith(period))], help: `${period <= 7 ? lastPeriod(period) : 'Last 7 days'} against ${comparedWith(period)}`, value: (r) => r.changePct,
-      cell: (r) => h('span', { class: r.changePct < 0 ? 'bad' : r.changePct > 0 ? 'good' : '', title: `Average ${isk(r.periodAverage)}` }, percent(r.changePct)) },
+    { key: 'change', label: ['Price vs', h('small', {}, comparedWith(period))], help: `${side} in ${station.short} itself: ${period <= 7 ? lastPeriod(period).toLowerCase() : 'the last 7 days'} against ${comparedWith(period)}`, value: (r) => r.changePct,
+      cell: (r) => r.changePct === null ? changeCell(null, data.priceDays.known ? `Too few days with a price in ${station.short}` : noPrices)
+        : h('span', { class: r.changePct < 0 ? 'bad' : r.changePct > 0 ? 'good' : '', title: `${station.short} averaged ${isk(r.periodAverage)} ${period <= 7 ? `over ${comparedWith(period)}` : `over ${periodName(period)}`}` }, percent(r.changePct)) },
   ];
   const matches = () => unread ? [] : data.rows.filter((r) => (!printFilter.ready || r.buildableRuns > 0) &&
     (!printFilter.source || source(r) === printFilter.source) &&
@@ -1345,6 +1348,7 @@ async function showBlueprints() {
       traderSelect()),
     total, grid.box, archiveNote(data.archive, place === 'Jita' ? undefined : `Sales history for ${station.region}`),
     h('p', { class: 'quiet small' }, `${materialsNote(data, from)} What it costs to move anything isn’t included. ${local.note}`),
+    !data.priceDays.known && h('p', { class: 'small' }, `The price change shows –. ${noPrices}`),
     feesNote(data, station.short, data.standingsKnown),
     assumptions(data.facilities, undefined, pricesFrom({ station, from })));
 }

@@ -2,7 +2,7 @@ import { transaction } from './db.js';
 import { createOrderBook } from './market.js';
 import { JITA, STATIONS } from './stations.js';
 import {
-  createArchiveReader, median, PERIODS, STRAY_ASK_FACTOR, STRAY_FACTOR, toDate, tradeReader, writeSlowly,
+  createArchiveReader, inPortions, median, PERIODS, STRAY_ASK_FACTOR, STRAY_FACTOR, toDate, tradeReader, writeSlowly,
 } from './history.js';
 import { averageSales, lastDayAt, salesByDay } from './station-sales.js';
 
@@ -150,6 +150,60 @@ export function stationItem(db, station, typeId, now, wanted = 0) {
     }),
     loading: read.filter((day) => day > end - wanted).length < wanted * 0.95,
   };
+}
+
+// Of the days that are compared, the station's prices have to be known for this share, and the item has to have had a price there on this share
+const MIN_READ = 0.9, MIN_PRICED = 0.5;
+
+/**
+ * How prices at a trade hub's own station moved, for the long lists. Each day counts with its last best price, all days alike, over the same days as
+ * compare() in history.js: from 30 days up the last 7 against the whole period, and up to 7 days the period against as many days before it.
+ * What was worked out is kept until other days are known.
+ *
+ * Resolves to { days, known, prices: Map(type -> { average, changePct }) }. days: how many the app has of the station, and known: whether those are
+ * enough for this period. Items without a price on enough days aren't in prices. side: 'sell' for the lowest sell orders, 'buy' for the highest buy orders
+ */
+export function createStationPrices(db) {
+  const kept = new Map(); // station/period/side -> { version, answer }, the answer a promise
+  return (station, period, side) => {
+    const read = db.prepare('SELECT day FROM station_files WHERE station_id = ? ORDER BY day').all(station.id).map((r) => r.day);
+    const key = `${station.id}/${period}/${side}`, version = `${read[0]}/${read.at(-1)}/${read.length}`;
+    if (kept.get(key)?.version !== version) {
+      const answer = pricesOver(db, station, period, side, read);
+      kept.set(key, { version, answer });
+      answer.catch(() => { if (kept.get(key)?.answer === answer) kept.delete(key); });
+    }
+    return kept.get(key).answer;
+  };
+}
+
+async function pricesOver(db, station, period, side, read) {
+  const end = read.at(-1), short = period <= 7;
+  const recent = short ? [end - period + 1, end] : [end - 6, end];
+  const base = short ? [end - 2 * period + 1, end - period] : [end - period + 1, end];
+  const length = ([from, to]) => to - from + 1, within = ([from, to]) => (r) => r.day >= from && r.day <= to;
+  const enough = (span) => read.filter((day) => within(span)({ day })).length >= length(span) * MIN_READ;
+  if (!read.length || !enough(recent) || !enough(base)) return { days: read.length, known: false, prices: new Map() };
+
+  const find = db.prepare(`SELECT day, ${side === 'buy' ? 'buy' : 'sell'} AS price FROM station_days WHERE station_id = ? AND type_id = ? AND day BETWEEN ? AND ?`);
+  // Goes from one item to the next, because reading all their days takes long
+  const types = db.prepare(`WITH RECURSIVE t (id) AS (SELECT MIN(type_id) FROM station_days WHERE station_id = ?1
+    UNION ALL SELECT (SELECT MIN(type_id) FROM station_days WHERE station_id = ?1 AND type_id > t.id) FROM t WHERE t.id IS NOT NULL)
+    SELECT id FROM t WHERE id IS NOT NULL`).all(station.id).map((r) => r.id);
+  const prices = await inPortions(types, (ids) => ids.flatMap((id) => {
+    const all = find.all(station.id, id, base[0], end).filter((r) => r.price > 0);
+    if (!all.length) return [];
+    // A lone order with a typo says nothing about the price
+    const usual = median(all.map((r) => r.price));
+    const sound = all.filter((r) => r.price <= usual * STRAY_ASK_FACTOR && r.price >= usual / STRAY_ASK_FACTOR);
+    const average = (span) => {
+      const some = sound.filter(within(span));
+      return some.length >= length(span) * MIN_PRICED ? some.reduce((sum, r) => sum + r.price, 0) / some.length : null;
+    };
+    const now = average(recent), before = average(base);
+    return now && before ? [[id, { average: before, changePct: (now / before - 1) * 100 }]] : [];
+  }));
+  return { days: read.length, known: true, prices };
 }
 
 const USUAL_DAYS = 30;

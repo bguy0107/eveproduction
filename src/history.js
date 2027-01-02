@@ -121,6 +121,8 @@ export function dailySales(db, typeIds, period, now) {
 
 // An asking price this many times the usual price isn't what the item is worth. Often it is a lone order with a typo.
 export const STRAY_ASK_FACTOR = 10;
+// What To Build is stricter, because its best profits are at the top: the few sellers left often ask several times what anyone pays.
+export const BUILD_ASK_FACTOR = 3;
 
 export const median = (numbers) => {
   const sorted = [...numbers].sort((a, b) => a - b);
@@ -161,8 +163,8 @@ export function tradeReader(db, now) {
   };
 }
 
-/** The usual price of items whose Jita asking price is far above anything people pay. The rest are left out. */
-export function overpriced(db, typeIds, now, jitaPrices, read = tradeReader(db, now)) {
+/** The usual price of items whose Jita asking price is more than `factor` times what people pay. The rest are left out. */
+export function overpriced(db, typeIds, now, jitaPrices, read = tradeReader(db, now), factor = STRAY_ASK_FACTOR) {
   const out = new Map();
   for (const typeId of new Set(typeIds)) {
     const ask = jitaPrices.get(typeId)?.sell;
@@ -170,7 +172,7 @@ export function overpriced(db, typeIds, now, jitaPrices, read = tradeReader(db, 
     const rows = day && read.month(typeId, day);
     if (!rows) continue;
     const usual = median(rows.map((r) => r.average));
-    if (ask > usual * STRAY_ASK_FACTOR) out.set(typeId, usual);
+    if (ask > usual * factor) out.set(typeId, usual);
   }
   return out;
 }
@@ -257,11 +259,11 @@ export function createSharedTrades(db) {
       return new Map([...archived, ...compare(db, types.filter((id) => newer.has(id)), period, now)]);
     },
     /** Same answers as overpriced(). */
-    async overpriced(data, prices, now) {
+    async overpriced(data, prices, now, factor = STRAY_ASK_FACTOR) {
       const { files, size } = archives();
-      return once('usual', [data, prices, lastPublishedDay(now), files, size], () => {
+      return once(`usual/${factor}`, [data, prices, lastPublishedDay(now), files, size], () => {
         const read = tradeReader(db, now);
-        return inPortions(buildableTypes(data), (ids) => overpriced(db, ids, now, prices, read));
+        return inPortions(buildableTypes(data), (ids) => overpriced(db, ids, now, prices, read, factor));
       });
     },
   };

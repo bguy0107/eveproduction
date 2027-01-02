@@ -6,7 +6,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { openDb } from '../src/db.js';
 import { saveHistory, toDate, toDay } from '../src/history.js';
-import { importPriceDays, jitaChanges, missingPriceDays, parseOrders, savePriceDays, stationItem } from '../src/station-history.js';
+import { createStationPrices, importPriceDays, jitaChanges, missingPriceDays, parseOrders, savePriceDays, stationItem } from '../src/station-history.js';
 import { createSalesTracker, loadReading, nextEstimateAt, saveSales, watchedDays } from '../src/station-sales.js';
 import { saveHubSales } from '../src/hubs.js';
 import { HUBS, JITA as JITA_44, STATIONS } from '../src/stations.js';
@@ -254,4 +254,30 @@ test('an older database keeps its Jita prices and estimates, which count as outd
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name LIKE 'jita_%'").get().n, 0);
     db.close();
   }
+});
+
+test('What To Build compares prices at the station itself, and only with enough days to go by', async () => {
+  const db = openDb(':memory:');
+  const files = (from, to, rows) => Array.from({ length: to - from + 1 }, (_, i) => ({ day: from + i, rows: rows(from + i) }));
+  const recent = (day) => day > END - 7;
+  await saveJitaDays(db, files(END - 29, END, (day) => [
+    { typeId: 1, sell: day === END - 10 ? 1e9 : recent(day) ? 130 : 100, buy: 50 }, // with one typo
+    { typeId: 2, sell: recent(day) ? null : 100, buy: recent(day) ? 20 : 10 }, // nobody sells it anymore
+    ...(day > END - 10 ? [{ typeId: 3, sell: 5, buy: 4 }] : []), // new
+  ]), 0);
+  const over = createStationPrices(db);
+  const month = await over(JITA_44, 30, 'sell');
+  const average = (22 * 100 + 7 * 130) / 29;
+  assert.deepEqual([month.days, month.known, [...month.prices.keys()]], [30, true, [1]]);
+  assert.ok(Math.abs(month.prices.get(1).average - average) < 1e-9 && Math.abs(month.prices.get(1).changePct - (130 / average - 1) * 100) < 1e-9);
+  assert.deepEqual([...(await over(JITA_44, 30, 'buy')).prices].map(([id, p]) => [id, Math.round(p.changePct)]), [[1, 0], [2, 62]]);
+  // A week is compared with the week before it
+  assert.equal(Math.round((await over(JITA_44, 7, 'sell')).prices.get(1).changePct), 30);
+  assert.equal((await over(JITA_44, 1, 'sell')).prices.get(3).changePct, 0);
+  // Neither a longer period nor another station has the days for it
+  assert.deepEqual(await over(JITA_44, 90, 'sell'), { days: 30, known: false, prices: new Map() });
+  assert.deepEqual(await over(AMARR, 30, 'sell'), { days: 0, known: false, prices: new Map() });
+  // Days that come in later count
+  await saveJitaDays(db, files(END - 89, END - 30, () => [{ typeId: 1, sell: 65, buy: 50 }]), 0);
+  assert.equal((await over(JITA_44, 90, 'sell')).known, true);
 });

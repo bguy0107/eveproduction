@@ -343,7 +343,8 @@ Keep `.env` with the backup: the EVE logins in the database can only be read wit
 
 What To Build lists every item the market trades that has a real recipe and sells at least 1 a day in the region you sell in over the
 period you pick, whether or not you own the blueprint. Items whose sales history hasn't loaded yet stay in the list. When the cheapest sell order where you sell asks more
-than 10 times the item's usual price that month, its profit counts with the usual price.
+than 3 times the item's usual price that month, its profit counts with the usual price. On other pages that takes more than 10 times. The usual price is the middle one of
+the region's daily averages over the last month, so an item traded on fewer than 5 days has none and counts at the asking price.
 **Sold per day at station** is about how many units sell per day at the station itself, over that period but never more than the last 30 days. It counts the sales from sell orders, or those to
 buy orders if Settings says you sell that way. It is an [estimate](#data-limitations).
 **Profit per day** is the profit each times what sells at the station: the most there is to make in a day, if every sale were yours.
@@ -920,8 +921,12 @@ When the cheapest Jita sell order asks more than 10 times an item's usual price 
 too many zeros, "Worth in Jita" uses the usual price instead and says so.
 
 On What To Build and in an item's details, the price change depends on the period. For 1, 3 and 7 days it compares those days with the same number of days before
-them. From 30 days up it compares the last 7 days with the average over the period. Prices are weighted by the number
-sold.
+them. From 30 days up it compares the last 7 days with the average over the period.
+
+- **In an item's details** that is the average sale price in the region, weighted by the number sold.
+- **On What To Build** it is the price at the station you sell at: the lowest sell order at the end of each day, or the highest buy order if Settings says you sell
+  that way. Every day counts the same, because EVE doesn't publish what was paid at a station. A day more than 10 times above or below the item's middle price is left out. It shows "–" when the
+  item had a price there on fewer than half of the days, and for every item, with a line below the list, while the app has less than 90% of the days of that station. It never uses the region's price instead.
 
 - **The last year or so** comes from EVE itself, once a day for each item you own or could build, one a second at most,
   and whenever someone opens an item. The first time, 1,000 items take about 20 minutes.

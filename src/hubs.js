@@ -222,8 +222,8 @@ export function createHubTrades(db) {
     });
   }
 
-  /** The usual price of items whose lowest sell price at a hub is far above anything people pay. The rest are left out. */
-  const overpriced = async (regionId, prices) => new Map([...await usual(regionId)].filter(([id, price]) => prices.get(id)?.sell > price * STRAY_ASK_FACTOR));
+  /** The usual price of items whose lowest sell price at a hub is more than `factor` times what people pay. The rest are left out. */
+  const overpriced = async (regionId, prices, factor = STRAY_ASK_FACTOR) => new Map([...await usual(regionId)].filter(([id, price]) => prices.get(id)?.sell > price * factor));
 
   /**
    * How far the average sale price of a few items in a region moved over each period, in percent: type -> [{ period, changePct }]. Each end

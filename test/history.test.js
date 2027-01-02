@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { connect, openDb } from '../src/db.js';
-import { archiveProgress, availablePeriods, closestPeriod, compare, createSharedTrades, createHistory, historyPending, importArchives, lastPublishedDay, missingDays, overpriced, PERIODS, priceChanges, saveArchives, saveHistory, toDate, toDay,
+import { archiveProgress, BUILD_ASK_FACTOR, availablePeriods, closestPeriod, compare, createSharedTrades, createHistory, historyPending, importArchives, lastPublishedDay, missingDays, overpriced, PERIODS, priceChanges, saveArchives, saveHistory, toDate, toDay,
   typesToFollow } from '../src/history.js';
 import { parseArchive } from '../src/archive.js';
 import { EsiError } from '../src/esi.js';
@@ -229,6 +229,9 @@ test('an asking price far above what people pay is not used as the value', () =>
   saveHistory(db, 3, traded([5]), NOW, 0); // too few sales to know better
   const asks = new Map([[1, { sell: 435_000 }], [2, { sell: 900 }], [3, { sell: 435_000 }], [4, { sell: 1 }]]);
   assert.deepEqual([...overpriced(db, [1, 1, 2, 3, 4, 5], NOW, asks)], [[1, 343]]);
+  assert.equal(overpriced(db, [1], NOW, new Map([[1, { sell: 343 * 3.1 }]])).size, 0);
+  assert.deepEqual([...overpriced(db, [1], NOW, new Map([[1, { sell: 343 * 3.1 }]]), undefined, BUILD_ASK_FACTOR)], [[1, 343]]);
+  assert.equal(overpriced(db, [1], NOW, new Map([[1, { sell: 343 * 3 }]]), undefined, BUILD_ASK_FACTOR).size, 0);
   assert.equal(overpriced(db, [1], NOW + 60 * 24 * 3600_000, asks).size, 0);
 });
 

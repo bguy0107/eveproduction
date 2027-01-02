@@ -84,6 +84,7 @@ test('a usual price is known for items traded on enough days, and tells which as
   await saveHubSales(db, [{ day: SETTLED, total: 1, rows: [...rows(1, 5, 100), ...rows(2, 4, 100), ...rows(3, 5, 100)] }], 0);
   const prices = new Map([[1, { sell: 1001 }], [2, { sell: 1001 }], [3, { sell: 1000 }]]);
   assert.deepEqual([...await createHubTrades(db).overpriced(AMARR.regionId, prices)], [[1, 100]]);
+  assert.deepEqual([...await createHubTrades(db).overpriced(AMARR.regionId, new Map([[1, { sell: 301 }]]), 3)], [[1, 100]]);
 });
 
 test('hub sales fill in, resume after a failure, and old days go', async () => {

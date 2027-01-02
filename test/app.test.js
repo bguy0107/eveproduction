@@ -435,6 +435,16 @@ test('What To Build sells at one trade hub and buys materials at another', async
   assert.ok(amarr.buildCost > jita.buildCost && hek.buildCost > jita.buildCost && amarr.buildCost !== hek.buildCost);
   assert.deepEqual(amarr.borrowed, []);
 
+  // The price change is the one at the station, and unknown without its prices, whatever the region did
+  assert.equal(typeof split.changePct, 'number');
+  db.prepare('UPDATE station_days SET sell = 2 * sell WHERE station_id = ? AND type_id = 587 AND day > (SELECT MAX(day) FROM station_files) - 7').run(AMARR);
+  db.prepare('DELETE FROM station_files WHERE station_id = ? AND day = (SELECT MIN(day) FROM station_files WHERE station_id = ?)').run(AMARR, AMARR);
+  const moved = await rifter(`?station=${AMARR}&period=7`);
+  near(1 + moved.changePct / 100, 2 * (1 + split.changePct / 100));
+  db.prepare('DELETE FROM station_files WHERE station_id = ?').run(AMARR);
+  const bare = await pilot.get(`/blueprints?station=${AMARR}&period=7`);
+  assert.deepEqual([bare.priceDays, bare.rows.some((r) => r.changePct !== null)], [{ days: 0, known: false }, false]);
+
   // A material nobody sells there counts at the Jita price, and the row says which
   db.prepare('UPDATE hub_prices SET sell = NULL WHERE station_id = ? AND type_id = 34').run(AMARR);
   const lacking = await rifter(`?station=${AMARR}`);
@@ -2603,7 +2613,15 @@ test('Market Research shows what someone has of each match, and how its price mo
   // A lone order with too many zeros doesn't make anyone rich
   db.prepare('UPDATE prices SET sell = 9e9 WHERE type_id = 587').run();
   db.prepare("INSERT OR REPLACE INTO meta VALUES ('prices_at', '1')").run();
-  assert.ok((await rifter()).usualPrice < 1e6);
+  const { usualPrice } = await rifter();
+  assert.ok(usualPrice < 1e6);
+  // What To Build doesn't count with one several times the usual price either, at any station
+  const built = async (query = '') => (await pilot.get(`/blueprints${query}`)).rows.find((r) => r.typeId === 587);
+  db.prepare('UPDATE prices SET sell = ? WHERE type_id = 587').run(5 * usualPrice);
+  db.prepare("INSERT OR REPLACE INTO meta VALUES ('prices_at', '2')").run();
+  const dear = await built();
+  assert.deepEqual([(await rifter()).usualPrice, dear.usualPrice, dear.jita], [null, usualPrice, 5 * usualPrice]);
+  assert.ok(dear.profit < usualPrice);
 });
 
 test('Planetary Industry lists the colonies of someone\'s own characters, with when each extractor stops', async (t) => {
