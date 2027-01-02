@@ -1292,7 +1292,7 @@ async function showBlueprints() {
   const dayProfit = (r) => needsCopy(r) || r.profit === null || local.units(r) === null ? null : r.profit * local.units(r);
   const usual = `The ${place} price is more than 3 times what people have paid this month, so the profit counts with the usual price.`;
   const side = data.productPrice === 'buy' ? 'Highest buy price' : 'Lowest sell price';
-  const noPrices = `The app has ${plural(data.priceDays.days, 'day')} of prices for ${station.short} so far, too few to compare with ${comparedWith(period)}.`;
+  const noPrices = `The app has ${plural(data.priceDays.days, 'day')} of prices for ${station.short} so far, too few to compare with ${period <= 7 ? '' : 'the '}${comparedWith(period)}.`;
   const columns = [
     { key: 'name', label: 'Item', value: (r) => r.name, cell: (r) => itemCell(r, r.owned ? prints(r) : SOURCES[source(r)], { print: !r.owned && r.blueprintId }) },
     { key: 'ready', label: 'Can build now', help: 'Runs covered by the materials you hold', value: (r) => r.buildableRuns,
