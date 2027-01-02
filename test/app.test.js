@@ -1846,6 +1846,22 @@ test('What To Build and Recommended Jobs add the best blueprint someone has to t
   assert.equal((await wolf()).queued, 1);
 });
 
+test('market orders show when building costs less than the highest buy order, as on the Margin Finder', async (t) => {
+  const { db, browser } = await startApp(t);
+  const pilot = browser();
+  await pilot.signIn('1-corp');
+  const { buildCost } = await pilot.get('/items/587');
+  const buildAt = async (buy) => {
+    const book = [{ id: 31, buy: false, price: 695_000, left: 7, min: 1 }, ...(buy ? [{ id: 97, buy: true, price: buy, left: 5, min: 1 }] : [])];
+    db.prepare('UPDATE market_books SET orders = ? WHERE type_id = 587').run(JSON.stringify(book));
+    return (await pilot.get('/orders')).rows.find((r) => r.id === 31).build;
+  };
+  assert.equal((await buildAt(buildCost + 1)).cost, buildCost);
+  assert.equal(await buildAt(buildCost), null);
+  assert.equal(await buildAt(null), null); // nobody buys it there
+  assert.equal((await pilot.get('/orders')).rows.find((r) => r.id === 32).build, null); // can't be built
+});
+
 test('open orders are counted out of what the skills of a character allow', async (t) => {
   const all = (level) => [3443, 3444, 16596, 18580].map((skill_id) => ({ skill_id, active_skill_level: level }));
   assert.deepEqual([[], all(1), all(5)].map(orderLimit), [5, 65, 305]);

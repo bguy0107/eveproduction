@@ -741,6 +741,9 @@ Each order is compared with everyone else's orders for the same item at the same
 - **Signs** left of the Open button help to decide whether an order needs a new price: a [yellow caution sign](#the-caution-sign) when only
   one small order is ahead of it, and a [red stop sign](#the-stop-sign) when the item's margin is low, which also tells whether small orders are the cause. An order can have both.
   A [flame or an ice cube](#the-flame-and-the-ice-cube) next to those tells how often others change their prices.
+- **The hammer** left of the Open button means that building the item costs less than the highest buy order at that station, so it leaves a higher margin than buying it there. It follows the
+  same rule as [on the Margin Finder](#margin-finder), with your build settings and materials at Jita prices. Point at it for the build cost and how much building saves. Your own orders count
+  among the buy orders, and an item without both a buy and a sell order at the station never shows it. The hammer doesn't change the order of the list, the number in the menu or the other signs.
 - **Buy orders placed elsewhere** don't count, even when their range reaches the station.
 - **Buy orders with a minimum amount** higher than yours don't count, because they don't take smaller sales.
 - **Player structures** only show their market to characters who can use it, which is what `esi-markets.structure_markets.v1` is for. If EVE

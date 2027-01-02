@@ -590,9 +590,10 @@ export function createServer({ db, config, activity = null, gaps = null, esi, ss
     if (req.query.opened && !config.demo) {
       await atMost(OPENING_PATIENCE_MS, orders.opened(req.user.id).catch((err) => console.error(`Comparing market orders failed: ${err.message}`)));
     }
+    const { data, calculator } = context(req);
     const trader = tradingCharacter(req), visible = visibleOwners(req.user.id);
     res.json({
-      rows: orderRows(db, staticData(), visible, Date.now(), trader.id, feesAt(req)),
+      rows: orderRows(db, data, visible, Date.now(), trader.id, feesAt(req), calculator),
       counts: orderCounts(db, [trader], visible, Date.now()),
       // EVE lists what a character placed for a corporation among its own orders too.
       problems: config.demo ? null : readProblems(db, ORDERS, accounts, req.user.id, 'personal', trader.id),

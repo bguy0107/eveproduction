@@ -4,7 +4,7 @@ import { isListed } from './inventory.js';
 import { FIRST_STRUCTURE_ID } from './names.js';
 import { createReader, noteRead } from './reads.js';
 import { saveStandings, saveSkills } from './fees.js';
-import { tradeMargin } from './margins.js';
+import { cheaperBuild, tradeMargin } from './margins.js';
 import { dailySales } from './history.js';
 import { regionDailySales } from './hubs.js';
 import { recentSales } from './station-sales.js';
@@ -478,8 +478,8 @@ export const itemsOrdered = (orders, stationId) => new Set(orders.filter((o) => 
 /** The margin in percent between a buy and a sell price, or null without them */
 export const marginOf = (market, fees) => market && tradeMargin(market, fees).margin;
 
-/** What the page lists for one character, with names and what is left of trading each item there. feesAt(locationId): the fees that character pays */
-export function orderRows(db, { types, systems }, visible, now, characterId, feesAt) {
+/** What the page lists for one character, with names and what is left of trading each item there. feesAt(locationId): the fees that character pays, calculator: for build costs */
+export function orderRows(db, { types, systems, recipeByProduct }, visible, now, characterId, feesAt, calculator) {
   const placeName = db.prepare('SELECT name FROM locations WHERE id = ?');
   const personName = db.prepare('SELECT name FROM character_names WHERE id = ?');
   return comparedOrders(db, visible, now, characterId).map(({ locationId, issuerId, ...o }) => {
@@ -487,7 +487,7 @@ export function orderRows(db, { types, systems }, visible, now, characterId, fee
     const fees = feesAt(locationId);
     const station = STATIONS.find((s) => s.id === locationId);
     // stationSales: null outside the trade hubs, whose orders are the only ones the app follows
-    return { ...o, locationId, stationSales: station ? recentSales(db, station, o.typeId, now, SALES_DAYS) : null, margin: marginOf(o.market, fees), marginAfter: marginOf(o.marketAfter, fees), name: type?.name ?? `Type ${o.typeId}`, group: type?.group ?? null, hasPage: isListed(type), blueprint: type?.categoryId === 9,
+    return { ...o, locationId, stationSales: station ? recentSales(db, station, o.typeId, now, SALES_DAYS) : null, margin: marginOf(o.market, fees), marginAfter: marginOf(o.marketAfter, fees), build: o.market && cheaperBuild(recipeByProduct.get(o.typeId), calculator, o.market.buy), name: type?.name ?? `Type ${o.typeId}`, group: type?.group ?? null, hasPage: isListed(type), blueprint: type?.categoryId === 9,
       location: placeName.get(locationId)?.name ?? systems.get(locationId)?.name ?? null, issuer: issuerId && (personName.get(issuerId)?.name ?? null) };
   });
 }

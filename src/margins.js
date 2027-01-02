@@ -15,7 +15,7 @@ export function tradeMargin({ buy, sell }, { salesTax, brokerFee }) {
  * What building one costs, when that is less than the highest buy order. Null when it isn't, or when it can't be told
  * because a material or the blueprint copy has no price.
  */
-function cheaperBuild(recipe, calculator, buy) {
+export function cheaperBuild(recipe, calculator, buy) {
   if (!recipe) return null;
   const { buildCost, blueprint } = calculator.evaluate(recipe);
   if (buildCost === null || blueprint.unknown || buildCost >= buy) return null;
