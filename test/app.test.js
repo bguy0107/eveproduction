@@ -1880,11 +1880,12 @@ test('open orders are counted out of what the skills of a character allow', asyn
   const { db, orders, browser } = await startApp(t);
   const pilot = browser();
   await pilot.signIn('1-old');
-  assert.deepEqual((await pilot.get('/orders')).counts, [{ id: 1, name: 'Director', open: 0, limit: null, needsLogin: true }]);
+  assert.deepEqual((await pilot.get('/orders')).counts, [{ id: 1, name: 'Director', open: 0, buying: 0, selling: 0, limit: null, needsLogin: true }]);
   const before = (await pilot.get('/me')).ordersVersion;
   await pilot.signIn('1-corp');
   // 31, 32 and 33, and 34 for the corporation, which is in both lists
-  assert.deepEqual((await pilot.get('/orders')).counts, [{ id: 1, name: 'Director', open: 4, limit: 49, needsLogin: false }]);
+  // Their worth is by the market, which is fresher than the list of their orders: 7 units at 4, and 7 at 695,000, 5 at 5 and 7 at 40,000
+  assert.deepEqual((await pilot.get('/orders')).counts, [{ id: 1, name: 'Director', open: 4, buying: 28, selling: 5_145_025, limit: 49, needsLogin: false }]);
   assert.notEqual((await pilot.get('/me')).ordersVersion, before);
   // Only in the corporation's list, and still theirs
   db.exec("DELETE FROM market_orders WHERE owner = 'char:1'");

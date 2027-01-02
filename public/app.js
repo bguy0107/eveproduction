@@ -3131,11 +3131,13 @@ const stopSign = (o) => withCard(h('span', { class: 'sign stop', tabIndex: 0, ro
       ].filter(Boolean).map(([label, value]) => h('tr', {}, h('td', {}, label), h('td', {}, value)))))];
   });
 
-/** How many orders the character has open out of how many it can have, at all stations. */
+/** How many orders the character has open out of how many it can have, and what they are worth, at all stations. */
 const orderLimit = (c) => h('p', { class: 'total' },
   `${c.name}: `, h('strong', { title: c.limit === null ? null : c.open < c.limit ? `Room for ${whole.format(c.limit - c.open)} more. Orders at all stations count, also those placed for a corporation.` : 'No room for more orders.' },
     c.limit === null ? whole.format(c.open) : `${whole.format(c.open)} of ${whole.format(c.limit)}`), ' orders open',
-  c.needsLogin && [' (', loginLink(me.characters.find((m) => m.id === c.id), 'sign in again'), ' to see how many are allowed)']);
+  c.needsLogin && [' (', loginLink(me.characters.find((m) => m.id === c.id), 'sign in again'), ' to see how many are allowed)'],
+  c.open > 0 && h('span', { title: 'What is left of the orders, at your own prices and before fees. Orders at all stations count, also those placed for a corporation.' },
+    '. At all stations, buy orders: ', h('strong', {}, `${isk(c.buying)} ISK`), ', sell orders: ', h('strong', {}, `${isk(c.selling)} ISK`), '.'));
 
 /** Asks EVE about all orders at once. It is kept outside the page, so an update meanwhile doesn't take it away. */
 const refreshOrders = (() => {
@@ -3230,7 +3232,8 @@ async function showOrders() {
       .flatMap(([state, label], i) => [i > 0 && ', ', h('strong', {}, whole.format(counts.get(state).length)), ` ${label.toLowerCase()}`]),
     left > 0 && [counts.size > 0 && ', ', h('span', { title: 'You have several orders for each of these, and one of them has the best price. Pick the status Best price to see them.' },
       h('strong', {}, whole.format(left)), ` item${left > 1 ? 's' : ''} left out at the best price`)],
-    all.length > 0 && ['. Selling ', h('strong', {}, `${isk(sum(false))} ISK`), ', buying for ', h('strong', {}, `${isk(sum(true))} ISK`), '.']);
+    // Without anything filtered out these are the totals at the top.
+    all.length > 0 && (all.length < rows.length ? ['. In this selection, buy orders: ', h('strong', {}, `${isk(sum(true))} ISK`), ', sell orders: ', h('strong', {}, `${isk(sum(false))} ISK`), '.'] : '.'));
   };
   const refilter = () => { grid.filter(matches()); drawTotal(); };
   drawTotal();

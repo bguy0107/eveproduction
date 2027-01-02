@@ -460,13 +460,18 @@ export function comparedOrders(db, visible, now, characterId = null) {
 }
 
 /**
- * How many orders each of these characters has open, out of how many they can have. Those they placed for a corporation count too.
+ * How many orders each of these characters has open, out of how many they can have, and what is left of them at their own prices.
+ * Those they placed for a corporation count too.
  * limit: null when the app can't tell yet, needsLogin: whether that is because the login is from before it could read skills
  */
 export function orderCounts(db, characters, visible, now) {
   const orders = openOrders(db, visible, visible, now);
-  return characters.map((c) => ({ id: c.id, name: c.name, open: orders.filter(placedBy(c.id)).length,
-    limit: c.order_limit, needsLogin: c.order_limit === null && !(c.refresh_token && c.scopes.split(' ').includes(SKILLS_SCOPE)) }));
+  return characters.map((c) => {
+    const theirs = orders.filter(placedBy(c.id));
+    const worth = (buy) => theirs.filter((o) => o.buy === buy).reduce((isk, o) => isk + o.left * o.price, 0);
+    return { id: c.id, name: c.name, open: theirs.length, buying: worth(true), selling: worth(false),
+      limit: c.order_limit, needsLogin: c.order_limit === null && !(c.refresh_token && c.scopes.split(' ').includes(SKILLS_SCOPE)) };
+  });
 }
 
 /** The items these owners have an order for anywhere, to buy or to sell, without orders that are gone from the market since the list was read. */

@@ -766,6 +766,8 @@ Each order is compared with everyone else's orders for the same item at the same
   date and for when the order expires.
 - **Orders open** are shown out of how many the character's Trade, Retail, Wholesale and Tycoon skills allow. Orders
   at all stations count, also those it placed for a corporation. Skills are read once an hour.
+- **The value of the buy orders and of the sell orders** is next to that: the units left times your own price, before fees, over the same orders. While a station
+  or a filter leaves some out, the line above the table has the values for that selection.
 - **Next refresh** counts down to the item's next check. It says "now" when the check is due, and the app starts those once a minute.
 - **The station** is picked at the top of the page. The five trade hubs are always in the list, and other stations while you have orders there. With "All stations", each order says where it is.
 - **Your own orders:** EVE updates that list every 20 minutes, so a new order can take that long to show. One that sold out or was
