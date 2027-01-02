@@ -415,8 +415,8 @@ The margin is what is left when you buy with a buy order at the highest buy pric
 - **Unit price** is the highest buy order at the station, or [one from nearby that reaches it](#buy-orders-from-nearby). Price and profit per day are the unit price and the profit each, times what sells from sell orders at the station you picked, in the
   middle of the estimate. They show "–" while the app has no estimate for that station. They count every sale there, so they are the most there is to make, not
   what one trader can expect.
-- **Items you already trade** are left out: those with an open buy or sell order at the station you picked. An order at another station doesn't hide them. They come back once the
-  last of those orders is filled, cancelled or expired. EVE updates the list of your orders every 20 minutes, so both can take that long.
+- **Items you already trade** are left out: those that the character you trade with has an open buy or sell order for, at any station, also when the order is for your corporation. Orders of your other characters
+  don't hide anything. An item comes back once the last of those orders is filled, cancelled or expired. EVE updates the list of your orders every 20 minutes, so hiding an item can take that long after you place an order.
 - **The wrench** next to Open means that building the item costs less than its highest buy order at the station, with materials at Jita prices. Point at it for the numbers and **Add to build queue**, which takes your best blueprint for the item that isn't queued yet. Without one, getting the blueprint becomes the first step. It uses the
   [build cost](#how-costs-are-worked-out) with your settings, so the price of a blueprint original you don't own isn't included. Items that need a copy nobody sells never show it.
 - **Open** opens the item's market window in the game. Until you close it, a popup in the middle of the page shows these figures for the station you picked. **Sold from sell orders** and **Sold to buy orders** are

@@ -483,11 +483,9 @@ export function orderCounts(db, characters, visible, now) {
   });
 }
 
-/** The items these owners have an order for anywhere, to buy or to sell, without orders that are gone from the market since the list was read. */
-export const itemsOnMarket = (db, visible, now) => new Set(openOrders(db, visible, visible, now).filter((o) => o.state !== 'gone').map((o) => o.typeId));
-
-/** The items these orders buy or sell at one station. */
-export const itemsOrdered = (orders, stationId) => new Set(orders.filter((o) => o.locationId === stationId).map((o) => o.typeId));
+/** The items these owners have an order for anywhere, to buy or to sell, without orders that are gone from the market since the list was read. characterId: only the orders that character placed */
+export const itemsOnMarket = (db, visible, now, characterId = null) => new Set(openOrders(db, visible, visible, now)
+  .filter((o) => o.state !== 'gone' && (characterId === null || placedBy(characterId)(o))).map((o) => o.typeId));
 
 /** The margin in percent between a buy and a sell price, or null without them */
 export const marginOf = (market, fees) => market && tradeMargin(market, fees).margin;

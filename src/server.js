@@ -35,7 +35,7 @@ import { JOBS, jobRows, jobWaits } from './jobs.js';
 import { buildAsks, deliveredJobs, findStepJobs, inventionAsks } from './step-jobs.js';
 import { jobSlots } from './slots.js';
 import { contractDetails, contractRows, CONTRACTS, openContracts } from './contracts.js';
-import { comparedOrders, itemsOnMarket, itemsOrdered, marginOf, orderCounts, orderOpened, orderRows, ORDERS } from './orders.js';
+import { comparedOrders, itemsOnMarket, marginOf, orderCounts, orderOpened, orderRows, ORDERS } from './orders.js';
 import { WALLETS } from './wallets.js';
 import { colonyRows, extractorWaits, PLANETS } from './planets.js';
 import { topSold } from './trading.js';
@@ -373,7 +373,7 @@ export function createServer({ db, config, activity = null, gaps = null, esi, ss
       ordersIn: schedule.msUntil(ORDER_JOB),
       // The page also shows when each item is checked next.
       ordersVersion: sha256(JSON.stringify([versionOf(traded), traded.map((o) => o.nextAt), orderCounts(db, [trader], visible, Date.now())])),
-      marginsVersion: [getMeta(db, 'prices_at'), ...STATIONS.map((s) => [...itemsOrdered(compared, s.id)].sort((a, b) => a - b))].join('/'),
+      marginsVersion: [getMeta(db, 'prices_at'), ...[...itemsOnMarket(db, visible, Date.now(), trader.id)].sort((a, b) => a - b)].join('/'),
       // Null until it was worked out for the first time
       signals: listed.count,
       signalsVersion: signals.version(),
@@ -547,7 +547,7 @@ export function createServer({ db, config, activity = null, gaps = null, esi, ss
     // The calculator goes on with Jita's prices and fees, because that is where materials are bought.
     const { station, prices, ...fees } = tradingAt(req, data, settings);
     const visible = visibleOwners(req.user.id);
-    const ordered = itemsOrdered(comparedOrders(db, visible, Date.now()), station.id);
+    const ordered = itemsOnMarket(db, visible, Date.now(), tradingCharacter(req).id);
     const send = async (span, traded) => sendPacked(req, res, {
       ...span, station: station.id, ...fees, ...await withStationSales(station, span.period, withPrints(req, holdings, marginRows(data, withNearBuys(db, station.id, prices), traded, fees, calculator, ordered))),
     });

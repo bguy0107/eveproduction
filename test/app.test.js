@@ -776,14 +776,22 @@ test('the margins of a few items come from the orders right now, or from older p
   assert.equal((await pilot.get('/items/587')).trade.buy, 100);
 });
 
+test('the Margin Finder only marks the orders of the character someone trades with', async (t) => {
+  const { browser } = await startApp(t);
+  const pilot = browser();
+  await pilot.signIn('1-corp');
+  await pilot.signIn('2-old'); // the same person's second character
+  const ordered = async (id) => (await (await pilot.send('/api/margins', { headers: { 'X-Character': String(id) } })).json()).rows.filter((r) => r.ordered).map((r) => r.typeId).sort((a, b) => a - b);
+  assert.deepEqual([await ordered(1), await ordered(2)], [[34, 587, 11545], [587]]);
+});
+
 test('the Margin Finder marks what someone already has an order for', async (t) => {
   const { db, browser } = await startApp(t);
   const director = browser(), member = browser();
   await director.signIn('1-basic');
   await member.signIn('2-basic');
-  const ordered = async (who) => (await who.get('/margins')).rows.filter((r) => r.ordered).map((r) => r.typeId).sort((a, b) => a - b);
+  const ordered = async (who, station = STATION) => (await who.get(`/margins?station=${station}`)).rows.filter((r) => r.ordered).map((r) => r.typeId).sort((a, b) => a - b);
   assert.deepEqual(await ordered(director), [34, 587, 11545]); // whether they buy or sell it
-  assert.deepEqual((await director.get('/margins?station=60008494')).rows.filter((r) => r.ordered), []); // those orders are in Jita
   assert.deepEqual(await ordered(member), []); // someone else's personal order
   const version = async () => (await director.get('/me')).marginsVersion;
   const before = await version();
@@ -791,11 +799,10 @@ test('the Margin Finder marks what someone already has an order for', async (t) 
   assert.deepEqual(await ordered(director), [34, 11545]);
   const without = await version();
   assert.notEqual(without, before); // so an open page shows it again
-  // An order only counts where it is
+  // It doesn't matter where the order is
   db.prepare("UPDATE market_orders SET data = json_set(data, '$.location_id', 60008494) WHERE data ->> '$.type_id' = 11545").run();
-  assert.deepEqual(await ordered(director), [34]);
-  assert.deepEqual((await director.get('/margins?station=60008494')).rows.filter((r) => r.ordered).map((r) => r.typeId), [11545]);
-  assert.notEqual(await version(), without);
+  assert.deepEqual(await ordered(director), [34, 11545]);
+  assert.ok((await ordered(director, 60008494)).includes(11545));
 });
 
 test('the market window opens in the game of the person who asks', async (t) => {
@@ -1544,7 +1551,8 @@ test('Market Orders and its count in the menu follow the character someone trade
   const menus = [await as(1, '/me'), await as(2, '/me')];
   assert.deepEqual(menus.map((m) => m.beatenMargins.length), [2, 0]);
   assert.notEqual(menus[0].ordersVersion, menus[1].ordersVersion);
-  assert.deepEqual(['marginsVersion', 'dashboardVersion'].map((v) => menus[0][v] === menus[1][v]), [true, true]); // these cover all their orders
+  assert.equal(menus[0].dashboardVersion, menus[1].dashboardVersion); // covers all their orders
+  assert.notEqual(menus[0].marginsVersion, menus[1].marginsVersion);
   // Without a pick, their default counts
   await pilot.send('/api/settings', { method: 'PUT', body: JSON.stringify({ tradeCharacter: '2' }) });
   assert.deepEqual((await pilot.get('/orders')).rows.map((r) => r.id), [35]);
