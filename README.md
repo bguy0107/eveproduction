@@ -680,6 +680,8 @@ The app notes every character's and corporation's totals once an hour, and compa
     [real cost](#build-ledger) of the job that made them. Items without a known build cost are left out.
   - **Your margin** is what you made on the units sold. **Margin now** comes from the highest buy and lowest sell order at your default
     station to sell at, after fees, as on Market Orders. The app reads those orders when an item comes into view.
+  - Click a header of the list by trading profit to sort by it. Sorting by Margin now first reads the
+    orders of every item in the list, which takes a while for a long one.
   - In the list by trading profit, items you have no open order for get an **Open market in game** button. Buy and sell orders anywhere count, of
     all your characters and your corporation, whichever totals the page shows.
   - Broker fees and sales tax are [those of the character you trade with](#trading-fees) today, not what EVE charged.
